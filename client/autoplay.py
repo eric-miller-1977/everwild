@@ -187,6 +187,43 @@ class AutoPlayer:
         blocked.update(self.failed_cells)
         return blocked
 
+    def _move_destination_kind(self, state, destination):
+        """Classify a rejected move using only the last known public state."""
+        view = state.get("view", {})
+        x0, y0 = int(view.get("x0", 0)), int(view.get("y0", 0))
+        cells = {}
+        for row_index, row in enumerate(view.get("rows", [])):
+            for col_index, char in enumerate(row):
+                if char == " ":
+                    continue
+                tile_id = ord(char.lower()) - ord("a")
+                if tile_id >= 0:
+                    cells[(x0 + col_index, y0 + row_index)] = tile_id
+        walkable = {
+            int(tile["id"]): bool(tile.get("walkable"))
+            for tile in (self.welcome or {}).get("tiles", [])
+        }
+
+        entities = state.get("entities", [])
+        if any(
+            int(entity.get("hp", 1)) > 0
+            and (int(entity.get("x", -999)), int(entity.get("y", -999))) == destination
+            for entity in entities
+        ):
+            return "occupied"
+        players = state.get("players", [])
+        if any(
+            int(player.get("hp", 1)) > 0
+            and (int(player.get("x", -999)), int(player.get("y", -999))) == destination
+            for player in players
+        ):
+            return "occupied"
+        if destination not in cells:
+            return "unknown"
+        if not walkable.get(cells[destination], False):
+            return "terrain"
+        return "other"
+
     def _record_action_result(self, action, before, after):
         """Learn from the authoritative state instead of assuming a command worked."""
         if action.get("t") != "move" or not before or not after:
@@ -203,8 +240,10 @@ class AutoPlayer:
             return
         destination = (old_pos[0] + int(action.get("dx", 0)),
                        old_pos[1] + int(action.get("dy", 0)))
+        reason = self._move_destination_kind(before, destination)
         self.failed_cells[destination] = time.monotonic() + 8.0
         self.stats["move_blocked"] += 1
+        self.stats[f"move_blocked_{reason}"] += 1
 
     def _path_step(self, goal_cells):
         """Return the first step of a shortest path to any goal cell."""

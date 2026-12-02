@@ -140,6 +140,51 @@ def test_failed_move_is_temporarily_blocked_from_future_plans():
     assert agent._fallback_step() != (1, 0)
 
 
+def test_failed_move_reports_destination_category():
+    def record_failure(agent):
+        before = agent.state
+        after = {
+            **before,
+            "me": {**before["me"], "x": 2, "y": 2},
+        }
+        agent._record_action_result(
+            {"t": "move", "dx": 1, "dy": 0}, before, after
+        )
+
+    # The destination is outside the currently known map.
+    unknown = make_agent(
+        {"inventory": [["sword", 1]]},
+        rows=["     ", "     ", "  a  ", "     "],
+    )
+    record_failure(unknown)
+    assert unknown.stats["move_blocked_unknown"] == 1
+
+    # The destination is known, but its tile is not walkable.
+    terrain = make_agent(
+        {"inventory": [["sword", 1]]},
+        rows=["aaaaa", "aaaaa", "aaaba", "aaaaa"],
+    )
+    record_failure(terrain)
+    assert terrain.stats["move_blocked_terrain"] == 1
+
+    # A living entity occupies an otherwise walkable destination.
+    occupied = make_agent(
+        {"inventory": [["sword", 1]]},
+        entities=[{"x": 3, "y": 2, "hp": 5}],
+        rows=["aaaaa", "aaaaa", "aaaaa", "aaaaa"],
+    )
+    record_failure(occupied)
+    assert occupied.stats["move_blocked_occupied"] == 1
+
+    # Known walkable, unoccupied cells rejected by the server are unexpected.
+    other = make_agent(
+        {"inventory": [["sword", 1]]},
+        rows=["aaaaa", "aaaaa", "aaaaa", "aaaaa"],
+    )
+    record_failure(other)
+    assert other.stats["move_blocked_other"] == 1
+
+
 def test_successful_move_is_counted_from_authoritative_position():
     agent = make_agent({"inventory": [["sword", 1]]})
     before = agent.state
