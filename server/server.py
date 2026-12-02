@@ -605,6 +605,9 @@ class GameServer:
                 task = getattr(target, 'current_task', None) or 'отдыхает'
                 s.say(f'{target.name} сейчас не принимает посетителей: {task}.')
                 self.send_entity_info(s, target)
+        elif (target.kind == 'peaceful' and not target.angry
+              and job in ('guard', 'crop_farmer', 'herder', 'resident')):
+            self.start_npc_dialogue(s, target, job)
         else:
             self.send_entity_info(s, target)
 
