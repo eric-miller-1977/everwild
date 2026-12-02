@@ -76,7 +76,7 @@ def test_agent_equips_tool_before_gathering_adjacent_tree():
 def test_agent_uses_equipped_tool_on_adjacent_tree():
     agent = make_agent(
         {"tool": "hatchet", "inventory": [["sword", 1], ["hatchet", 1]]},
-        rows=["     ", "     ", "aab  ", "     "],
+        rows=["     ", "     ", "aaab ", "     "],
     )
 
     assert agent.decide() == {"t": "tool", "dx": 1, "dy": 0}
