@@ -25,6 +25,10 @@ class Entity:
         self.ai_state = 'idle'
         self.ai_last_seen_position = None
         self.ai_last_seen_tick = None
+        self.ai_flee_from = None
+        self.ai_flee_until = -1
+        self.ai_graze_until = 0
+        self.wildlife_profile = None
 
         # Профессия, рабочее место и расписание NPC деревни.
         self.profession = None
@@ -140,6 +144,7 @@ def spawn(x, y, ch):
     e = Entity(x, y, ch, t['name'], t['hp'], t['atk'], t['verb'],
                t['kind'], t.get('range', 1))
     e.skittish = bool(t.get('skittish', False))
+    e.wildlife_profile = t.get('wildlife_profile')
     return e
 
 
