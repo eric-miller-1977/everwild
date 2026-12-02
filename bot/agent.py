@@ -97,6 +97,7 @@ class AutoPlayer:
         self.failed_cells = {}
         self.navigator = Navigator()
         self.escape_room = None
+        self.behavior_state = "normal"
         self.position_visits = Counter()
         self.missed_targets = {}
         self.current_goal = None
@@ -352,6 +353,7 @@ class AutoPlayer:
         if level.get("dungeon"):
             if self.escape_room is not None:
                 self.escape_room = None
+                self.behavior_state = "normal"
                 self.navigator.clear()
             return None
 
@@ -367,18 +369,20 @@ class AutoPlayer:
             )
             if self.escape_room is None:
                 return None
+            self.behavior_state = "escape_interior"
             self.navigator.clear()
             self._debug(
                 "movement",
-                f"entered escape_interior floors={len(self.escape_room['floors'])}",
+                f"state=escape_interior floors={len(self.escape_room['floors'])}",
             )
 
         room = self.escape_room
         floors, exits = room["floors"], room["exits"]
         if start not in floors and start not in exits:
             self.escape_room = None
+            self.behavior_state = "normal"
             self.navigator.clear()
-            self._debug("movement", f"left interior at={start}")
+            self._debug("movement", f"state=normal left_interior at={start}")
             return None
 
         blocked = self._blocked_cells()
@@ -570,7 +574,7 @@ class AutoPlayer:
 
         # Leaving a house is a persistent behavior, not another exploration probe.
         escape_step = self._interior_escape_step()
-        if self.escape_room is not None:
+        if self.behavior_state == "escape_interior":
             escape_action = (
                 {"t": "move", "dx": escape_step[0], "dy": escape_step[1]}
                 if escape_step else {"t": "wait"}
