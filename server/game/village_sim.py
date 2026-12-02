@@ -605,11 +605,14 @@ def _find_step(grid, start, goal, blocked, max_dist=MAX_PATH_LENGTH,
                profiler=None):
     """Ограниченный BFS для небольших деревенских маршрутов."""
     if start == goal:
+        if profiler:
+            profiler.increment('villager_path_same_position')
         return None
     width = len(grid[0])
     height = len(grid)
     queue = deque([(start, 0)])
     parent = {start: None}
+    distance_limit_reached = False
     while queue:
         current, distance = queue.popleft()
         if profiler:
@@ -625,6 +628,7 @@ def _find_step(grid, start, goal, blocked, max_dist=MAX_PATH_LENGTH,
                 return path[0][0] - start[0], path[0][1] - start[1]
             return None
         if distance >= max_dist:
+            distance_limit_reached = True
             continue
         for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
             nxt = (current[0] + dx, current[1] + dy)
@@ -639,6 +643,10 @@ def _find_step(grid, start, goal, blocked, max_dist=MAX_PATH_LENGTH,
                 continue
             parent[nxt] = current
             queue.append((nxt, distance + 1))
+    if profiler:
+        reason = ('villager_path_limit_failures' if distance_limit_reached
+                  else 'villager_path_exhausted_failures')
+        profiler.increment(reason)
     return None
 
 
@@ -712,6 +720,7 @@ def update_villagers(state, profiler=None):
         if (nx, ny) in blocked or not (0 <= ny < world.h and 0 <= nx < world.w):
             if profiler:
                 profiler.increment('villager_path_failures')
+                profiler.increment('villager_path_step_blocked')
             continue
         occupied.discard((entity.x, entity.y))
         entity.x, entity.y = nx, ny
