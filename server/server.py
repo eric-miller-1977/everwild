@@ -686,7 +686,7 @@ class GameServer:
 
         return (f'«Ты уже взял задание: {quest["text"]}. '
                 f'Выполнено: {min(player.quest_progress, quest["target"])}'
-                f'/{quest["target"]}. Возвращайся, когда закончишь».') 
+                f'/{quest["target"]}. Возвращайся, когда закончишь».')
 
     @staticmethod
     def send_entity_info(s, target):
