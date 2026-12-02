@@ -405,31 +405,8 @@ def main():
     ap.add_argument('--name', default=None)
     ap.add_argument('--ui-dir', '--game-dir', dest='ui_dir', default=None,
                     help='папка client_ui с оригинальными UI-модулями (по умолчанию рядом с client.py)')
-    ap.add_argument('--autoplay', action='store_true',
-                    help='запустить автономного тестового игрока без curses-интерфейса')
-    ap.add_argument('--autoplay-max-actions', type=int, default=0,
-                    help='остановиться после N действий (0 = без ограничения)')
-    ap.add_argument('--autoplay-report-interval', type=float, default=30.0,
-                    help='интервал локального отчёта autoplay в секундах')
-    ap.add_argument('--debug', default='', metavar='CATEGORIES',
-                    help='категории логов autoplay через запятую: goal,movement,combat,survival,exploration,inventory или all')
-    ap.add_argument('--combat-debug', action='store_true',
-                    help='устаревший алиас для --debug combat')
     args = ap.parse_args()
-    try:
-        from autoplay import random_bot_name, parse_debug_categories
-        debug_categories = parse_debug_categories(args.debug)
-    except ValueError as exc:
-        ap.error(str(exc))
-    if args.combat_debug:
-        debug_categories = debug_categories | {"combat"}
-
-    if args.name:
-        name = args.name
-    elif args.autoplay:
-        name = random_bot_name()
-    else:
-        name = input('Имя персонажа: ').strip()
+    name = args.name or input('Имя персонажа: ').strip()
     if not name:
         sys.exit('Имя не может быть пустым.')
     try:
@@ -449,15 +426,6 @@ def main():
     half_w = max(5, min(40, (view_w + 1) // 2))
     half_h = max(5, min(40, (view_h + 1) // 2))
     net.send(t='hello', name=name, half_w=half_w, half_h=half_h)
-
-    if args.autoplay:
-        from autoplay import AutoPlayer
-        return AutoPlayer(
-            net, name,
-            max_actions=args.autoplay_max_actions,
-            report_interval=args.autoplay_report_interval,
-            debug_categories=debug_categories,
-        ).run()
 
     try:
         visual = load_visual_runtime(args.ui_dir)
