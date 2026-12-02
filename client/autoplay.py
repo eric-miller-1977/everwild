@@ -9,6 +9,7 @@ import json
 import math
 import queue
 import random
+import secrets
 import time
 from collections import Counter, deque
 
@@ -42,6 +43,20 @@ def parse_debug_categories(value):
     if unknown:
         raise ValueError("unknown debug categories: " + ", ".join(sorted(unknown)))
     return frozenset(requested)
+
+
+BOT_NAMES = (
+    "Badger", "Cedar", "Comet", "Clover", "Ember", "Falcon",
+    "Juniper", "Marten", "Moss", "Otter", "Pebble", "Raven",
+    "Thistle", "Willow",
+)
+
+
+def random_bot_name():
+    """Return a random one-word name without consuming the agent's RNG state."""
+    return secrets.choice(BOT_NAMES)
+
+
 TOOLS_FOR_TILE = {TREE_TILE: "hatchet", ROCK_TILE: "pickaxe"}
 DIRECTIONS = (
     (1, 0), (0, 1), (-1, 0), (0, -1),
