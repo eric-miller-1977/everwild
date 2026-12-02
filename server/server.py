@@ -179,7 +179,7 @@ class Session:
 
 class GameServer:
     def __init__(self, tick=0.6):
-        entities.DEBUG_ALL_ITEMS = False   # новые игроки — с обычным стартовым набором
+        entities.DEBUG_ALL_ITEMS = True   # новые игроки — с обычным стартовым набором
         self.tick_seconds = tick
         self.shared = new_game()
         # В общем состоянии «игрок» нужен только как заглушка для старых функций
