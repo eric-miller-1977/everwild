@@ -831,7 +831,7 @@ class GameServer:
             elif hostile:
                 decision = decide_hostile_action(
                     m, target.player if target else None, grid, occupied,
-                    sh.get('clock', 0), sight=SIGHT, memory_ticks=5,
+                    self.shared.get('clock', 0), sight=SIGHT, memory_ticks=5,
                     has_los=has_los, bfs_step=bfs_step, in_reach=in_reach,
                 )
                 if decision.should_attack:
