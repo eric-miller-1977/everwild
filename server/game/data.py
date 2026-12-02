@@ -212,9 +212,9 @@ TYPES = {
               meat=1),
     # Дикая фауна. skittish — добыча, которая убегает от игрока.
     'k': dict(name='Кролик', hp=2, atk=(0, 0), verb='', kind='animal',
-              meat=1, skittish=True),
+              meat=1, skittish=True, wildlife_profile='rabbit'),
     'd': dict(name='Олень', hp=7, atk=(1, 2), verb='бодает', kind='animal',
-              meat=3, skittish=True, drops=[('hide', 0.5, (1, 1))]),
+              meat=3, skittish=True, wildlife_profile='deer',\n              drops=[('hide', 0.5, (1, 1))]),
     'e': dict(name='Лиса', hp=4, atk=(1, 2), verb='кусает', kind='animal',
               meat=1, skittish=True, drops=[('hide', 0.4, (1, 1))]),
     'p': dict(name='Кабан', hp=11, atk=(2, 4), verb='таранит', kind='enemy',
