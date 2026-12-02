@@ -56,7 +56,7 @@ def test_connection_reader_decodes_json_lines(monkeypatch):
 
 def test_reader_skips_malformed_json_and_non_object_packets(monkeypatch):
     fake = FakeSocket(
-        'not-json\\n[1, 2, 3]\\n{"t":"pong"}\\n'
+        'not-json\n[1, 2, 3]\n{"t":"pong"}\n'
     )
     monkeypatch.setattr("bot.connection.socket.create_connection",
                         lambda *args, **kwargs: fake)
