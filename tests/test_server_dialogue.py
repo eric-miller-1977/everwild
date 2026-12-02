@@ -157,3 +157,26 @@ def test_story_quest_is_exposed_through_existing_quest_hud():
     assert state["me"]["story_quest"]["stage"] == "find_trader"
     assert state["me"]["quest"]["text"] == "Поговорить с торговцем"
     assert state["me"]["quest"]["progress"] == 0
+
+
+import pytest
+
+
+@pytest.mark.parametrize("profession", ["guard", "crop_farmer", "herder", "resident"])
+def test_interacting_with_villager_opens_profession_dialogue(profession):
+    game, session, elder = make_dialogue_session()
+    session.level.entities.remove(elder)
+    villager = server_module.entities.Entity(
+        session.player.x + 1, session.player.y, "V", "Житель",
+        10, (0, 0), "", "peaceful",
+    )
+    villager.profession = profession
+    session.level.entities.append(villager)
+
+    game.act_interact(session, {})
+
+    packet = session.writer.messages[-1]
+    assert packet["t"] == "dialog"
+    assert packet["kind"] == "npc"
+    assert packet["dialogue_id"] == profession
+    assert packet["node"] == "greeting"
