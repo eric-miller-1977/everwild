@@ -160,6 +160,8 @@ class Client:
             self.add_log(m['text'])
         elif t == 'error':
             self.add_log('! ' + m['text'])
+            if self._action_events is not None and m.get('req_id') is not None:
+                self._action_events.append(m)
         elif t == 'entity':
             if self._action_events is not None:
                 self._action_events.append(m)
