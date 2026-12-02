@@ -648,6 +648,9 @@ class AutoPlayer:
             version = self.welcome.get("version") if self.welcome else None
             print(f"[bot] incompatible protocol version: server={version}, supported={PROTOCOL_VERSION}",
                   flush=True)
+            close = getattr(self.net, "close", None)
+            if close is not None:
+                close()
             return 2
         if self.event_recorder:
             self.event_recorder.record("run_start", name=self.name,
