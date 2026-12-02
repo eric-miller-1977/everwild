@@ -165,14 +165,17 @@ def test_failed_move_is_temporarily_blocked_from_future_plans():
         **before,
         "me": {**before["me"], "x": 2, "y": 2},
     }
-    agent.navigator.path = [(3, 2), (4, 2)]
-    agent.navigator.goal_key = "cached-route"
-    agent.navigator.last_position = (2, 2)
+    agent.navigator.routes["cached-route"] = {
+        "position": (2, 2), "path": [(3, 2), (4, 2)],
+    }
+    agent.navigator.routes["unrelated-route"] = {
+        "position": (2, 2), "path": [(2, 3), (2, 4)],
+    }
 
     agent._record_action_result({"t": "move", "dx": 1, "dy": 0}, before, after)
 
-    assert agent.navigator.path == []
-    assert agent.navigator.goal_key is None
+    assert "cached-route" not in agent.navigator.routes
+    assert "unrelated-route" in agent.navigator.routes
     assert (3, 2) in agent._blocked_cells()
     assert agent.stats["move_blocked"] == 1
     assert agent._fallback_step() != (1, 0)
