@@ -417,14 +417,19 @@ def main():
                     help='устаревший алиас для --debug combat')
     args = ap.parse_args()
     try:
-        from autoplay import parse_debug_categories
+        from autoplay import random_bot_name, parse_debug_categories
         debug_categories = parse_debug_categories(args.debug)
     except ValueError as exc:
         ap.error(str(exc))
     if args.combat_debug:
         debug_categories = debug_categories | {"combat"}
 
-    name = args.name or input('Имя персонажа: ').strip()
+    if args.name:
+        name = args.name
+    elif args.autoplay:
+        name = random_bot_name()
+    else:
+        name = input('Имя персонажа: ').strip()
     if not name:
         sys.exit('Имя не может быть пустым.')
     try:
