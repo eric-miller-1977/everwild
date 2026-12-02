@@ -339,6 +339,14 @@ class GameServer:
             q = QUESTS[p.quest]
             quest = {'id': p.quest, 'text': q['text'], 'target': q['target'],
                      'progress': min(p.quest_progress, q['target'])}
+        elif p.story_quest:
+            ready = p.story_quest['stage'] == 'report'
+            quest = {
+                'id': p.story_quest['id'],
+                'text': ('Поговорить с торговцем' if not ready
+                         else 'Вернуться к Старейшине'),
+                'target': 1, 'progress': 1 if ready else 0,
+            }
         return {
             't': 'state',
             'tick': self.shared.get('clock', 0),
