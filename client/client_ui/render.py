@@ -9,7 +9,8 @@ from mechanics import compute_visible
 from theme import (GLYPH_CLASSIC, GLYPH_PIXEL, LIGHT_FAR, LIGHT_MEMORY,
                    LIGHT_MID, LIGHT_NEAR, MID_FRAC, MID_FRAC_DUNGEON,
                    NEAR_FRAC, NEAR_FRAC_DUNGEON, Palette)
-from ui import draw_corner_panels, put
+from ui import put
+from leveling import xp_to_next
 from village_sim import clock_text, phase_label, phase_tint
 
 CELL_W = 2
@@ -106,7 +107,7 @@ def crop_glyph(value):
     return '🌱'
 
 
-def _draw_map(scr, lvl, player, visible, camx, camy, vw, vh, pal, ov, ambient_tint='bright'):
+def _draw_map(scr, lvl, player, visible, camx, camy, vw, vh, pal, ov, ambient_tint='bright', y_offset=1):
     grid = lvl.grid
     radius = lvl.view_radius
     dungeon = lvl.is_dungeon
@@ -129,17 +130,17 @@ def _draw_map(scr, lvl, player, visible, camx, camy, vw, vh, pal, ov, ambient_ti
                     base = crop_glyph(lvl.crops[pos])
                 if pos in ov.aim_cells:
                     glyph = wide('*') if ov.aim_ranged else base
-                    put(scr, sy, px, glyph, pal.aim_attr(t, light))
+                    put(scr, sy + y_offset, px, glyph, pal.aim_attr(t, light))
                 elif pos in ov.ring:
                     glyph = base if t in RING_KEEP_GLYPH else wide(RING_GLYPH)
-                    put(scr, sy, px, glyph, pal.ring_attr(t, light))
+                    put(scr, sy + y_offset, px, glyph, pal.ring_attr(t, light))
                 else:
-                    put(scr, sy, px, base, pal.tile_attr(t, light))
+                    put(scr, sy + y_offset, px, base, pal.tile_attr(t, light))
             elif pos in lvl.seen:
                 memory_glyph = tile_glyph(pal, t, wx, wy)
                 if pos in lvl.crops:
                     memory_glyph = crop_glyph(lvl.crops[pos])
-                put(scr, sy, px, memory_glyph, pal.tile_attr(t, LIGHT_MEMORY))
+                put(scr, sy + y_offset, px, memory_glyph, pal.tile_attr(t, LIGHT_MEMORY))
 
 
 def _entity_glyph(e):
@@ -153,7 +154,7 @@ def _entity_glyph(e):
     return EMOJI_ENTITY.get(e.char) or wide(e.char)
 
 
-def _draw_entities(scr, lvl, player, visible, camx, camy, vw, vh, pal, ov, ambient_attr=0):
+def _draw_entities(scr, lvl, player, visible, camx, camy, vw, vh, pal, ov, ambient_attr=0, y_offset=1):
     occupied = {(e.x, e.y) for e in lvl.entities}
     for e in lvl.entities:
         if (e.x, e.y) not in visible:
@@ -167,7 +168,7 @@ def _draw_entities(scr, lvl, player, visible, camx, camy, vw, vh, pal, ov, ambie
             attr = pal.entity_attr(e.char, e.elder, e.attitude) | curses.A_REVERSE
         else:
             attr = pal.entity_attr(e.char, e.elder, e.attitude) | ambient_attr
-        put(scr, sy, sx * CELL_W, _entity_glyph(e), attr)
+        put(scr, sy + y_offset, sx * CELL_W, _entity_glyph(e), attr)
 
         if not SHOW_ENEMY_HP or e.kind == 'chest' or sy <= 0:
             continue
@@ -178,7 +179,7 @@ def _draw_entities(scr, lvl, player, visible, camx, camy, vw, vh, pal, ov, ambie
         if above in occupied or above == (player.x, player.y) or above not in visible:
             continue
         ratio = max(0, e.hp) / max(1, e.maxhp)
-        put(scr, sy - 1, sx * CELL_W, mini_bar(ratio), pal.map_bar_attr(ratio))
+        put(scr, sy - 1 + y_offset, sx * CELL_W, mini_bar(ratio), pal.map_bar_attr(ratio))
 
 
 def _log_attr(line, pal):
@@ -199,64 +200,52 @@ def _log_attr(line, pal):
     return pal.WH
 
 
-def _draw_status(scr, state, y, pal, ov):
+def _draw_time(scr, state, pal):
+    """Верхняя строка содержит только календарь и время игрового мира."""
+    phase = state.get('day_phase', 'day')
+    phase_attr = {
+        'dawn': pal.Y, 'day': pal.G,
+        'evening': pal.Y, 'night': pal.B,
+    }.get(phase, pal.G)
+    line = (f"ДЕНЬ {state.get('day_number', 1)} · "
+            f"{clock_text(state)} · {phase_label(state).upper()}")
+    _maxy, maxx = scr.getmaxyx()
+    put(scr, 0, max(0, maxx - len(line) - 1), line,
+        phase_attr | curses.A_BOLD)
+
+
+def _draw_hud(scr, state, pal):
+    """Компактные постоянные характеристики под картой."""
     player = state['player']
     _maxy, maxx = scr.getmaxyx()
-    combat = state.get('mode') == 'combat'
+    y = _maxy - 1
+    hp = max(0, player.hp)
+    hp_ratio = hp / max(1, player.maxhp)
+    xp_need = max(1, xp_to_next(player.level))
+    xp_ratio = min(1.0, max(0.0, player.xp / xp_need))
 
-    if player.hp <= 0:
-        chip, chip_attr = ' ПОГИБ ', pal.R | curses.A_BOLD | curses.A_REVERSE
-    elif combat:
-        chip = f' БОЙ · ход {state.get("combat_turn", 0)} · время стоит '
-        chip_attr = pal.R | curses.A_BOLD | curses.A_REVERSE
-    elif state.get('paused'):
-        chip = f' ПАУЗА · ДЕНЬ {state.get("day_number", 1)} · {clock_text(state)} '
-        chip_attr = pal.Y | curses.A_BOLD | curses.A_REVERSE
-    else:
-        phase = state.get('day_phase', 'day')
-        phase_attr = {
-            'dawn': pal.Y, 'day': pal.G,
-            'evening': pal.Y, 'night': pal.B,
-        }.get(phase, pal.G)
-        chip = (f' ДЕНЬ {state.get("day_number", 1)} · '
-                f'{clock_text(state)} · {phase_label(state).upper()} ')
-        chip_attr = phase_attr | curses.A_BOLD
+    segments = [
+        (f"♥ {hp}/{player.maxhp}", pal.map_bar_attr(hp_ratio)),
+        (f"УР. {player.level}", pal.C | curses.A_BOLD),
+        (f"ОПЫТ {player.xp}/{xp_need}", pal.WH),
+    ]
+    x = 0
+    for label, attr in segments:
+        if x >= maxx - 1:
+            break
+        put(scr, y, x, label, attr)
+        x += len(label) + 2
 
-    room = max(0, maxx - len(chip) - 2)
-    if ov.tool_mode:
-        tool_name = ITEMS.get(player.equipped_tool, {}).get('name', 'Инструмент')
-        left = f'{tool_name}: выбери направление (стрелки/wasd, Esc — отмена)'
-        left_attr = pal.Y | curses.A_BOLD
-    elif ov.farm_mode:
-        crop_id = getattr(player, 'selected_crop', 'wheat')
-        crop_name = CROPS.get(crop_id, CROPS['wheat'])['name']
-        left = f'{crop_name}: выбери грядку для посадки или сбора (Esc — отмена)'
-        left_attr = pal.G | curses.A_BOLD
-    elif ov.fertilize_mode:
-        left = 'Удобрение: выбери засеянную грядку (Esc — отмена)'
-        left_attr = pal.Y | curses.A_BOLD
-    elif ov.aim_angle is not None:
-        what = 'цель есть' if ov.aim_target else 'цели нет'
-        left = (f'Прицел {int(ov.aim_angle)}° ({what}): '
-                f'←/→ или a/d — вращать, Enter/f — удар, Esc — отмена')
-        left_attr = pal.Y | curses.A_BOLD
-    elif player.quest:
-        q = QUESTS[player.quest]
-        prog = min(player.quest_progress, q['target'])
-        left = f'Задание: {q["text"]} [{prog}/{q["target"]}]'
-        left_attr = pal.C
-    elif combat:
-        left = 'Схватка: время стоит, каждый твой шаг — ход.'
-        left_attr = pal.WH | curses.A_DIM
-    else:
-        left = 't — взаимодействие, Shift+направление — атака; WASD — ход.'
-        left_attr = pal.WH | curses.A_DIM
-
-    put(scr, y, 0, left[:room], left_attr)
-    put(scr, y, max(0, maxx - len(chip) - 1), chip, chip_attr)
-    for i, line in enumerate(state['log'][-2:]):
-        put(scr, y + 1 + i, 0, line, _log_attr(line, pal))
-
+    hp_fill = round(hp_ratio * 8)
+    xp_fill = round(xp_ratio * 8)
+    hp_bar = '█' * hp_fill + '░' * (8 - hp_fill)
+    xp_bar = '▓' * xp_fill + '░' * (8 - xp_fill)
+    for label, attr in ((hp_bar, pal.map_bar_attr(hp_ratio)),
+                        (xp_bar, pal.C)):
+        if x + len(label) >= maxx:
+            break
+        put(scr, y, x, label, attr)
+        x += len(label) + 2
 
 def draw_frame(scr, state, pal, overlay):
     """Рисует кадр целиком: карту, существ, панели и журнал."""
@@ -268,7 +257,7 @@ def draw_frame(scr, state, pal, overlay):
     lvl.seen.update(visible)
 
     vw = min((maxx - 1) // CELL_W, lvl.w)
-    vh = min(maxy - 3, lvl.h)
+    vh = min(maxy - 2, lvl.h)
     camx = max(0, min(player.x - vw // 2, lvl.w - vw))
     camy = max(0, min(player.y - vh // 2, lvl.h - vh))
 
@@ -276,17 +265,17 @@ def draw_frame(scr, state, pal, overlay):
     tint = phase_tint(state.get('day_phase', 'day')) if not lvl.is_dungeon else 'bright'
     ambient_attr = curses.A_DIM if tint in ('dim', 'dark') else 0
     _draw_map(scr, lvl, player, visible, camx, camy, vw, vh,
-              pal, overlay, tint)
+              pal, overlay, tint, y_offset=1)
     _draw_entities(scr, lvl, player, visible, camx, camy, vw, vh,
-                   pal, overlay, ambient_attr)
+                   pal, overlay, ambient_attr, y_offset=1)
 
     if EMOJI_ENTITIES:
         pglyph = EMOJI_DEAD if player.hp <= 0 else EMOJI_PLAYER
     else:
         pglyph = wide('@')
-    put(scr, player.y - camy, (player.x - camx) * CELL_W, pglyph,
+    put(scr, player.y - camy + 1, (player.x - camx) * CELL_W, pglyph,
         pal.player_attr(player.hp <= 0))
 
-    draw_corner_panels(scr, state, 0, 0, vw * CELL_W, vh, pal)
-    _draw_status(scr, state, maxy - 3, pal, overlay)
+    _draw_time(scr, state, pal)
+    _draw_hud(scr, state, pal)
     scr.refresh()
