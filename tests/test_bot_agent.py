@@ -493,7 +493,7 @@ def make_house_agent(entities=None):
         rows=[
             "aaaaaaa",
             "affffaa",
-            "afigaaa",
+            "afiigaa",
             "affffaa",
             "aaaaaaa",
         ],
@@ -510,17 +510,23 @@ def test_bot_routes_from_house_interior_to_the_door_then_outside():
 
     assert first_action == {"t": "move", "dx": 1, "dy": 0}
     assert agent.current_goal == "escape:interior"
+    assert agent.behavior_state == "escape_interior"
 
-    # The authoritative state now places the bot on the door tile.
+    # The authoritative state moves one tile farther through the room.
     agent.state["me"]["x"] = 3
     second_action = agent.decide()
-
     assert second_action == {"t": "move", "dx": 1, "dy": 0}
 
-    # Once outside, the escape behavior is cleared.
+    # From the door tile, the bot takes the cell immediately outside.
     agent.state["me"]["x"] = 4
+    third_action = agent.decide()
+    assert third_action == {"t": "move", "dx": 1, "dy": 0}
+
+    # Once outside, the escape behavior is cleared.
+    agent.state["me"]["x"] = 5
     assert agent._interior_escape_step() is None
     assert agent.escape_room is None
+    assert agent.behavior_state == "normal"
 
 
 def test_bot_waits_instead_of_walking_through_an_entity_blocking_the_exit():
@@ -538,3 +544,4 @@ def test_bot_does_not_treat_dungeon_floor_as_a_house_interior():
 
     assert agent._interior_escape_step() is None
     assert agent.escape_room is None
+    assert agent.behavior_state == "normal"
