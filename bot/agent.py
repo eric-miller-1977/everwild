@@ -738,6 +738,8 @@ class AutoPlayer:
     def run(self):
         self._emit(f"[bot] connected as {self.name}; autonomous mode started")
         if not self._wait_for_state():
+            if self.stop_requested:
+                return 0
             self._emit("[bot] did not receive initial state")
             return 1
         if not self.welcome or self.welcome.get("version") != PROTOCOL_VERSION:
