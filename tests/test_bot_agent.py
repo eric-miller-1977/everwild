@@ -1,20 +1,26 @@
-"""Unit tests for the network-only autonomous client agent."""
+"""Unit tests for the standalone network-only bot agent."""
+import queue
 import sys
 from pathlib import Path
 
-CLIENT_DIR = Path(__file__).resolve().parents[1] / "client"
-sys.path.insert(0, str(CLIENT_DIR))
+ROOT_DIR = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT_DIR))
 
-from autoplay import (AutoPlayer, BOT_NAMES, DIRECTIONS, parse_debug_categories,
-                      random_bot_name)  # noqa: E402
+from bot.agent import (AutoPlayer, BOT_NAMES, DIRECTIONS, parse_debug_categories,
+                       random_bot_name)  # noqa: E402
 
 
 class DummyNet:
     def __init__(self):
         self.sent = []
+        self.inbox = queue.Queue()
+        self.closed = False
 
     def send(self, **message):
         self.sent.append(message)
+
+    def close(self):
+        self.closed = True
 
 
 def make_agent(me, entities=None, rows=None):
@@ -464,3 +470,13 @@ def test_random_bot_name_is_one_of_the_available_single_word_names():
 
     assert name in BOT_NAMES
     assert " " not in name
+
+
+def test_agent_rejects_incompatible_protocol_version():
+    net = DummyNet()
+    net.inbox.put({"t": "welcome", "version": 999})
+    net.inbox.put({"t": "state", "me": {"x": 1, "y": 1}})
+    agent = AutoPlayer(net, "Bot", action_delay=0)
+
+    assert agent.run() == 2
+    assert net.closed

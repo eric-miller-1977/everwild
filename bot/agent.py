@@ -1,7 +1,7 @@
-"""Autonomous black-box test player for the Everwild network protocol.
+"""Autonomous black-box test agent for the Everwild network protocol.
 
-The agent deliberately uses only welcome/state packets and ordinary client
-commands. It never imports server modules or reads server-side game state.
+The agent uses only protocol packets and ordinary player commands. It never
+imports server modules or reads server-side game state.
 """
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from collections import Counter, deque
 # Stable tile IDs from server/game/config.py and the v1 welcome tile table.
 TREE_TILE = 1
 ROCK_TILE = 2
+PROTOCOL_VERSION = 1
 
 WEAPON_PRIORITY = (
     "king_blade", "crossbow", "bow", "hammer", "axe",
@@ -69,8 +70,10 @@ class AutoPlayer:
     """Small reactive agent that plays through the public TCP client protocol."""
 
     def __init__(self, net, name, max_actions=0, report_interval=30.0,
-                 action_delay=0.5, combat_debug=False, debug_categories=None):
+                 action_delay=0.5, combat_debug=False, debug_categories=None,
+                 event_recorder=None):
         self.net = net
+        self.event_recorder = event_recorder
         self.name = name
         self.max_actions = max(0, int(max_actions))
         self.report_interval = max(1.0, float(report_interval))
@@ -144,7 +147,7 @@ class AutoPlayer:
             elif kind == "error":
                 self.stats["server_errors"] += 1
                 self.last_action_errors.append(packet)
-                print(f"[autoplay] server error: {packet.get('text', 'unknown')}",
+                print(f"[bot] server error: {packet.get('text', 'unknown')}",
                       flush=True)
                 if self.combat_debug and self.pending_attack:
                     print(
@@ -622,7 +625,7 @@ class AutoPlayer:
         fields = " ".join(f"{k}={v}" for k, v in sorted(self.stats.items()))
         me = (self.state or {}).get("me", {})
         print(
-            f"[autoplay] {elapsed:.1f}s actions={self.actions} "
+            f"[bot] {elapsed:.1f}s actions={self.actions} "
             f"pos=({me.get('x', '?')},{me.get('y', '?')}) "
             f"hp={me.get('hp', '?')}/{me.get('maxhp', '?')} "
             f"level={me.get('level', '?')} kills={me.get('kills', '?')} "
@@ -636,11 +639,22 @@ class AutoPlayer:
         self.last_report = now
 
     def run(self):
-        print(f"[autoplay] connected as {self.name}; autonomous mode started",
+        print(f"[bot] connected as {self.name}; autonomous mode started",
               flush=True)
         if not self._wait_for_state():
-            print("[autoplay] did not receive initial state", flush=True)
+            print("[bot] did not receive initial state", flush=True)
             return 1
+        if not self.welcome or self.welcome.get("version") != PROTOCOL_VERSION:
+            version = self.welcome.get("version") if self.welcome else None
+            print(f"[bot] incompatible protocol version: server={version}, supported={PROTOCOL_VERSION}",
+                  flush=True)
+            close = getattr(self.net, "close", None)
+            if close is not None:
+                close()
+            return 2
+        if self.event_recorder:
+            self.event_recorder.record("run_start", name=self.name,
+                                       protocol_version=self.welcome.get("version"))
         me = self.state.get("me", {})
         self.position_visits[(int(me.get("x", 0)), int(me.get("y", 0)))] += 1
         try:
@@ -651,7 +665,7 @@ class AutoPlayer:
                         break
                     continue
                 self.request_seq += 1
-                req_id = f"{self.name}:autoplay:{self.request_seq}"
+                req_id = f"{self.name}:bot:{self.request_seq}"
                 self.last_action_errors = []
                 self.last_action_ack = None
                 if action.get("t") == "equip":
@@ -684,6 +698,9 @@ class AutoPlayer:
                                 flush=True,
                             )
                 before_state = self.state
+                if self.event_recorder:
+                    self.event_recorder.record("decision", req_id=req_id, action=action,
+                                               goal=self.current_goal)
                 self.net.send(req_id=req_id, **action)
                 self.actions += 1
                 self.stats[action["t"]] += 1
@@ -692,13 +709,30 @@ class AutoPlayer:
                 if not self._wait_for_state(req_id=req_id):
                     break
                 self._record_action_result(action, before_state, self.state)
+                if self.event_recorder:
+                    before_me = (before_state or {}).get("me", {})
+                    after_me = self.state.get("me", {})
+                    self.event_recorder.record(
+                        "action_result", req_id=req_id, action=action,
+                        before_position=[before_me.get("x"), before_me.get("y")],
+                        after_position=[after_me.get("x"), after_me.get("y")],
+                        before_hp=before_me.get("hp"), after_hp=after_me.get("hp"),
+                        dead=self.state.get("dead", False),
+                    )
                 self._report()
         except KeyboardInterrupt:
-            print("\n[autoplay] stopped by user", flush=True)
+            print("\n[bot] stopped by user", flush=True)
         finally:
             self._report(force=True)
-            try:
-                self.net.sock.close()
-            except OSError:
-                pass
+            if self.event_recorder:
+                self.event_recorder.record("run_end", actions=self.actions,
+                                           stats=dict(self.stats))
+            close = getattr(self.net, "close", None)
+            if close is not None:
+                close()
+            else:
+                try:
+                    self.net.sock.close()
+                except OSError:
+                    pass
         return 0
