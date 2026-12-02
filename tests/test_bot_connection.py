@@ -51,3 +51,46 @@ def test_connection_reader_decodes_json_lines(monkeypatch):
     assert connection.inbox.get_nowait() == {"t": "welcome", "version": 1}
     assert connection.inbox.get_nowait() == {"t": "pong"}
     connection.close()
+
+
+
+def test_reader_skips_malformed_json_and_non_object_packets(monkeypatch):
+    fake = FakeSocket(
+        'not-json\\n[1, 2, 3]\\n{"t":"pong"}\\n'
+    )
+    monkeypatch.setattr("bot.connection.socket.create_connection",
+                        lambda *args, **kwargs: fake)
+    connection = Connection("localhost", 7777)
+    connection._reader_thread.join(timeout=1)
+
+    assert connection.inbox.get_nowait() == {"t": "pong"}
+    assert connection.inbox.get_nowait() == {"t": "_closed"}
+    connection.close()
+
+
+def test_send_failure_notifies_agent_that_connection_closed(monkeypatch):
+    class BrokenSocket(FakeSocket):
+        def sendall(self, data):
+            raise OSError("simulated disconnect")
+
+    fake = BrokenSocket()
+    monkeypatch.setattr("bot.connection.socket.create_connection",
+                        lambda *args, **kwargs: fake)
+    connection = Connection("localhost", 7777)
+
+    connection.send(t="move", dx=1, dy=0)
+
+    assert connection.inbox.get_nowait() == {"t": "_closed"}
+    connection.close()
+
+
+def test_close_is_idempotent(monkeypatch):
+    fake = FakeSocket()
+    monkeypatch.setattr("bot.connection.socket.create_connection",
+                        lambda *args, **kwargs: fake)
+    connection = Connection("localhost", 7777)
+
+    connection.close()
+    connection.close()
+
+    assert fake.closed
