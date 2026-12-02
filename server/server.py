@@ -59,7 +59,7 @@ from logic import (MODE_EXPLORE, _advance_crops, _ambient_step,
                    open_chest, player_attack, use_item, use_tool,
                    PATROL_CHANCE, LIVESTOCK_WANDER_CHANCE)
 import husbandry
-from ai.controller import decide_hostile_action
+from ai.controller import decide_hostile_action, decide_wildlife_action
 from data import LIVESTOCK, MAX_LIVESTOCK
 from husbandry import advance_livestock, livestock_status
 from mechanics import angle_of, bfs_step, entity_at, has_los, hit, in_reach, \
@@ -839,6 +839,14 @@ class GameServer:
                     target.say(f'{m.name} {m.verb} тебя: -{dmg}')
                     continue
                 step = decision.step
+            elif getattr(m, 'wildlife_profile', None):
+                profile = WILDLIFE_PROFILES[m.wildlife_profile]
+                decision = decide_wildlife_action(
+                    m, target.player if target else None, grid, occupied,
+                    self.shared.get('clock', 0),
+                    **profile, walkable=walkable, bfs_step=bfs_step,
+                )
+                step = decision.step
             elif getattr(m, 'skittish', False) and target and best <= 4:
                 if RNG.random() > 0.7:
                     continue
@@ -847,7 +855,7 @@ class GameServer:
                 options = [(1, 0), (-1, 0), (0, 1), (0, -1)]
                 options.sort(key=lambda d: -(abs(dx - d[0]) + abs(dy - d[1])))
                 for d in options:
-                    if walkable(grid, m.x + d[0], m.y + d[1]) \
+                    if walkable(grid, m.x + d[0], m.y + d[1]) \\
                             and (m.x + d[0], m.y + d[1]) not in occupied:
                         step = d
                         break
