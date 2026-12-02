@@ -17,6 +17,10 @@ class Actor:
         self.x = x
         self.y = y
         self.reach = reach
+        self.ai_state = 'idle'
+        self.ai_flee_from = None
+        self.ai_flee_until = -1
+        self.ai_graze_until = 0
 
 
 def open_grid(width=12, height=8):
