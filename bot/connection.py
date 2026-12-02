@@ -68,3 +68,5 @@ class Connection:
             self._reader_file.close()
         except OSError:
             pass
+        if self._reader_thread is not threading.current_thread():
+            self._reader_thread.join(timeout=1.0)
