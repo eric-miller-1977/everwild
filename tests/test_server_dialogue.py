@@ -165,7 +165,15 @@ import pytest
 @pytest.mark.parametrize("profession", ["guard", "crop_farmer", "herder", "resident"])
 def test_interacting_with_villager_opens_profession_dialogue(profession):
     game, session, elder = make_dialogue_session()
-    session.level.entities.remove(elder)
+    # Remove every nearby entity so procedural world generation cannot
+    # change which target act_interact() selects.
+    session.level.entities[:] = [
+        entity for entity in session.level.entities
+        if max(
+            abs(entity.x - session.player.x),
+            abs(entity.y - session.player.y),
+        ) > 1
+    ]
     villager = server_module.entities.Entity(
         session.player.x + 1, session.player.y, "V", "Житель",
         10, (0, 0), "", "peaceful",
