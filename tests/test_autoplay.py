@@ -260,3 +260,113 @@ def test_combat_goal_equips_best_weapon_before_engaging():
 
     assert agent.decide() == {"t": "equip", "item": "bow"}
     assert agent.current_goal.startswith("combat:")
+
+
+
+def test_agent_moves_toward_hostile_outside_melee_reach():
+    agent = make_agent(
+        {"weapon": "sword", "inventory": [["sword", 1]]},
+        entities=[{"name": "Goblin", "x": 4, "y": 2, "hp": 8,
+                   "att": "hostile", "kind": "enemy"}],
+        rows=["aaaaa", "aaaaa", "aaaaa", "aaaaa"],
+    )
+
+    action = agent.decide()
+
+    assert action["t"] == "move"
+    assert (action["dx"], action["dy"]) == (1, 0)
+    assert agent.current_goal.startswith("combat:")
+
+
+def test_agent_attacks_with_ranged_weapon_inside_its_reach():
+    agent = make_agent(
+        {"weapon": "bow", "inventory": [["bow", 1], ["arrow", 3]]},
+        entities=[{"name": "Goblin", "x": 6, "y": 2, "hp": 8,
+                   "att": "hostile", "kind": "enemy"}],
+    )
+
+    assert agent.decide() == {"t": "attack", "angle": 0.0}
+
+
+def test_agent_moves_toward_target_beyond_ranged_weapon_reach():
+    agent = make_agent(
+        {"weapon": "bow", "inventory": [["bow", 1], ["arrow", 3]]},
+        entities=[{"name": "Goblin", "x": 8, "y": 2, "hp": 8,
+                   "att": "hostile", "kind": "enemy"}],
+        rows=["aaaaa", "aaaaa", "aaaaa", "aaaaa"],
+    )
+
+    agent.state["level"]["w"] = 10
+    agent.state["view"]["rows"] = ["a" * 10 for _ in range(4)]
+
+    action = agent.decide()
+
+    assert action["t"] == "move"
+    assert agent.current_goal.startswith("combat:")
+
+
+def test_agent_does_not_choose_ranged_weapon_without_ammunition():
+    agent = make_agent({
+        "inventory": [["bow", 1], ["sword", 1]],
+    })
+
+    assert agent._best_weapon(agent._inventory(agent.state["me"])) == "sword"
+
+
+def test_agent_equips_usable_fallback_weapon_when_equipped_bow_has_no_arrows():
+    agent = make_agent(
+        {"weapon": "bow", "inventory": [["bow", 1], ["sword", 1]]},
+        entities=[{"name": "Goblin", "x": 6, "y": 2, "hp": 8,
+                   "att": "hostile", "kind": "enemy"}],
+        rows=["aaaaa", "aaaaa", "aaaaa", "aaaaa"],
+    )
+
+    assert agent.decide() == {"t": "equip", "item": "sword"}
+
+
+def test_agent_ignores_non_hostile_entities_when_selecting_combat_target():
+    agent = make_agent(
+        {"inventory": [["sword", 1]]},
+        entities=[
+            {"name": "Chest", "x": 3, "y": 2, "hp": 10,
+             "att": "hostile", "kind": "chest"},
+            {"name": "Cow", "x": 3, "y": 3, "hp": 10,
+             "att": "hostile", "kind": "livestock"},
+            {"name": "Goblin", "x": 4, "y": 2, "hp": 8,
+             "att": "hostile", "kind": "enemy"},
+        ],
+        rows=["aaaaa", "aaaaa", "aaaaa", "aaaaa"],
+    )
+
+    target = agent._nearest_hostile(
+        agent.state["me"], agent.state["entities"]
+    )
+
+    assert target["name"] == "Goblin"
+
+
+def test_agent_does_not_consume_healing_item_when_health_is_high():
+    agent = make_agent({
+        "hp": 19,
+        "maxhp": 20,
+        "inventory": [["sword", 1], ["bread", 1]],
+    })
+
+    action = agent.decide()
+
+    assert action["t"] != "use"
+    assert agent.current_goal != "survival"
+
+
+def test_agent_prefers_combat_over_exploration_when_hostile_is_visible():
+    agent = make_agent(
+        {"weapon": "sword", "inventory": [["sword", 1]]},
+        entities=[{"name": "Goblin", "x": 3, "y": 2, "hp": 8,
+                   "att": "hostile", "kind": "enemy"}],
+        rows=["aaaaa", "aaaaa", "aaaaa", "aaaaa"],
+    )
+
+    action = agent.decide()
+
+    assert action == {"t": "attack", "angle": 0.0}
+    assert agent.current_goal.startswith("combat:")
