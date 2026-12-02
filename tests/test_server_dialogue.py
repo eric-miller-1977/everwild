@@ -97,3 +97,51 @@ def test_server_closes_dialogue_if_npc_is_no_longer_nearby():
     game.act_dialogue(session, {"choice": "village"})
     assert session.writer.messages[-1]["t"] == "dialog_end"
     assert session.dialogue_npc is None
+
+def test_elder_offers_and_accepts_caravan_story_quest():
+    game, session, elder = make_dialogue_session()
+    game.start_npc_dialogue(session, elder, "elder")
+    game.act_dialogue(session, {"choice": "trouble"})
+    game.act_dialogue(session, {"choice": "accept_caravan"})
+
+    assert session.player.story_quest == {
+        "id": "lost_caravan", "stage": "find_trader"
+    }
+    assert session.writer.messages[-1]["node"] == "caravan_accepted"
+
+
+def test_trader_interaction_advances_caravan_quest():
+    game, session, elder = make_dialogue_session()
+    game.start_npc_dialogue(session, elder, "elder")
+    game.act_dialogue(session, {"choice": "trouble"})
+    game.act_dialogue(session, {"choice": "accept_caravan"})
+
+    trader = server_module.entities.Entity(
+        session.player.x + 1, session.player.y, "T", "Торговец",
+        10, (0, 0), "", "peaceful",
+    )
+    trader.profession = "trader"
+    trader.current_task = "торгует на рынке"
+    trader.schedule_target = (trader.x, trader.y)
+    session.level.entities.append(trader)
+    game.shared["day_phase"] = "day"
+
+    game.act_interact(session, {})
+    assert session.player.story_quest["stage"] == "report"
+
+
+def test_reporting_caravan_completes_quest_and_rewards_player():
+    game, session, elder = make_dialogue_session()
+    session.player.story_quest = {"id": "lost_caravan", "stage": "report"}
+    before_gold = session.player.gold
+    before_xp = session.player.xp
+
+    game.start_npc_dialogue(session, elder, "elder")
+    game.act_dialogue(session, {"choice": "trouble"})
+    game.act_dialogue(session, {"choice": "report_caravan"})
+    game.act_dialogue(session, {"choice": "complete_caravan"})
+
+    assert session.player.story_quest is None
+    assert "lost_caravan" in session.player.story_quests_done
+    assert session.player.gold == before_gold + 50
+    assert session.player.xp > before_xp
