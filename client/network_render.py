@@ -14,7 +14,6 @@ from config import GRASS
 from inventory import Inventory
 from logic import aim_preview, auto_aim_angle, is_ranged, reach_ring
 from theme import Palette
-from ui import draw_corner_panels
 
 
 class _LevelView(SimpleNamespace):
@@ -156,12 +155,11 @@ def draw_network_frame(scr, state: dict, palette: Palette, overlay=None):
     maxy, maxx = scr.getmaxyx()
     level, player = state['current'], state['player']
 
-    # Keep the original camera, two-column tiles, colours, lighting, fog-memory,
-    # crop/entity glyphs, HP bars, corner panels and three-line status area.
+    # Keep the shared map rendering, using the compact HUD layout from render.py.
     game_render._tick = state.get('clock', 0)
     visible = level.network_visible
     vw = min((maxx - 1) // game_render.CELL_W, level.w)
-    vh = min(maxy - 3, level.h)
+    vh = min(maxy - 2, level.h)
     camx = max(0, min(player.x - vw // 2, level.w - vw))
     camy = max(0, min(player.y - vh // 2, level.h - vh))
 
@@ -170,9 +168,10 @@ def draw_network_frame(scr, state: dict, palette: Palette, overlay=None):
             if not level.is_dungeon else 'bright')
     ambient_attr = curses.A_DIM if tint in ('dim', 'dark') else 0
     game_render._draw_map(scr, level, player, visible, camx, camy, vw, vh,
-                          palette, overlay, tint)
+                          palette, overlay, tint, y_offset=1)
     game_render._draw_entities(scr, level, player, visible, camx, camy,
-                               vw, vh, palette, overlay, ambient_attr)
+                               vw, vh, palette, overlay, ambient_attr,
+                               y_offset=1)
 
     # The original single-player renderer had no remote players. Draw them with
     # its player glyph so the added multiplayer layer remains visually coherent.
@@ -181,7 +180,7 @@ def draw_network_frame(scr, state: dict, palette: Palette, overlay=None):
         if camx <= ox < camx + vw and camy <= oy < camy + vh and (ox, oy) in visible:
             glyph = game_render.EMOJI_DEAD if int(other.get('hp', 1)) <= 0 else game_render.EMOJI_PLAYER
             attr = palette.player_attr(int(other.get('hp', 1)) <= 0)
-            game_render.put(scr, oy - camy, (ox - camx) * game_render.CELL_W,
+            game_render.put(scr, oy - camy + 1, (ox - camx) * game_render.CELL_W,
                             glyph, attr | curses.A_DIM)
 
     if game_render.EMOJI_ENTITIES:
@@ -189,11 +188,11 @@ def draw_network_frame(scr, state: dict, palette: Palette, overlay=None):
                         else game_render.EMOJI_PLAYER)
     else:
         player_glyph = game_render.wide('@')
-    game_render.put(scr, player.y - camy, (player.x - camx) * game_render.CELL_W,
+    game_render.put(scr, player.y - camy + 1, (player.x - camx) * game_render.CELL_W,
                     player_glyph, palette.player_attr(player.hp <= 0))
 
-    draw_corner_panels(scr, state, 0, 0, vw * game_render.CELL_W, vh, palette)
-    game_render._draw_status(scr, state, maxy - 3, palette, overlay)
+    game_render._draw_time(scr, state, palette)
+    game_render._draw_hud(scr, state, palette)
     scr.refresh()
 
 
