@@ -97,3 +97,70 @@ def test_server_closes_dialogue_if_npc_is_no_longer_nearby():
     game.act_dialogue(session, {"choice": "village"})
     assert session.writer.messages[-1]["t"] == "dialog_end"
     assert session.dialogue_npc is None
+
+
+
+def test_elder_dialogue_accepts_first_quest():
+    game, session, elder = make_dialogue_session()
+    game.start_npc_dialogue(session, elder, "elder")
+    game.act_dialogue(session, {"choice": "trouble"})
+    game.act_dialogue(session, {"choice": "accept_rats"})
+
+    assert session.player.quest == "rats"
+    assert session.player.quest_progress == 0
+    assert session.dialogue_node == "quest_accepted"
+    assert any("Новое задание" in line for line in session.view["log"])
+
+
+def test_elder_dialogue_does_not_replace_another_active_quest():
+    game, session, elder = make_dialogue_session()
+    session.player.quest = "wheat"
+    game.start_npc_dialogue(session, elder, "elder")
+    game.act_dialogue(session, {"choice": "trouble"})
+    game.act_dialogue(session, {"choice": "accept_rats"})
+
+    assert session.writer.messages[-1]["t"] == "error"
+    assert session.writer.messages[-1]["code"] == "quest_already_active"
+    assert session.player.quest == "wheat"
+    assert session.dialogue_node == "trouble"
+
+
+def test_elder_dialogue_refuses_turn_in_before_objective_is_complete():
+    game, session, elder = make_dialogue_session()
+    game.start_npc_dialogue(session, elder, "elder")
+    game.act_dialogue(session, {"choice": "trouble"})
+    game.act_dialogue(session, {"choice": "accept_rats"})
+    game.act_dialogue(session, {"choice": "complete_rats"})
+
+    assert session.writer.messages[-1]["t"] == "error"
+    assert session.writer.messages[-1]["code"] == "quest_not_complete"
+    assert session.player.quest == "rats"
+    assert session.dialogue_node == "quest_accepted"
+
+
+def test_elder_dialogue_turns_in_completed_quest_and_grants_reward():
+    game, session, elder = make_dialogue_session()
+    game.start_npc_dialogue(session, elder, "elder")
+    game.act_dialogue(session, {"choice": "trouble"})
+    game.act_dialogue(session, {"choice": "accept_rats"})
+    session.player.quest_progress = 5
+    gold_before = session.player.gold
+    game.act_dialogue(session, {"choice": "complete_rats"})
+
+    assert session.player.quest is None
+    assert "rats" in session.player.quests_done
+    assert session.player.gold == gold_before + 20
+    assert session.player.inventory.count("potion") >= 2
+    assert session.dialogue_node == "quest_complete"
+    assert any("Задание выполнено" in line for line in session.view["log"])
+
+
+def test_elder_dialogue_does_not_offer_completed_quest_again():
+    game, session, elder = make_dialogue_session()
+    session.player.quests_done.add("rats")
+    game.start_npc_dialogue(session, elder, "elder")
+    game.act_dialogue(session, {"choice": "trouble"})
+    game.act_dialogue(session, {"choice": "accept_rats"})
+
+    assert session.dialogue_node == "quest_complete"
+    assert session.player.quest is None
