@@ -242,6 +242,10 @@ TYPES = {
 #   deliver — принести target штук предмета item (при сдаче предметы забираются);
 #   chest   — открыть target сундуков после взятия задания.
 QUESTS = {
+    'caravan_road': dict(
+        text='Разберись с разбойниками, напавшими на караван',
+        target=3, key='b', reward=45, xp=30,
+        reward_items={'potion': 1}),
     'rats': dict(text='Убей 5 крыс', target=5, key='r', reward=20, xp=15,
                  reward_items={'potion': 2}),
     'wheat': dict(text='Принеси Старейшине 6 пшеницы', kind='deliver',
@@ -272,8 +276,8 @@ QUESTS = {
     'boss': dict(text='Победи Короля гоблинов в глубине пещер', target=1,
                  key='G', reward=120, xp=100),
 }
-QUEST_ORDER = ['rats', 'wheat', 'wood', 'wolves', 'goblins', 'eggs', 'bread',
-               'ore', 'chests', 'bandits', 'goblin_horde', 'boss']
+QUEST_ORDER = ['caravan_road', 'rats', 'wheat', 'wood', 'wolves', 'goblins',
+               'eggs', 'bread', 'ore', 'chests', 'bandits', 'goblin_horde', 'boss']
 
 CHEST_LOOT = {
     1: dict(rolls=(1, 2), gold=(8, 20),
