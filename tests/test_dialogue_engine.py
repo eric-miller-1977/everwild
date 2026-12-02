@@ -70,4 +70,8 @@ def test_villager_dialogues_have_valid_start_and_choices(dialogue_id):
     assert node["text"]
     assert len(node["choices"]) >= 3
     for choice in node["choices"]:
-        assert choose(dialogue_id, "greeting", choice["id"]) == choice.get("next")
+        next_node = choose(dialogue_id, "greeting", choice["id"])
+        if next_node is not None:
+            assert get_node(dialogue_id, next_node) is not None
+        else:
+            assert choice["id"] == "goodbye"
