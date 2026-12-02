@@ -644,7 +644,7 @@ def _find_step(grid, start, goal, blocked, max_dist=MAX_PATH_LENGTH,
             parent[nxt] = current
             queue.append((nxt, distance + 1))
     if profiler:
-        reason = ('villager_path_limit_failures' if distance_limit_reached
+        reason = ('villager_path_limit_truncated' if distance_limit_reached
                   else 'villager_path_exhausted_failures')
         profiler.increment(reason)
     return None
