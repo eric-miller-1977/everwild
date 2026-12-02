@@ -180,3 +180,66 @@ def test_interacting_with_villager_opens_profession_dialogue(profession):
     assert packet["kind"] == "npc"
     assert packet["dialogue_id"] == profession
     assert packet["node"] == "greeting"
+
+
+@pytest.mark.parametrize("dialogue_id", ["guard", "crop_farmer", "herder", "resident"])
+def test_every_villager_choice_completes_server_dialogue_flow(dialogue_id):
+    """Exercise every reachable NPC choice through the server's dialogue protocol."""
+    game, session, elder = make_dialogue_session()
+    session.level.entities.remove(elder)
+
+    npc = server_module.entities.Entity(
+        session.player.x + 1, session.player.y, "V", "Житель",
+        10, (0, 0), "", "peaceful",
+    )
+    npc.profession = dialogue_id
+    session.level.entities.append(npc)
+
+    dialogue = server_module.dialogue_engine.load_dialogue(dialogue_id)
+    pending = [("greeting", [])]
+    visited = set()
+
+    while pending:
+        node_id, path = pending.pop(0)
+        if node_id in visited:
+            continue
+        visited.add(node_id)
+
+        # Recreate the route from the greeting so each choice is tested from
+        # the correct server-side node, not by calling the dialogue engine alone.
+        game.start_npc_dialogue(session, npc, dialogue_id)
+        for path_choice, expected_node in path:
+            game.act_dialogue(session, {"choice": path_choice})
+            packet = session.writer.messages[-1]
+            assert packet["t"] == "dialog"
+            assert packet["node"] == expected_node
+
+        current_packet = session.writer.messages[-1]
+        assert current_packet["node"] == node_id
+
+        for choice in current_packet["choices"]:
+            next_node = dialogue["nodes"][node_id]["choices"]
+            definition = next(
+                item for item in next_node if item["id"] == choice["id"]
+            )
+
+            game.act_dialogue(session, {"choice": choice["id"]})
+            packet = session.writer.messages[-1]
+
+            if definition.get("next") is None:
+                assert packet == {"t": "dialog_end", "reason": "finished"}
+                assert session.dialogue_id is None
+                assert session.dialogue_node is None
+                assert session.dialogue_npc is None
+            else:
+                expected_node = definition["next"]
+                assert packet["t"] == "dialog"
+                assert packet["dialogue_id"] == dialogue_id
+                assert packet["node"] == expected_node
+                assert session.dialogue_node == expected_node
+                pending.append((
+                    expected_node,
+                    path + [(choice["id"], expected_node)],
+                ))
+
+    assert visited == set(dialogue["nodes"])
