@@ -231,7 +231,7 @@ def test_successful_move_is_counted_from_authoritative_position():
 
 
 def test_ranged_weapon_reach_matches_game_data():
-    from autoplay import RANGED_REACH
+    from bot.agent import RANGED_REACH
 
     assert RANGED_REACH == {"bow": 5, "crossbow": 6, "stone_weapon": 4}
 
