@@ -18,6 +18,7 @@ import os
 import random
 import sys
 import time
+from collections import Counter, defaultdict, deque
 from collections.abc import MutableMapping
 
 
@@ -106,6 +107,53 @@ PER_PLAYER_KEYS = ('player', 'current', 'overworld_return', 'mode',
 log = logging.getLogger('server')
 
 
+class ServerProfiler:
+    """Collect lightweight timing samples and counters for periodic reports."""
+
+    def __init__(self, interval=60.0):
+        if interval <= 0:
+            raise ValueError('интервал профилирования должен быть больше нуля')
+        self.interval = float(interval)
+        self.samples = defaultdict(lambda: deque(maxlen=2048))
+        self.counters = Counter()
+        self.last_report = time.monotonic()
+
+    def observe(self, name, elapsed_seconds):
+        self.samples[name].append(elapsed_seconds * 1000.0)
+
+    def increment(self, name, amount=1):
+        self.counters[name] += amount
+
+    def report_if_due(self, now=None):
+        now = time.monotonic() if now is None else now
+        window = now - self.last_report
+        if window < self.interval:
+            return False
+
+        fields = []
+        for name, samples in sorted(self.samples.items()):
+            if not samples:
+                continue
+            ordered = sorted(samples)
+            p95 = ordered[int(0.95 * (len(ordered) - 1))]
+            fields.append(
+                f'{name}[n={len(ordered)},avg={sum(ordered) / len(ordered):.2f},'
+                f'p95={p95:.2f},max={ordered[-1]:.2f}]ms'
+            )
+
+        if self.counters:
+            counts = ' '.join(
+                f'{name}={value}' for name, value in sorted(self.counters.items())
+            )
+            fields.append(f'counts[{counts}]')
+
+        log.info('PROFILE window=%.1fs %s', window, ' | '.join(fields) or 'no samples')
+        self.samples.clear()
+        self.counters.clear()
+        self.last_report = now
+        return True
+
+
 class PlayerView(MutableMapping):
     """state-словарь для игровой логики: личные ключи свои, остальные общие.
 
@@ -156,6 +204,7 @@ class Session:
         self.dialogue_id = None
         self.dialogue_node = None
         self.dialogue_npc = None
+        self.profiler = None
 
     @property
     def player(self):
@@ -172,7 +221,17 @@ class Session:
         if self.closed:
             return
         try:
-            self.writer.write((json.dumps(obj, ensure_ascii=False) + '\n').encode())
+            profiler = self.profiler
+            started = time.perf_counter() if profiler else None
+            payload = (json.dumps(obj, ensure_ascii=False) + '\n').encode()
+            if profiler:
+                profiler.observe('serialize_encode', time.perf_counter() - started)
+                profiler.increment('messages')
+                profiler.increment('bytes_queued', len(payload))
+                started = time.perf_counter()
+            self.writer.write(payload)
+            if profiler:
+                profiler.observe('writer_write', time.perf_counter() - started)
             if self.writer.transport.get_write_buffer_size() > 4 * 1024 * 1024:
                 log.warning('%s: клиент не успевает читать, отключаю', self.name)
                 self.closed = True
@@ -182,9 +241,10 @@ class Session:
 
 
 class GameServer:
-    def __init__(self, tick=0.6):
+    def __init__(self, tick=0.6, profile=False, profile_interval=60.0):
         entities.DEBUG_ALL_ITEMS = True   # новые игроки — с обычным стартовым набором
         self.tick_seconds = tick
+        self.profiler = (ServerProfiler(profile_interval) if profile else None)
         self.shared = new_game()
         # В общем состоянии «игрок» нужен только как заглушка для старых функций
         # (village_sim и др.). Убираем его за пределы карты.
@@ -244,6 +304,7 @@ class GameServer:
                           combat_turn=0, calm_turns=0, log=[])
         player.account = name
         s = Session(sid, name, writer, view, half_w, half_h)
+        s.profiler = self.profiler
         player.x, player.y = self.free_cell_near(lvl, player.x, player.y)
         self.sessions[name] = s
         return s
@@ -392,7 +453,15 @@ class GameServer:
             s.send({'t': 'log', 'lines': lines[:]})
             lines.clear()
         if s.dirty:
-            packet = self.build_state(s)
+            if s.profiler:
+                started = time.perf_counter()
+                try:
+                    packet = self.build_state(s)
+                finally:
+                    s.profiler.observe('snapshot_build', time.perf_counter() - started)
+                s.profiler.increment('snapshots')
+            else:
+                packet = self.build_state(s)
             if ack is not None:
                 packet['ack'] = ack
             s.send(packet)
@@ -902,9 +971,19 @@ class GameServer:
                 if info.get('shop_tier', 99) <= tier and 'price' in info]})
 
     # ---------- Игровой тик ----------
+    def _profile_call(self, name, callback, *args):
+        if self.profiler is None:
+            return callback(*args)
+        started = time.perf_counter()
+        try:
+            return callback(*args)
+        finally:
+            self.profiler.observe(name, time.perf_counter() - started)
+
     def tick(self):
         if not self.sessions:
             return
+        tick_started = time.perf_counter() if self.profiler else None
         sh = self.shared
         sh['clock'] = sh.get('clock', 0) + 1
         # Все активные игроки поверхности должны блокировать клетки для NPC.
@@ -913,17 +992,19 @@ class GameServer:
             for s in self.sessions.values()
             if s.level is self.world and s.player.hp > 0
         }
-        advance_day_clock(sh)
-        _advance_crops(sh)
-        advance_livestock(sh)
-        update_villagers(sh)
-        advance_village_production(sh)
+        self._profile_call('day_clock', advance_day_clock, sh)
+        self._profile_call('crops', _advance_crops, sh)
+        self._profile_call('livestock', advance_livestock, sh)
+        self._profile_call('villagers', update_villagers, sh)
+        self._profile_call('village_production', advance_village_production, sh)
 
         levels = {}
         for s in self.sessions.values():
             levels.setdefault(id(s.level), (s.level, []))[1].append(s)
         for lvl, group in levels.values():
-            self.step_level(lvl, group)
+            self._profile_call('step_level', self.step_level, lvl, group)
+            if self.profiler:
+                self.profiler.increment('level_steps')
 
         now = time.monotonic()
         for s in self.sessions.values():
@@ -940,6 +1021,12 @@ class GameServer:
                 s.view['log'].extend(global_lines)
             s.dirty = True
             self.flush(s)
+
+        if self.profiler:
+            self.profiler.increment('ticks')
+            self.profiler.increment('sessions_ticked', len(self.sessions))
+            self.profiler.observe('tick_total', time.perf_counter() - tick_started)
+            self.profiler.report_if_due()
 
     def step_level(self, lvl, group):
         """Один шаг существ уровня: враги преследуют ближайшего игрока."""
@@ -1115,9 +1202,15 @@ def main():
     ap.add_argument('--port', type=int, default=7777)
     ap.add_argument('--seed', default=None, help='seed мира (по умолчанию случайный)')
     ap.add_argument('--tick', type=float, default=0.6, help='длина игрового тика, сек')
+    ap.add_argument('--profile', action='store_true',
+                    help='периодически выводить метрики производительности')
+    ap.add_argument('--profile-interval', type=float, default=60.0,
+                    help='интервал сводки профилирования в секундах')
     ap.add_argument('--game-dir', default=GAME_DIR, help='папка с файлами игры')
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(message)s')
+    if args.profile_interval <= 0:
+        ap.error('--profile-interval должен быть больше нуля')
 
     seed = args.seed if args.seed is not None else random.randint(1, 10 ** 9)
     try:
@@ -1126,7 +1219,10 @@ def main():
         pass
     RNG.seed(seed)
     log.info('Seed мира: %s', seed)
-    game = GameServer(tick=args.tick)
+    game = GameServer(tick=args.tick, profile=args.profile,
+                      profile_interval=args.profile_interval)
+    if args.profile:
+        log.info('Профилирование включено (интервал %.1f с).', args.profile_interval)
     try:
         asyncio.run(game.run(args.host, args.port))
     except KeyboardInterrupt:
