@@ -97,3 +97,55 @@ def test_server_closes_dialogue_if_npc_is_no_longer_nearby():
     game.act_dialogue(session, {"choice": "village"})
     assert session.writer.messages[-1]["t"] == "dialog_end"
     assert session.dialogue_npc is None
+
+
+
+def _choose_quest(game, session):
+    game.start_npc_dialogue(session, session.dialogue_npc, "elder")
+    game.act_dialogue(session, {"choice": "quest"})
+
+
+def test_elder_dialogue_accepts_first_story_quest():
+    game, session, elder = make_dialogue_session()
+    game.start_npc_dialogue(session, elder, "elder")
+    game.act_dialogue(session, {"choice": "quest"})
+
+    packet = session.writer.messages[-1]
+    assert packet["t"] == "dialog"
+    assert packet["node"] == "quest_status"
+    assert "торговый караван" in packet["text"]
+    assert session.player.quest == "caravan_road"
+    assert session.player.quest_progress == 0
+
+
+def test_elder_dialogue_does_not_cancel_incomplete_quest():
+    game, session, elder = make_dialogue_session()
+    game.start_npc_dialogue(session, elder, "elder")
+    game.act_dialogue(session, {"choice": "quest"})
+    session.player.quest_progress = 1
+
+    game.act_dialogue(session, {"choice": "back"})
+    game.act_dialogue(session, {"choice": "quest"})
+
+    packet = session.writer.messages[-1]
+    assert packet["t"] == "dialog"
+    assert "1/3" in packet["text"]
+    assert session.player.quest == "caravan_road"
+
+
+def test_elder_dialogue_turns_in_completed_story_quest():
+    game, session, elder = make_dialogue_session()
+    game.start_npc_dialogue(session, elder, "elder")
+    game.act_dialogue(session, {"choice": "quest"})
+    session.player.quest_progress = 3
+    gold_before = session.player.gold
+
+    game.act_dialogue(session, {"choice": "back"})
+    game.act_dialogue(session, {"choice": "quest"})
+
+    packet = session.writer.messages[-1]
+    assert packet["t"] == "dialog"
+    assert "Задание выполнено!" in packet["text"]
+    assert session.player.quest is None
+    assert "caravan_road" in session.player.quests_done
+    assert session.player.gold == gold_before + 45
