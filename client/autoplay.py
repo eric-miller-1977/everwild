@@ -50,6 +50,7 @@ class AutoPlayer:
         self.last_report = self.started
         self.stats = Counter()
         self.rng = random.Random()
+        self.frontier_attempts = {}
 
     @staticmethod
     def _inventory(me):
@@ -196,6 +197,26 @@ class AutoPlayer:
                    and (x + dx, y + dy) not in cells
                    for dx, dy in DIRECTIONS):
                 frontiers.add((x, y))
+
+        me = self.state.get("me", {})
+        start = (int(me.get("x", 0)), int(me.get("y", 0)))
+        if start in frontiers:
+            attempts = self.frontier_attempts.setdefault(start, set())
+            blocked = {(int(e.get("x", -999)), int(e.get("y", -999)))
+                       for e in self.state.get("entities", [])}
+            unknown = [
+                (dx, dy) for dx, dy in DIRECTIONS
+                if 0 <= start[0] + dx < width
+                and 0 <= start[1] + dy < height
+                and (start[0] + dx, start[1] + dy) not in cells
+                and (start[0] + dx, start[1] + dy) not in blocked
+                and (dx, dy) not in attempts
+            ]
+            if unknown:
+                dx, dy = self.rng.choice(unknown)
+                attempts.add((dx, dy))
+                return dx, dy
+            frontiers.discard(start)
         return self._path_step(frontiers)
 
     def decide(self):
