@@ -120,6 +120,10 @@ class AutoPlayer:
         cells, walkable = self._known_map()
         if start in goal_cells:
             return None
+        blocked = {(int(e.get('x', -999)), int(e.get('y', -999)))
+                   for e in self.state.get('entities', [])}
+        blocked.update((int(p.get('x', -999)), int(p.get('y', -999)))
+                       for p in self.state.get('players', []))
         todo = deque([start])
         parent = {start: None}
         found = None
@@ -128,10 +132,6 @@ class AutoPlayer:
             if current in goal_cells:
                 found = current
                 break
-            blocked = {(int(e.get('x', -999)), int(e.get('y', -999)))
-                       for e in self.state.get('entities', [])}
-            blocked.update((int(p.get('x', -999)), int(p.get('y', -999)))
-                           for p in self.state.get('players', []))
             for dx, dy in DIRECTIONS:
                 nxt = (current[0] + dx, current[1] + dy)
                 if nxt in parent or nxt not in cells or nxt in blocked:
