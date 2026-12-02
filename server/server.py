@@ -621,8 +621,9 @@ class GameServer:
                     'text': 'Некорректный вариант ответа.'})
             return
         try:
-            next_node = dialogue_engine.choose(
+            choice = dialogue_engine.get_choice(
                 s.dialogue_id, s.dialogue_node, choice_id)
+            next_node = choice.get('next')
         except ValueError:
             # A bad choice is a rejected input, not a reason to end the dialogue.
             s.send({'t': 'error', 'code': 'invalid_dialogue_choice',
@@ -632,6 +633,14 @@ class GameServer:
             s.dialogue_id = s.dialogue_node = s.dialogue_npc = None
             s.send({'t': 'error', 'code': 'invalid_dialogue_choice',
                     'text': 'Не удалось загрузить диалог.'})
+            return
+        action_text = None
+        action = choice.get('action')
+        if action == 'quest':
+            action_text = self.elder_quest_action(s)
+        elif action is not None:
+            s.send({'t': 'error', 'code': 'invalid_dialogue_action',
+                    'text': 'Это действие диалога пока недоступно.'})
             return
         if next_node is None:
             s.dialogue_id = s.dialogue_node = s.dialogue_npc = None
@@ -650,8 +659,34 @@ class GameServer:
         s.send({
             't': 'dialog', 'kind': 'npc', 'dialogue_id': s.dialogue_id,
             'name': npc.name, 'node': node['node'],
-            'text': node['text'], 'choices': node['choices'],
+            'text': action_text if action_text is not None else node['text'],
+            'choices': node['choices'],
         })
+
+    def elder_quest_action(self, s):
+        """Accept, inspect, or turn in the active quest without accidental cancellation."""
+        player = s.player
+        if player.quest is None:
+            result = quest_action(s.view)
+            if player.quest == 'caravan_road':
+                return ('«На старой дороге пропал наш торговый караван. Разведчики '
+                        'видели там разбойников. Помоги нам — найди их и останови».\n\n'
+                        + result)
+            return result
+
+        sync_quest_progress(player)
+        quest = QUESTS[player.quest]
+        if player.quest_progress >= quest['target']:
+            completed_id = player.quest
+            result = quest_action(s.view)
+            if completed_id == 'caravan_road':
+                return ('Старейшина облегчённо вздыхает: «Значит, каравану больше '
+                        'ничего не угрожает. Ты помог всей деревне».\n\n' + result)
+            return result
+
+        return (f'«Ты уже взял задание: {quest["text"]}. '
+                f'Выполнено: {min(player.quest_progress, quest["target"])}'
+                f'/{quest["target"]}. Возвращайся, когда закончишь».') 
 
     @staticmethod
     def send_entity_info(s, target):
