@@ -150,8 +150,8 @@ def test_grazing_wildlife_wanders_after_graze_interval():
 
 def test_wildlife_seeks_nearest_grass_when_off_forage_tile():
     rabbit = Actor(1, 1)
-    grid = open_grid()
-    grid[1][1] = 2
+    grid = [[2 for _ in row] for row in open_grid()]
+    grid[1][2] = GRASS
     result = wildlife_decide(rabbit, None, 10, grid=grid)
     assert result.state == "seek_food"
     assert result.step == (1, 0)
