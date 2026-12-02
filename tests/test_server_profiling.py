@@ -40,6 +40,7 @@ def test_profiler_reports_average_p95_and_max(caplog):
 
     assert "PROFILE window=1.0s" in caplog.text
     assert "tick_total[n=2,avg=20.00" in caplog.text
+    assert "p95=30.00" in caplog.text
     assert "ticks=2" in caplog.text
     assert profiler.samples == {}
     assert profiler.counters == {}
