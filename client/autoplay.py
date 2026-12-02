@@ -38,12 +38,16 @@ class AutoPlayer:
     """Small reactive agent that plays through the public TCP client protocol."""
 
     def __init__(self, net, name, max_actions=0, report_interval=30.0,
-                 action_delay=0.5):
+                 action_delay=0.5, combat_debug=False):
         self.net = net
         self.name = name
         self.max_actions = max(0, int(max_actions))
         self.report_interval = max(1.0, float(report_interval))
         self.action_delay = max(0.0, float(action_delay))
+        self.combat_debug = bool(combat_debug)
+        self.request_seq = 0
+        self.last_action_errors = []
+        self.last_action_ack = None
         self.welcome = None
         self.state = None
         self.actions = 0
@@ -91,6 +95,8 @@ class AutoPlayer:
                 self.packet_logs.extend(str(line) for line in packet.get("lines", []))
             elif kind == "state":
                 self.state = packet
+                if packet.get("ack") is not None:
+                    self.last_action_ack = packet["ack"]
                 self.stats["state_packets"] += 1
                 self._finish_combat_journal(packet)
                 return True
@@ -99,8 +105,20 @@ class AutoPlayer:
                 return False
             elif kind == "error":
                 self.stats["server_errors"] += 1
+                self.last_action_errors.append(packet)
                 print(f"[autoplay] server error: {packet.get('text', 'unknown')}",
                       flush=True)
+                if self.combat_debug and self.pending_attack:
+                    print(
+                        "[combat-debug] server_error "
+                        f"req_id={packet.get('req_id', '?')} "
+                        f"code={packet.get('code', '?')} "
+                        f"retry_after={packet.get('retry_after', '?')} "
+                        f"text={packet.get('text', 'unknown')}",
+                        flush=True,
+                    )
+            elif kind == "ack":
+                self.last_action_ack = packet.get("req_id")
         return self.state is not None
 
     def _finish_combat_journal(self, state):
@@ -134,6 +152,15 @@ class AutoPlayer:
             elif target and target_hp == pending["target_hp"] and hit_line:
                 outcome = "hit_log_but_hp_unchanged"
             me = state.get("me", {})
+            if self.combat_debug:
+                print(
+                    "[combat-debug] outcome "
+                    f"req_id={pending.get('req_id', '?')} "
+                    f"ack={self.last_action_ack!r} "
+                    f"errors={[(e.get('code'), e.get('text')) for e in self.last_action_errors]!r} "
+                    f"server_logs={logs!r}",
+                    flush=True,
+                )
             print(
                 "[combat] attack "
                 f"target={pending.get('target_name') or '?'} "
@@ -569,6 +596,10 @@ class AutoPlayer:
                     if not self._wait_for_state():
                         break
                     continue
+                self.request_seq += 1
+                req_id = f"{self.name}:autoplay:{self.request_seq}"
+                self.last_action_errors = []
+                self.last_action_ack = None
                 if action.get("t") == "attack":
                     me = self.state.get("me", {})
                     hostile = self._nearest_hostile(me, self.state.get("entities", []))
@@ -585,9 +616,19 @@ class AutoPlayer:
                             "weapon": me.get("weapon"),
                             "angle": float(action.get("angle", 0.0)),
                             "player_hp": me.get("hp"),
+                            "req_id": req_id,
                         }
+                        if self.combat_debug:
+                            print(
+                                "[combat-debug] send "
+                                f"req_id={req_id} player=({me.get('x')},{me.get('y')}) "
+                                f"target=({hostile.get('x')},{hostile.get('y')}) "
+                                f"target_hp={hostile.get('hp')} weapon={me.get('weapon')} "
+                                f"angle={float(action.get('angle', 0.0)):.1f}",
+                                flush=True,
+                            )
                 before_state = self.state
-                self.net.send(**action)
+                self.net.send(req_id=req_id, **action)
                 self.actions += 1
                 self.stats[action["t"]] += 1
                 if self.action_delay:
