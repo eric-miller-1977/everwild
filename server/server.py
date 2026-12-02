@@ -387,18 +387,28 @@ class GameServer:
         handler = getattr(self, f'act_{kind}', None) if isinstance(kind, str) else None
         req_id = msg.get('req_id')
         if handler is None:
-            s.send({'t': 'error', 'text': f'Неизвестная команда: {kind!r}'})
+            s.send({'t': 'error', 'code': 'unknown_command', 'req_id': req_id,
+                    'text': f'Неизвестная команда: {kind!r}'})
             if req_id is not None:
                 s.send({'t': 'ack', 'req_id': req_id})
             return
         if s.player.hp <= 0 and kind not in ('chat', 'respawn', 'ping'):
             if req_id is not None:
+                s.send({'t': 'error', 'code': 'player_dead', 'req_id': req_id,
+                        'text': 'Нельзя выполнить действие, пока персонаж погиб.'})
                 s.send({'t': 'ack', 'req_id': req_id})
             return
         now = time.monotonic()
         wait = COOLDOWN.get(kind, DEFAULT_COOLDOWN)
-        if kind not in ('chat', 'ping') and now - s.last_action.get(kind, 0) < wait:
+        elapsed = now - s.last_action.get(kind, 0)
+        if kind not in ('chat', 'ping') and elapsed < wait:
             if req_id is not None:
+                retry_after = round(wait - elapsed, 2)
+                s.send({
+                    't': 'error', 'code': 'cooldown', 'req_id': req_id,
+                    'retry_after': retry_after,
+                    'text': f'Подожди ещё {retry_after:.2f} с. перед следующим действием.',
+                })
                 s.send({'t': 'ack', 'req_id': req_id})
             return
         s.last_action[kind] = now
