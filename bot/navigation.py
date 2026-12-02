@@ -79,16 +79,19 @@ class Navigator:
     def __init__(self, max_routes=24):
         self.max_routes = max(1, int(max_routes))
         self.routes = OrderedDict()
+        self.invalidated_routes = OrderedDict()
         self.stats = Counter()
 
     def clear(self, goal_key=None):
         """Clear every route, or only the route identified by goal_key."""
         if goal_key is None:
             self.routes.clear()
+            self.invalidated_routes.clear()
         else:
             self.forget_route(goal_key)
 
     def forget_route(self, goal_key):
+        self.invalidated_routes.pop(goal_key, None)
         return self.routes.pop(goal_key, None) is not None
 
     def clear_prefix(self, prefix):
@@ -99,9 +102,15 @@ class Navigator:
         ]
         for key in keys:
             self.routes.pop(key, None)
+        pending = [
+            key for key in self.invalidated_routes
+            if isinstance(key, tuple) and key and key[0] == prefix
+        ]
+        for key in pending:
+            self.invalidated_routes.pop(key, None)
         if keys:
             self.stats["route_invalidations"] += len(keys)
-        return len(keys)
+        return len(keys) + len(pending)
 
     def invalidate_cell(self, cell):
         """Forget only routes that still pass through a rejected cell."""
@@ -111,8 +120,12 @@ class Navigator:
         ]
         for key in keys:
             self.routes.pop(key, None)
+            self.invalidated_routes[key] = True
+            self.invalidated_routes.move_to_end(key)
         if keys:
             self.stats["route_invalidations"] += len(keys)
+        while len(self.invalidated_routes) > self.max_routes:
+            self.invalidated_routes.popitem(last=False)
         return len(keys)
 
     @staticmethod
@@ -140,7 +153,8 @@ class Navigator:
         blocked = set(blocked)
         blocked.discard(start)
         route = self.routes.get(key)
-        had_cached_route = route is not None
+        was_invalidated = self.invalidated_routes.pop(key, None) is not None
+        had_cached_route = route is not None or was_invalidated
 
         if route is not None:
             path = route["path"]
