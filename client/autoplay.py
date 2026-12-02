@@ -82,7 +82,7 @@ class AutoPlayer:
         except queue.Empty:
             return None
 
-    def _wait_for_state(self, timeout=8.0):
+    def _wait_for_state(self, timeout=8.0, req_id=None):
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             packet = self._read_packet(min(0.5, deadline - time.monotonic()))
@@ -118,7 +118,10 @@ class AutoPlayer:
                         flush=True,
                     )
             elif kind == "ack":
-                self.last_action_ack = packet.get("req_id")
+                ack_id = packet.get("req_id")
+                self.last_action_ack = ack_id
+                if req_id is not None and ack_id == req_id:
+                    return True
         return self.state is not None
 
     def _finish_combat_journal(self, state):
@@ -633,7 +636,7 @@ class AutoPlayer:
                 self.stats[action["t"]] += 1
                 if self.action_delay:
                     time.sleep(self.action_delay)
-                if not self._wait_for_state():
+                if not self._wait_for_state(req_id=req_id):
                     break
                 self._record_action_result(action, before_state, self.state)
                 self._report()
