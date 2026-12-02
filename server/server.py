@@ -59,6 +59,7 @@ from logic import (MODE_EXPLORE, _advance_crops, _ambient_step,
                    open_chest, player_attack, use_item, use_tool,
                    PATROL_CHANCE, LIVESTOCK_WANDER_CHANCE)
 import husbandry
+import dialogue_engine
 from ai.controller import decide_hostile_action, decide_wildlife_action
 from data import LIVESTOCK, MAX_LIVESTOCK, WILDLIFE_PROFILES
 from husbandry import advance_livestock, livestock_status
@@ -152,6 +153,9 @@ class Session:
         self.dead_at = None
         self.dirty = True
         self.closed = False
+        self.dialogue_id = None
+        self.dialogue_node = None
+        self.dialogue_npc = None
 
     @property
     def player(self):
@@ -574,7 +578,7 @@ class GameServer:
             open_chest(s.view, target)
         elif (job == 'elder' or getattr(target, 'elder', False)) \
                 and target.attitude != 'hostile':
-            s.send({'t': 'dialog', 'kind': 'elder', 'name': target.name})
+            self.start_npc_dialogue(s, target, 'elder')
         elif target.kind == 'peaceful' and not target.angry and job == 'trader':
             if self.trader_open(target) and self.shared['day_phase'] == 'day':
                 s.send({'t': 'dialog', 'kind': 'trader', 'name': target.name})
@@ -584,6 +588,62 @@ class GameServer:
                 self.send_entity_info(s, target)
         else:
             self.send_entity_info(s, target)
+
+    def start_npc_dialogue(self, s, npc, dialogue_id):
+        """Open a server-controlled dialogue with a nearby living NPC."""
+        node = dialogue_engine.start(dialogue_id)
+        s.dialogue_id = dialogue_id
+        s.dialogue_node = node['node']
+        s.dialogue_npc = npc
+        s.send({
+            't': 'dialog', 'kind': 'npc', 'dialogue_id': dialogue_id,
+            'name': npc.name, 'node': node['node'],
+            'text': node['text'], 'choices': node['choices'],
+        })
+
+    def act_dialogue(self, s, msg):
+        """Advance or close the active dialogue; choices are validated server-side."""
+        npc = s.dialogue_npc
+        if (s.dialogue_id is None or npc is None or npc.hp <= 0
+                or npc not in s.level.entities
+                or max(abs(npc.x - s.player.x), abs(npc.y - s.player.y)) > 1):
+            s.dialogue_id = s.dialogue_node = s.dialogue_npc = None
+            s.send({'t': 'dialog_end', 'reason': 'conversation_unavailable'})
+            return
+
+        choice_id = msg.get('choice')
+        if choice_id == '__close__':
+            s.dialogue_id = s.dialogue_node = s.dialogue_npc = None
+            s.send({'t': 'dialog_end', 'reason': 'closed'})
+            return
+        if not isinstance(choice_id, str):
+            s.send({'t': 'error', 'code': 'invalid_dialogue_choice',
+                    'text': 'Некорректный вариант ответа.'})
+            return
+        try:
+            next_node = dialogue_engine.choose(
+                s.dialogue_id, s.dialogue_node, choice_id)
+            if next_node is None:
+                s.dialogue_id = s.dialogue_node = s.dialogue_npc = None
+                s.send({'t': 'dialog_end', 'reason': 'finished'})
+                return
+            node = dialogue_engine.get_node(s.dialogue_id, next_node)
+        except (ValueError, OSError):
+            s.dialogue_id = s.dialogue_node = s.dialogue_npc = None
+            s.send({'t': 'error', 'code': 'invalid_dialogue_choice',
+                    'text': 'Этот вариант ответа больше недоступен.'})
+            return
+        if node is None:
+            s.dialogue_id = s.dialogue_node = s.dialogue_npc = None
+            s.send({'t': 'error', 'code': 'invalid_dialogue_node',
+                    'text': 'Не удалось продолжить разговор.'})
+            return
+        s.dialogue_node = node['node']
+        s.send({
+            't': 'dialog', 'kind': 'npc', 'dialogue_id': s.dialogue_id,
+            'name': npc.name, 'node': node['node'],
+            'text': node['text'], 'choices': node['choices'],
+        })
 
     @staticmethod
     def send_entity_info(s, target):
