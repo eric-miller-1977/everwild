@@ -49,6 +49,16 @@ def session(game):
     return game.join("Tester", writer, half_w=10, half_h=8)
 
 
+def test_new_player_receives_only_the_normal_starting_inventory():
+    player = server_module.Player(10, 10)
+
+    assert player.gold == 10
+    assert player.inventory.stacks() == [("potion", 1), ("sword", 1)]
+    assert player.inventory.count("king_blade") == 0
+    assert player.inventory.count("bow") == 0
+    assert player.inventory.count("hatchet") == 0
+
+
 def test_player_view_keeps_personal_state_separate(game):
     shared_log = game.shared["log"]
     view_a = server_module.PlayerView(game.shared, player="A", log=[])
