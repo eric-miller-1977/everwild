@@ -218,10 +218,19 @@ def test_every_villager_choice_completes_server_dialogue_flow(dialogue_id):
         assert current_packet["node"] == node_id
 
         for choice in current_packet["choices"]:
-            next_node = dialogue["nodes"][node_id]["choices"]
+            definitions = dialogue["nodes"][node_id]["choices"]
             definition = next(
-                item for item in next_node if item["id"] == choice["id"]
+                item for item in definitions if item["id"] == choice["id"]
             )
+
+            # Each choice starts from the same node; the previous choice has
+            # already advanced or ended that dialogue session.
+            game.start_npc_dialogue(session, npc, dialogue_id)
+            for path_choice, expected_node in path:
+                game.act_dialogue(session, {"choice": path_choice})
+                replayed = session.writer.messages[-1]
+                assert replayed["t"] == "dialog"
+                assert replayed["node"] == expected_node
 
             game.act_dialogue(session, {"choice": choice["id"]})
             packet = session.writer.messages[-1]
