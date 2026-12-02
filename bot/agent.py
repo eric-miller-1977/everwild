@@ -171,9 +171,9 @@ class AutoPlayer:
                 self._emit(packet.get("text", ""))
             elif kind == "state":
                 self.state = packet
-                server_role = packet.get("me", {}).get("role")
-                if server_role in ROLES:
-                    self.role = server_role
+                if "role" in packet.get("me", {}):
+                    server_role = packet["me"].get("role")
+                    self.role = server_role if server_role in ROLES else "explorer"
                 if packet.get("ack") is not None:
                     self.last_action_ack = packet["ack"]
                 self.stats["state_packets"] += 1
