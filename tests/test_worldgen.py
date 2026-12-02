@@ -1,0 +1,36 @@
+"""Regression tests for procedural world generation."""
+from pathlib import Path
+import sys
+
+GAME_DIR = Path(__file__).resolve().parents[1] / "server" / "game"
+sys.path.insert(0, str(GAME_DIR))
+
+from config import DOOR, FLOOR, GRASS, HOUSE, RNG, ROAD  # noqa: E402
+from worldgen import build_village  # noqa: E402
+
+
+def test_village_houses_never_overwrite_existing_roads():
+    grid = [[GRASS] * 34 for _ in range(26)]
+    village = (16, 12, 5, 4, 27, 20)
+
+    # Two roads cross the settlement; building placement must route around them.
+    road_cells = {
+        *((x, 12) for x in range(5, 28)),
+        *((16, y) for y in range(4, 21)),
+    }
+    for x, y in road_cells:
+        grid[y][x] = ROAD
+
+    previous_rng_state = RNG.getstate()
+    try:
+        RNG.seed(17)
+        build_village(grid, village)
+    finally:
+        RNG.setstate(previous_rng_state)
+
+    assert all(grid[y][x] == ROAD for x, y in road_cells)
+    assert any(
+        tile in (HOUSE, FLOOR, DOOR)
+        for row in grid
+        for tile in row
+    )
