@@ -29,7 +29,7 @@ def test_path_failure_reports_distance_limit():
     )
 
     assert step is None
-    assert profiler.counters["villager_path_limit_failures"] == 1
+    assert profiler.counters["villager_path_limit_truncated"] == 1
     assert profiler.counters["villager_path_exhausted_failures"] == 0
 
 
@@ -45,7 +45,7 @@ def test_path_failure_reports_exhausted_search():
 
     assert step is None
     assert profiler.counters["villager_path_exhausted_failures"] == 1
-    assert profiler.counters["villager_path_limit_failures"] == 0
+    assert profiler.counters["villager_path_limit_truncated"] == 0
 
 
 def test_path_failure_reports_same_position_without_searching():
