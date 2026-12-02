@@ -51,6 +51,6 @@ duplicated into the event log, keeping long runs manageable.
 The agent consumes the same `welcome`, `state`, and event packets as a normal
 client, and sends ordinary player commands. Navigation plans only through known
 walkable cells, preserves valid routes between turns, avoids diagonal corner
-cutting, and has a dedicated behavior for leaving generated house interiors.
+cutting, and has a dedicated `escape_interior` behavior state for leaving generated houses.
 The bot is intentionally a black-box test participant, not a privileged
 server-side test harness.
