@@ -42,7 +42,8 @@ duplicated into the event log, keeping long runs manageable.
 
 ## Architecture
 
-- `agent.py`: autonomous decision-making and action journal.
+- `agent.py`: utility-based goal selection and action journal.
+- `navigation.py`: cached grid routes, corner-safe movement, and house-exit behavior.
 - `connection.py`: TCP JSON-lines transport.
 - `telemetry.py`: compact JSONL event recorder.
 - `cli.py`: command-line interface.

@@ -11,7 +11,9 @@ import queue
 import random
 import secrets
 import time
-from collections import Counter, deque
+from collections import Counter
+
+from .navigation import FLOOR_TILE, Navigator, can_step
 
 
 # Stable tile IDs from server/game/config.py and the v1 welcome tile table.
@@ -94,6 +96,8 @@ class AutoPlayer:
         self.rng = random.Random()
         self.failed_cells = {}
         self.position_visits = Counter()
+        self.navigator = Navigator()
+        self.failed_move_streak = 0
         self.missed_targets = {}
         self.current_goal = None
         self.goal_scores = {}
@@ -310,6 +314,7 @@ class AutoPlayer:
             self.position_visits[new_pos] += 1
             self._debug("movement", f"moved {old_pos}->{new_pos}")
             self.failed_cells.pop(new_pos, None)
+            self.failed_move_streak = 0
             return
         if after.get("dead") or int(new_me.get("hp", 0)) <= 0:
             return
@@ -320,44 +325,42 @@ class AutoPlayer:
         self.failed_cells[destination] = time.monotonic() + 8.0
         self.stats["move_blocked"] += 1
         self.stats[f"move_blocked_{reason}"] += 1
+        self.failed_move_streak += 1
+        if self.failed_move_streak >= 3:
+            self.navigator.clear_routes()
+            self.stats["navigation_recoveries"] += 1
+            self._debug("movement", "three consecutive rejected moves; cleared cached routes")
+            self.failed_move_streak = 0
 
-    def _path_step(self, goal_cells):
-        """Return the first step of a shortest path to any goal cell."""
+    def _navigation_allowed_tiles(self):
+        """Avoid entering house interiors while roaming on the surface."""
+        _, walkable = self._known_map()
+        allowed = {tile for tile, can_walk in walkable.items() if can_walk}
+        if not self.state.get("level", {}).get("dungeon", False):
+            allowed.discard(FLOOR_TILE)
+        return allowed
+
+    def _path_step(self, goal_cells, *, route_key=None, allow_diagonal=True,
+                   allowed_tiles=None):
+        """Return the next route step, reusing a valid plan between actions."""
         me = self.state.get("me", {})
         start = (int(me.get("x", 0)), int(me.get("y", 0)))
         cells, walkable = self._known_map()
-        if start in goal_cells:
-            return None
         blocked = self._blocked_cells()
         blocked.discard(start)
-        todo = deque([start])
-        parent = {start: None}
-        found = None
-        while todo:
-            current = todo.popleft()
-            if current in goal_cells:
-                found = current
-                break
-            for dx, dy in DIRECTIONS:
-                nxt = (current[0] + dx, current[1] + dy)
-                if nxt in parent or nxt not in cells or nxt in blocked:
-                    continue
-                if not walkable.get(cells[nxt], False):
-                    continue
-                parent[nxt] = current
-                todo.append(nxt)
-        if found is None:
-            return None
-        while parent[found] != start:
-            found = parent[found]
-            if found is None:
-                return None
-        return (found[0] - start[0], found[1] - start[1])
+        if allowed_tiles is None:
+            allowed_tiles = self._navigation_allowed_tiles()
+        return self.navigator.step_to(
+            start, goal_cells, cells, walkable, blocked,
+            route_key=route_key, allow_diagonal=allow_diagonal,
+            allowed_tiles=allowed_tiles,
+        )
 
     def _target_step(self, target):
         x, y = int(target["x"]), int(target["y"])
         goals = {(x + dx, y + dy) for dx, dy in DIRECTIONS}
-        return self._path_step(goals)
+        route_key = f"combat:{target.get('kind', 'hostile')}:{target.get('name', 'target')}"
+        return self._path_step(goals, route_key=route_key)
 
     def _best_weapon(self, inventory):
         for weapon in WEAPON_PRIORITY:
@@ -398,7 +401,7 @@ class AutoPlayer:
                 candidates.append((self._distance((px, py), (x, y)), x, y, tile, tool))
         for _, x, y, tile, tool in sorted(candidates):
             goals = {(x + dx, y + dy) for dx, dy in DIRECTIONS}
-            step = self._path_step(goals)
+            step = self._path_step(goals, route_key=f"resource:{x}:{y}")
             if step is not None or (max(abs(x - px), abs(y - py)) == 1):
                 return {"x": x, "y": y, "tile": tile, "tool": tool,
                         "step": step}
@@ -431,18 +434,21 @@ class AutoPlayer:
             if unknown:
                 return self.rng.choice(unknown)
             frontiers.discard(start)
-        return self._path_step(frontiers)
+        return self._path_step(frontiers, route_key="explore:frontier")
 
     def _fallback_step(self):
-        """Roam through known free cells without repeatedly pushing into blockers."""
+        """Roam through known outdoor cells without clipping corners or walls."""
         me = self.state.get("me", {})
         px, py = int(me.get("x", 0)), int(me.get("y", 0))
         cells, walkable = self._known_map()
         blocked = self._blocked_cells()
+        allowed_tiles = self._navigation_allowed_tiles()
         options = [
             (dx, dy) for dx, dy in DIRECTIONS
-            if walkable.get(cells.get((px + dx, py + dy), -1), False)
-            and (px + dx, py + dy) not in blocked
+            if can_step(
+                (px, py), (px + dx, py + dy), cells, walkable,
+                blocked, allowed_tiles,
+            )
         ]
         if not options:
             return None
@@ -512,6 +518,25 @@ class AutoPlayer:
             self.current_goal = None
             self.stats["deaths"] += 1
             return {"t": "respawn"}
+
+        cells, walkable = self._known_map()
+        escape = self.navigator.escape_step(
+            (px, py), cells, walkable, self._blocked_cells(),
+            is_dungeon=bool(packet.get("level", {}).get("dungeon", False)),
+        )
+        if escape.active:
+            self.current_goal = "navigation:escape_interior"
+            self.goal_scores = {"navigation:escape_interior": 96.0}
+            self.stats["navigation_escape"] += 1
+            if escape.step is None:
+                self._debug("movement", f"escape_interior waiting reason={escape.reason}")
+                return {"t": "wait"}
+            self._debug(
+                "movement",
+                f"escape_interior reason={escape.reason} step={escape.step} "
+                f"from=({px},{py})",
+            )
+            return {"t": "move", "dx": escape.step[0], "dy": escape.step[1]}
 
         hp = int(me.get("hp", 0))
         maxhp = max(1, int(me.get("maxhp", 1)))
