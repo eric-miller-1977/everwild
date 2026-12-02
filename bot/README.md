@@ -42,11 +42,15 @@ duplicated into the event log, keeping long runs manageable.
 
 ## Architecture
 
-- `agent.py`: autonomous decision-making and action journal.
+- `agent.py`: utility-based decisions, behavior state, and action journal.
+- `navigation.py`: known-map pathfinding, route memory, and house exits.
 - `connection.py`: TCP JSON-lines transport.
 - `telemetry.py`: compact JSONL event recorder.
 - `cli.py`: command-line interface.
 
 The agent consumes the same `welcome`, `state`, and event packets as a normal
-client, and sends ordinary player commands. It is intentionally a black-box
-test participant, not a privileged server-side test harness.
+client, and sends ordinary player commands. Navigation plans only through known
+walkable cells, preserves valid routes between turns, avoids diagonal corner
+cutting, and has a dedicated behavior for leaving generated house interiors.
+The bot is intentionally a black-box test participant, not a privileged
+server-side test harness.
