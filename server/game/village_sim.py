@@ -601,7 +601,8 @@ def _schedule_for(entity, phase, day_tick):
     return 'спит', home
 
 
-def _find_step(grid, start, goal, blocked, max_dist=MAX_PATH_LENGTH):
+def _find_step(grid, start, goal, blocked, max_dist=MAX_PATH_LENGTH,
+               profiler=None):
     """Ограниченный BFS для небольших деревенских маршрутов."""
     if start == goal:
         return None
@@ -611,6 +612,8 @@ def _find_step(grid, start, goal, blocked, max_dist=MAX_PATH_LENGTH):
     parent = {start: None}
     while queue:
         current, distance = queue.popleft()
+        if profiler:
+            profiler.increment('villager_path_nodes')
         if current == goal:
             path = []
             node = current
@@ -655,7 +658,7 @@ def _nearest_free_destination(grid, target, occupied, radius=2):
     return min(candidates, key=lambda p: _manhattan(p, target)) if candidates else None
 
 
-def update_villagers(state):
+def update_villagers(state, profiler=None):
     """Обновляет работу и движение жителей на поверхности независимо от игрока."""
     world = state['world']
     phase = state.get('day_phase', phase_for_tick(state.get('day_tick', 0)))
@@ -673,31 +676,60 @@ def update_villagers(state):
     if player_on_surface and not state.get('player_cells'):
         occupied.add((player.x, player.y))
 
+    moving = at_target = caravans = 0
     for entity in villagers:
         if getattr(entity, 'caravan_status', None) in ('outbound', 'returning'):
+            caravans += 1
             continue
         task, target = _schedule_for(entity, phase, day_tick)
         entity.current_task = task if (entity.x, entity.y) == target else f'идёт: {task}'
         entity.schedule_phase = phase
         entity.schedule_target = target
-        if (entity.x, entity.y) == target or RNG.random() > MOVE_CHANCE:
+        if (entity.x, entity.y) == target:
+            at_target += 1
+            continue
+        moving += 1
+        if RNG.random() > MOVE_CHANCE:
             continue
 
+        if profiler:
+            profiler.increment('villager_move_attempts')
         blocked = occupied - {(entity.x, entity.y)}
         destination = _nearest_free_destination(world.grid, target, blocked)
         if destination is None:
+            if profiler:
+                profiler.increment('villager_destination_blocked')
             continue
-        step = _find_step(world.grid, (entity.x, entity.y), destination, blocked)
+        if profiler:
+            profiler.increment('villager_path_searches')
+        step = _find_step(world.grid, (entity.x, entity.y), destination, blocked,
+                          profiler=profiler)
         if step is None:
+            if profiler:
+                profiler.increment('villager_path_failures')
             continue
         nx, ny = entity.x + step[0], entity.y + step[1]
         if (nx, ny) in blocked or not (0 <= ny < world.h and 0 <= nx < world.w):
+            if profiler:
+                profiler.increment('villager_path_failures')
             continue
         occupied.discard((entity.x, entity.y))
         entity.x, entity.y = nx, ny
         occupied.add((nx, ny))
+        if profiler:
+            profiler.increment('villager_moves')
         if (nx, ny) == target:
             entity.current_task = task
+
+    if profiler:
+        profiler.increment('villager_sample_ticks')
+        profiler.increment('villager_population_sum', len(villagers))
+        profiler.increment('villager_moving_sum', moving)
+        profiler.increment('villager_at_target_sum', at_target)
+        profiler.increment('villager_caravans_sum', caravans)
+        for entity in villagers:
+            role = getattr(entity, 'profession', None) or 'unknown'
+            profiler.increment(f'villager_role_{role}_sum')
 
 
 def _choose_crop(settlement, world):
