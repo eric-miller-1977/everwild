@@ -419,6 +419,8 @@ class AutoPlayer:
         if not self._wait_for_state():
             print("[autoplay] did not receive initial state", flush=True)
             return 1
+        me = self.state.get("me", {})
+        self.position_visits[(int(me.get("x", 0)), int(me.get("y", 0)))] += 1
         try:
             while self.max_actions <= 0 or self.actions < self.max_actions:
                 action = self.decide()
