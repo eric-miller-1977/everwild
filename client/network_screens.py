@@ -454,6 +454,63 @@ class NetworkScreens:
         self.refresh()
         return self._orig_village_screen(stdscr, self.state, elder)
 
+    def dialogue_screen(self, stdscr, first_event):
+        """Render a server-authored dialogue tree in the terminal client."""
+        win = NetworkWindow(self.client, stdscr)
+        event = first_event
+        while event and event.get('t') == 'dialog':
+            win.erase()
+            height, width = win.getmaxyx()
+            name = event.get('name', 'Житель')
+            title = f'=== Разговор: {name} ==='
+            try:
+                win.addstr(1, 2, title[:max(0, width - 4)], curses.A_BOLD)
+            except curses.error:
+                pass
+
+            # Wrap dialogue text to the current terminal width.
+            import textwrap
+            lines = textwrap.wrap(
+                str(event.get('text', '')), width=max(20, width - 6),
+                replace_whitespace=True,
+            )
+            for row, line in enumerate(lines[:max(0, height - 8)], 3):
+                try:
+                    win.addstr(row, 3, line[:max(0, width - 6)])
+                except curses.error:
+                    pass
+
+            choices = event.get('choices') or []
+            choice_y = min(height - 4, 4 + len(lines))
+            for index, choice in enumerate(choices[:9]):
+                label = f'[{index + 1}] {choice.get("text", "")}'
+                try:
+                    win.addstr(choice_y + index, 3, label[:max(0, width - 6)])
+                except curses.error:
+                    pass
+            try:
+                win.addstr(height - 2, 2, '1–9: ответ   Esc/q: закончить разговор'[:max(0, width - 4)], curses.A_DIM)
+            except curses.error:
+                pass
+            win.refresh()
+
+            key = win.getch()
+            if key in (27, ord('q')):
+                self.perform('dialogue', choice='__close__')
+                return False
+            if ord('1') <= key <= ord('9'):
+                index = key - ord('1')
+                if index >= len(choices):
+                    continue
+                result = self.perform('dialogue', choice=choices[index].get('id'))
+                ended = next((item for item in result
+                              if item.get('t') == 'dialog_end'), None)
+                if ended:
+                    return False
+                event = next((item for item in result
+                              if item.get('t') == 'dialog'), None)
+        return False
+
     def interact_with_entity(self, stdscr, state, entity):
         targets = [e for e in state['current'].entities if e.hp > 0
                    and max(abs(e.x - state['player'].x),
@@ -472,7 +529,10 @@ class NetworkScreens:
         dialog = next((e for e in events if e.get('t') == 'dialog'), None)
         entity_event = next((e for e in events if e.get('t') == 'entity'), None)
         if dialog:
-            if dialog.get('kind') == 'elder':
+            if dialog.get('kind') == 'npc':
+                self.dialogue_screen(stdscr, dialog)
+            elif dialog.get('kind') == 'elder':
+                # Backward compatibility with older servers.
                 self.client.active_village_id = max(0, int(
                     getattr(entity, 'settlement_id', None)
                     if getattr(entity, 'settlement_id', None) is not None
