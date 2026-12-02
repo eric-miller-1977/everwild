@@ -411,9 +411,18 @@ def main():
                     help='остановиться после N действий (0 = без ограничения)')
     ap.add_argument('--autoplay-report-interval', type=float, default=30.0,
                     help='интервал локального отчёта autoplay в секундах')
+    ap.add_argument('--debug', default='', metavar='CATEGORIES',
+                    help='категории логов autoplay через запятую: goal,movement,combat,survival,exploration,inventory или all')
     ap.add_argument('--combat-debug', action='store_true',
-                    help='подробная трассировка сетевых атак в режиме autoplay')
+                    help='устаревший алиас для --debug combat')
     args = ap.parse_args()
+    try:
+        from autoplay import parse_debug_categories
+        debug_categories = parse_debug_categories(args.debug)
+    except ValueError as exc:
+        ap.error(str(exc))
+    if args.combat_debug:
+        debug_categories = debug_categories | {"combat"}
 
     name = args.name or input('Имя персонажа: ').strip()
     if not name:
@@ -442,7 +451,7 @@ def main():
             net, name,
             max_actions=args.autoplay_max_actions,
             report_interval=args.autoplay_report_interval,
-            combat_debug=args.combat_debug,
+            debug_categories=debug_categories,
         ).run()
 
     try:
