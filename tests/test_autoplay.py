@@ -99,3 +99,84 @@ def test_agent_probes_unknown_cell_when_it_reaches_exploration_frontier():
     step = agent._frontier_step()
 
     assert step in DIRECTIONS
+
+
+
+def test_fallback_does_not_choose_occupied_neighbor():
+    agent = make_agent(
+        {"inventory": [["sword", 1]]},
+        entities=[
+            {"x": 3, "y": 2, "hp": 5},
+            {"x": 2, "y": 3, "hp": 5},
+            {"x": 1, "y": 2, "hp": 5},
+            {"x": 2, "y": 1, "hp": 5},
+        ],
+        rows=["aaaaa", "aaaaa", "aaaaa", "aaaaa"],
+    )
+
+    step = agent._fallback_step()
+
+    assert step is not None
+    assert (2 + step[0], 2 + step[1]) not in {
+        (3, 2), (2, 3), (1, 2), (2, 1)
+    }
+
+
+def test_failed_move_is_temporarily_blocked_from_future_plans():
+    agent = make_agent(
+        {"inventory": [["sword", 1]]},
+        rows=["aaaaa", "aaaaa", "aaaaa", "aaaaa"],
+    )
+    before = agent.state
+    after = {
+        **before,
+        "me": {**before["me"], "x": 2, "y": 2},
+    }
+
+    agent._record_action_result({"t": "move", "dx": 1, "dy": 0}, before, after)
+
+    assert (3, 2) in agent._blocked_cells()
+    assert agent.stats["move_blocked"] == 1
+    assert agent._fallback_step() != (1, 0)
+
+
+def test_successful_move_is_counted_from_authoritative_position():
+    agent = make_agent({"inventory": [["sword", 1]]})
+    before = agent.state
+    after = {
+        **before,
+        "me": {**before["me"], "x": 3, "y": 2},
+    }
+
+    agent._record_action_result({"t": "move", "dx": 1, "dy": 0}, before, after)
+
+    assert agent.stats["move_succeeded"] == 1
+    assert agent.position_visits[(3, 2)] == 1
+    assert (3, 2) not in agent._blocked_cells()
+
+
+def test_ranged_weapon_reach_matches_game_data():
+    from autoplay import RANGED_REACH
+
+    assert RANGED_REACH == {"bow": 5, "crossbow": 6, "stone_weapon": 4}
+
+
+def test_attack_miss_temporarily_excludes_same_target():
+    agent = make_agent(
+        {"inventory": [["sword", 1]]},
+        entities=[{"name": "Goblin", "x": 4, "y": 2, "hp": 5,
+                   "att": "hostile", "kind": "enemy"}],
+    )
+    target = agent.state["entities"][0]
+    agent.pending_attack = {
+        "target_name": "Goblin", "target_kind": "enemy",
+        "target_x": 4, "target_y": 2, "target_hp": 5,
+        "distance": 2.0, "weapon": "sword", "angle": 0.0,
+        "player_hp": 20,
+    }
+    agent.packet_logs = ["В той стороне никого."]
+
+    agent._finish_combat_journal(agent.state)
+
+    assert agent._nearest_hostile(agent.state["me"], [target]) is None
+    assert agent.stats["attack_miss"] == 1
