@@ -197,3 +197,21 @@ def test_navigator_replans_when_the_same_goal_key_gets_new_goal_cells():
     assert navigator.stats["route_invalidations"] == 1
     assert navigator.stats["replans"] == 1
     assert navigator.routes["dynamic-frontier"]["goals"] == frozenset({(0, 0)})
+
+
+def test_navigator_counts_a_replan_after_explicit_cell_invalidation():
+    cells = {(x, y): 0 for y in range(3) for x in range(6)}
+    navigator = Navigator()
+    navigator.next_step(
+        (0, 1), {(5, 1)}, cells, WALKABLE, goal_key="rejected-route",
+    )
+
+    assert navigator.invalidate_cell((2, 1)) == 1
+    step = navigator.next_step(
+        (0, 1), {(5, 1)}, cells, WALKABLE,
+        blocked={(2, 1)}, goal_key="rejected-route",
+    )
+
+    assert step is not None
+    assert navigator.stats["replans"] == 1
+    assert (2, 1) not in navigator.routes["rejected-route"]["path"]
