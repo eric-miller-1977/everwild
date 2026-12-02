@@ -96,7 +96,7 @@ RESPAWN_SECONDS = 5.0
 
 # Минимальная пауза между действиями одного игрока (сек).
 COOLDOWN = {'move': 0.12, 'attack': 0.45, 'tool': 0.3, 'farm': 0.3,
-            'fertilize': 0.3, 'use': 0.3, 'interact': 0.3}
+            'fertilize': 0.3, 'use': 0.3, 'interact': 0.3, 'dialogue': 0.0}
 DEFAULT_COOLDOWN = 0.2
 
 # Состояние, которое у каждого игрока своё. Всё остальное — общее для мира.
