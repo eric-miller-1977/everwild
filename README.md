@@ -53,9 +53,15 @@ python3 client.py 192.168.1.10 7777 --name Player1
 python3 bot.py --host 127.0.0.1 --port 7777 --max-actions 500
 ~~~
 
-Для записи телеметрии добавь `--events logs/run.jsonl`. Полное описание параметров — в [bot/README.md](bot/README.md).
+Чтобы наблюдать за ботом на игровой карте в стиле обычного клиента:
 
-На Windows для `curses` может понадобиться пакет `windows-curses`:
+~~~bash
+python3 bot.py --host 127.0.0.1 --port 7777 --watch
+~~~
+
+В режиме просмотра клавиша `q` останавливает бота, а `l` показывает журнал последних сообщений. Для записи телеметрии добавь `--events logs/run.jsonl`. Полное описание параметров — в [bot/README.md](bot/README.md).
+
+На Windows для клиента и режима просмотра бота может понадобиться пакет `windows-curses`:
 
 ~~~bash
 python -m pip install windows-curses
