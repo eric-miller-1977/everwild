@@ -28,7 +28,7 @@
 
 - `welcome` — версия протокола, идентификатор сессии и справочники тайлов, предметов, культур, рецептов и навыков.
 - `state` — состояние игрока и видимая область мира. Отправляется после действий и игровых тиков; при наличии `req_id` ответ может содержать `ack`.
-- `log`, `info`, `error`, `chat`, `entity`, `dialog`, `shop`, `livestock`, `village`, `pong` — дополнительные события и ответы.
+- `log`, `info`, `error`, `chat`, `entity`, `dialog`, `dialog_end`, `shop`, `livestock`, `village`, `pong` — дополнительные события и ответы.
 - `dialog` содержит `dialogue_id`, `node`, `name`, `text` и `choices` (`id` + `text`). Клиент отправляет выбранный `id` в `dialogue`; сервер проверяет выбор и возвращает следующий `dialog` либо `dialog_end`.
 
 ### Поля `state`
