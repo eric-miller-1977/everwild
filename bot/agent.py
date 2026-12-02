@@ -102,6 +102,7 @@ class AutoPlayer:
         self.escape_room = None
         self.behavior_state = "normal"
         self.position_visits = Counter()
+        self.exploration_target = None
         self.missed_targets = {}
         self.current_goal = None
         self.goal_scores = {}
@@ -481,22 +482,46 @@ class AutoPlayer:
         return None
 
     def _frontier_step(self):
+        """Pursue one stable exploration target instead of choosing a new
+        frontier on every decision. Prefer road frontiers, then nearby and
+        less-visited ones; probe unknown cardinal cells when we reach it.
+        """
         cells, walkable = self._known_map()
+        level = self.state.get("level", {})
+        width, height = int(level.get("w", 0)), int(level.get("h", 0))
+        me = self.state.get("me", {})
+        start = (int(me.get("x", 0)), int(me.get("y", 0)))
+        blocked = self._blocked_cells()
         frontiers = set()
-        level = self.state.get('level', {})
-        width, height = int(level.get('w', 0)), int(level.get('h', 0))
         for (x, y), tile in cells.items():
             if not walkable.get(tile, False):
                 continue
-            if any(0 <= x + dx < width and 0 <= y + dy < height
-                   and (x + dx, y + dy) not in cells
-                   for dx, dy in CARDINAL_DIRECTIONS):
+            if any(
+                0 <= x + dx < width and 0 <= y + dy < height
+                and (x + dx, y + dy) not in cells
+                for dx, dy in CARDINAL_DIRECTIONS
+            ):
                 frontiers.add((x, y))
 
-        me = self.state.get("me", {})
-        start = (int(me.get("x", 0)), int(me.get("y", 0)))
-        if start in frontiers:
-            blocked = self._blocked_cells()
+        target = self.exploration_target
+        if target not in frontiers or target in blocked:
+            self.exploration_target = None
+            target = None
+
+        if target is None and frontiers:
+            def target_score(cell):
+                distance = self._distance(start, cell)
+                visits = self.position_visits[cell]
+                road_bonus = 3 if cells.get(cell) == 7 else 0
+                return distance + visits * 4 - road_bonus, cell
+            target = min(frontiers, key=target_score)
+            self.exploration_target = target
+            self._debug("exploration", f"target_selected={target} tile={cells.get(target)}")
+
+        if target is None:
+            return None
+
+        if start == target:
             unknown = [
                 (dx, dy) for dx, dy in CARDINAL_DIRECTIONS
                 if 0 <= start[0] + dx < width
@@ -505,10 +530,18 @@ class AutoPlayer:
                 and (start[0] + dx, start[1] + dy) not in blocked
             ]
             if unknown:
-                self.navigator.forget_route("explore:frontier")
+                self.exploration_target = None
+                self.navigator.forget_route(("exploration", target))
                 return self.rng.choice(unknown)
-            frontiers.discard(start)
-        return self._path_step(frontiers, goal_key="explore:frontier")
+            self.exploration_target = None
+            self.navigator.forget_route(("exploration", target))
+            return None
+
+        step = self._path_step({target}, goal_key=("exploration", target))
+        if step is None:
+            self._debug("exploration", f"target_unreachable={target}")
+            self.exploration_target = None
+        return step
 
     def _fallback_step(self):
         """Roam through known free cells without repeatedly pushing into blockers."""
@@ -650,30 +683,8 @@ class AutoPlayer:
                     "score": combat_score, "action": combat_action,
                 })
 
-        resource = self._resource_target(me)
-        if resource:
-            resource_count = inventory.get(
-                "wood" if resource["tool"] == "hatchet" else "iron_ore", 0
-            )
-            resource_score = 47.0 - min(resource_count, 30) * 0.9
-            dx, dy = resource["x"] - px, resource["y"] - py
-            if max(abs(dx), abs(dy)) == 1:
-                resource_action = {"t": "tool", "dx": dx, "dy": dy}
-            elif resource["step"]:
-                resource_action = {
-                    "t": "move", "dx": resource["step"][0],
-                    "dy": resource["step"][1],
-                }
-            else:
-                resource_action = None
-            if resource_action:
-                if me.get("tool") != resource["tool"]:
-                    resource_action = {"t": "equip", "item": resource["tool"]}
-                candidates.append({
-                    "key": f"resource:{resource['x']}:{resource['y']}",
-                    "name": "resource", "score": resource_score,
-                    "action": resource_action,
-                })
+        # The explorer starts with a debug-complete inventory. Gathering is
+        # intentionally disabled: resources are scenery, not a competing goal.
 
         frontier_step = self._frontier_step()
         if frontier_step:
