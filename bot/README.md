@@ -1,8 +1,9 @@
 # Everwild bot
 
 Standalone autonomous player and black-box game-testing tool. It communicates
-with the game server only through the public TCP JSON-lines protocol; it does
-not import server code or depend on the curses client.
+with the game server only through the public TCP JSON-lines protocol and never
+imports server gameplay code. By default it runs headless; optional `--watch`
+reuses the game's network renderer for a live spectator screen.
 
 ## Run
 
@@ -13,7 +14,17 @@ python bot.py
 python bot.py --host 127.0.0.1 --port 7777 --name Bot01
 python bot.py --max-actions 500 --report-interval 15
 python bot.py --debug combat,movement,goal
+python bot.py --watch
+python bot.py --watch --name Observer01 --events logs/observed-run.jsonl
 ```
+
+Watch mode opens the same map, entity graphics, world clock, and HP/XP HUD as
+the interactive client. The bot still makes every decision and sends every
+action autonomously. Press `q` to stop the bot or `l` to toggle recent server
+messages over the map. The normal headless mode does not load curses or the
+client UI package. When deploying the bot separately, include
+`client/network_render.py` and the `client/client_ui/` files as well;
+`--ui-dir` changes the location of the UI package but not the network adapter.
 
 Without `--name`, a random one-word bot name is generated. Use Ctrl+C to stop
 an unlimited run.
@@ -39,6 +50,8 @@ duplicated into the event log, keeping long runs manageable.
 - `--action-delay SEC`: delay between actions (default 0.5).
 - `--debug CATEGORIES`: comma-separated diagnostic categories or `all`.
 - `--events PATH`: append telemetry to a JSONL file.
+- `--watch`: display the live game view instead of periodic console reports.
+- `--ui-dir PATH`: alternate `client_ui` directory for watch mode.
 
 ## Architecture
 
@@ -48,9 +61,13 @@ duplicated into the event log, keeping long runs manageable.
 - `connection.py`: TCP JSON-lines transport.
 - `telemetry.py`: compact JSONL event recorder.
 - `cli.py`: command-line interface.
+- `view.py`: optional curses spectator view using `client/network_render.py`
+  and the self-contained `client/client_ui/` renderer package.
 
 The agent consumes the same `welcome`, `state`, and event packets as a normal
-client, and sends ordinary player commands. Navigation plans only through known
+client, and sends ordinary player commands. Watch mode is a passive display
+layer over those same state packets; it does not control the bot or inspect the
+server directly. Navigation plans only through known
 walkable cells, keeps independent routes for competing goals, and revalidates
 the remaining path against current goals, map passability, and occupancy before
 reuse. Rejected movement invalidates only affected routes. Navigation avoids

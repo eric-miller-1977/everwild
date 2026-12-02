@@ -17,6 +17,10 @@ def build_parser():
     parser.add_argument("--debug", default="", metavar="CATEGORIES",
                         help="goal,movement,combat,survival,exploration,inventory or all")
     parser.add_argument("--events", metavar="PATH", help="append compact JSONL telemetry to PATH")
+    parser.add_argument("--watch", action="store_true",
+                        help="show the bot playing in the game's curses renderer")
+    parser.add_argument("--ui-dir", default=None, metavar="PATH",
+                        help="client_ui directory for --watch (defaults to client/client_ui)")
     return parser
 
 def main(argv=None):
@@ -26,19 +30,30 @@ def main(argv=None):
         debug_categories = parse_debug_categories(args.debug)
     except ValueError as exc:
         parser.error(str(exc))
+    viewer = None
+    if args.watch:
+        try:
+            from .view import BotViewer
+            viewer = BotViewer(ui_dir=args.ui_dir)
+        except (FileNotFoundError, ImportError, OSError) as exc:
+            print(f"[bot] cannot start spectator view: {exc}", file=sys.stderr)
+            return 2
+
     name = args.name or random_bot_name()
     recorder = JsonlRecorder(args.events) if args.events else None
     connection = None
     try:
         connection = Connection(args.host, args.port, recorder=recorder)
         connection.send(t="hello", name=name, half_w=40, half_h=40)
-        print(f"[bot] connecting to {args.host}:{args.port} as {name}", flush=True)
+        if not viewer:
+            print(f"[bot] connecting to {args.host}:{args.port} as {name}", flush=True)
         agent = AutoPlayer(connection, name, max_actions=args.max_actions,
                            report_interval=args.report_interval,
                            action_delay=args.action_delay,
                            debug_categories=debug_categories,
-                           event_recorder=recorder)
-        return agent.run()
+                           event_recorder=recorder,
+                           viewer=viewer)
+        return viewer.run(agent) if viewer else agent.run()
     except OSError as exc:
         print(f"[bot] connection failed: {exc}", file=sys.stderr, flush=True)
         return 2
