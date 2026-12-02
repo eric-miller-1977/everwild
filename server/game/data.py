@@ -128,6 +128,12 @@ LIVESTOCK = {
 }
 MAX_LIVESTOCK = 12
 
+# Параметры поведения диких травоядных.
+WILDLIFE_PROFILES = {
+    'rabbit': dict(flee_radius=6, flee_ticks=3, graze_ticks=4, forage_radius=5),
+    'deer': dict(flee_radius=8, flee_ticks=5, graze_ticks=8, forage_radius=8),
+}
+
 # Рецепты: древесина расходуется как топливо для приготовления.
 FOOD_RECIPES = {
     'bread': dict(name='Испечь хлеб', ingredients={'wheat': 2, 'wood': 1},
