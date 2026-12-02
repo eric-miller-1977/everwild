@@ -145,12 +145,13 @@ def test_elder_dialogue_turns_in_completed_quest_and_grants_reward():
     game.act_dialogue(session, {"choice": "accept_rats"})
     session.player.quest_progress = 5
     gold_before = session.player.gold
+    potions_before = session.player.inventory.count("potion")
     game.act_dialogue(session, {"choice": "complete_rats"})
 
     assert session.player.quest is None
     assert "rats" in session.player.quests_done
     assert session.player.gold == gold_before + 20
-    assert session.player.inventory.count("potion") >= 2
+    assert session.player.inventory.count("potion") == potions_before + 2
     assert session.dialogue_node == "quest_complete"
     assert any("Задание выполнено" in line for line in session.view["log"])
 
