@@ -296,10 +296,13 @@ def test_agent_moves_toward_target_beyond_ranged_weapon_reach():
         rows=["aaaaa", "aaaaa", "aaaaa", "aaaaa"],
     )
 
+    agent.state["level"]["w"] = 10
+    agent.state["view"]["rows"] = ["a" * 10 for _ in range(4)]
+
     action = agent.decide()
 
     assert action["t"] == "move"
-    assert action != {"t": "attack", "angle": 0.0}
+    assert agent.current_goal.startswith("combat:")
 
 
 def test_agent_does_not_choose_ranged_weapon_without_ammunition():
