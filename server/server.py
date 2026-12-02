@@ -66,8 +66,8 @@ from husbandry import advance_livestock, livestock_status
 from mechanics import angle_of, bfs_step, entity_at, has_los, hit, in_reach, \
     compute_visible, provoke, walkable
 from skills import spend_skill_point
-from trading import (buy_potion, craft_food, quest_action, sell_item,
-                     sell_meat, sync_quest_progress, upgrade_armor,
+from trading import (buy_potion, craft_food, next_quest, quest_action,
+                     sell_item, sell_meat, sync_quest_progress, upgrade_armor,
                      upgrade_weapon)
 from village_sim import (PROFESSION_NAMES, advance_day_clock,
                          advance_village_production, update_villagers)
@@ -621,8 +621,9 @@ class GameServer:
                     'text': 'Некорректный вариант ответа.'})
             return
         try:
-            next_node = dialogue_engine.choose(
+            choice = dialogue_engine.get_choice(
                 s.dialogue_id, s.dialogue_node, choice_id)
+            next_node = choice.get("next")
         except ValueError:
             # A bad choice is a rejected input, not a reason to end the dialogue.
             s.send({'t': 'error', 'code': 'invalid_dialogue_choice',
@@ -633,6 +634,56 @@ class GameServer:
             s.send({'t': 'error', 'code': 'invalid_dialogue_choice',
                     'text': 'Не удалось загрузить диалог.'})
             return
+
+        # Dialogue effects are declarative data, but all game-state changes
+        # are validated and executed by the authoritative server.
+        effect = choice.get("effect")
+        if effect is not None:
+            if not isinstance(effect, dict):
+                s.send({'t': 'error', 'code': 'invalid_dialogue_effect',
+                        'text': 'Некорректное действие диалога.'})
+                return
+            effect_type = effect.get("type")
+            quest_id = effect.get("quest_id")
+            if effect_type == "accept_quest":
+                if quest_id not in QUESTS:
+                    s.send({'t': 'error', 'code': 'invalid_dialogue_effect',
+                            'text': 'Неизвестное задание.'})
+                    return
+                if quest_id in s.player.quests_done:
+                    # Reopening an already completed story branch is harmless.
+                    next_node = "quest_complete"
+                elif s.player.quest == quest_id:
+                    pass  # The player already accepted this quest.
+                elif s.player.quest is not None:
+                    s.send({'t': 'error', 'code': 'quest_already_active',
+                            'text': 'Сначала заверши текущее задание.'})
+                    return
+                elif next_quest(s.player) != quest_id:
+                    s.send({'t': 'error', 'code': 'quest_unavailable',
+                            'text': 'Это задание сейчас недоступно.'})
+                    return
+                else:
+                    s.player.quest = quest_id
+                    s.player.quest_progress = 0
+                    sync_quest_progress(s.player)
+                    s.say(f'Новое задание: {QUESTS[quest_id]["text"]}')
+            elif effect_type == "turn_in_quest":
+                if quest_id not in QUESTS or s.player.quest != quest_id:
+                    s.send({'t': 'error', 'code': 'quest_not_active',
+                            'text': 'Это задание сейчас не активно.'})
+                    return
+                sync_quest_progress(s.player)
+                if s.player.quest_progress < QUESTS[quest_id]["target"]:
+                    s.send({'t': 'error', 'code': 'quest_not_complete',
+                            'text': 'Задание ещё не выполнено.'})
+                    return
+                s.say(quest_action(s.view))
+            else:
+                s.send({'t': 'error', 'code': 'invalid_dialogue_effect',
+                        'text': 'Неизвестное действие диалога.'})
+                return
+
         if next_node is None:
             s.dialogue_id = s.dialogue_node = s.dialogue_npc = None
             s.send({'t': 'dialog_end', 'reason': 'finished'})
