@@ -553,3 +553,64 @@ def test_bot_does_not_treat_dungeon_floor_as_a_house_interior():
     assert agent._interior_escape_step() is None
     assert agent.escape_room is None
     assert agent.behavior_state == "normal"
+
+
+def test_agent_sends_state_and_server_logs_to_optional_viewer():
+    class RecordingViewer:
+        def __init__(self):
+            self.frames = 0
+            self.last_state = None
+
+        def draw(self, current_agent):
+            self.frames += 1
+            self.last_state = current_agent.state
+
+    net = DummyNet()
+    viewer = RecordingViewer()
+    agent = AutoPlayer(net, "Bot", action_delay=0, viewer=viewer)
+    net.inbox.put({"t": "welcome", "version": 1})
+    net.inbox.put({"t": "log", "lines": ["Ты бьёшь: волк -3", "Получено: мясо"]})
+    state = {"t": "state", "me": {"x": 4, "y": 5, "hp": 12, "maxhp": 20}}
+    net.inbox.put(state)
+
+    assert agent._wait_for_state(timeout=0.2) is True
+    assert agent.state is state
+    assert viewer.last_state is state
+    assert viewer.frames >= 1
+    assert list(agent.recent_logs) == ["Ты бьёшь: волк -3", "Получено: мясо"]
+
+
+def test_agent_viewer_stop_request_is_checked_while_waiting():
+    class StopViewer:
+        def draw(self, current_agent):
+            current_agent.stop_requested = True
+
+    agent = AutoPlayer(DummyNet(), "Bot", action_delay=0, viewer=StopViewer())
+
+    assert agent._wait_for_state(timeout=0.5) is False
+    assert agent.stop_requested is True
+
+
+def test_agent_routes_diagnostic_output_to_viewer_instead_of_stdout(capsys):
+    class RecordingViewer:
+        def __init__(self):
+            self.frames = 0
+
+        def draw(self, current_agent):
+            self.frames += 1
+
+    viewer = RecordingViewer()
+    agent = AutoPlayer(
+        DummyNet(), "Bot", action_delay=0,
+        debug_categories={"movement"}, viewer=viewer,
+    )
+
+    agent._debug("movement", "blocked tile")
+    agent._emit("server event")
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert list(agent.recent_logs) == [
+        "[debug:movement] blocked tile", "server event",
+    ]
+    assert viewer.frames >= 2
