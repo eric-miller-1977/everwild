@@ -37,7 +37,7 @@ class AutoPlayer:
     """Small reactive agent that plays through the public TCP client protocol."""
 
     def __init__(self, net, name, max_actions=0, report_interval=30.0,
-                 action_delay=0.05):
+                 action_delay=0.5):
         self.net = net
         self.name = name
         self.max_actions = max(0, int(max_actions))
