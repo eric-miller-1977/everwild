@@ -14,6 +14,7 @@ import time
 from collections import Counter, deque
 
 from .navigation import FLOOR_TILE, Navigator, discover_room_exits
+from .roles import ROLES
 
 
 # Stable tile IDs from server/game/config.py and the v1 welcome tile table.
@@ -73,13 +74,16 @@ class AutoPlayer:
 
     def __init__(self, net, name, max_actions=0, report_interval=30.0,
                  action_delay=0.5, combat_debug=False, debug_categories=None,
-                 event_recorder=None, viewer=None):
+                 event_recorder=None, viewer=None, role='explorer'):
         self.net = net
         self.event_recorder = event_recorder
         self.viewer = viewer
         self.stop_requested = False
         self.recent_logs = deque(maxlen=40)
+        if role not in ROLES:
+            raise ValueError(f'unknown bot role: {role}')
         self.name = name
+        self.role = role
         self.max_actions = max(0, int(max_actions))
         self.report_interval = max(1.0, float(report_interval))
         self.action_delay = max(0.0, float(action_delay))
@@ -167,6 +171,9 @@ class AutoPlayer:
                 self._emit(packet.get("text", ""))
             elif kind == "state":
                 self.state = packet
+                server_role = packet.get("me", {}).get("role")
+                if server_role in ROLES:
+                    self.role = server_role
                 if packet.get("ack") is not None:
                     self.last_action_ack = packet["ack"]
                 self.stats["state_packets"] += 1
@@ -683,8 +690,62 @@ class AutoPlayer:
                     "score": combat_score, "action": combat_action,
                 })
 
-        # The explorer starts with a debug-complete inventory. Gathering is
-        # intentionally disabled: resources are scenery, not a competing goal.
+        # Gatherers pursue their profession's resource when one is visible.
+        # Exploration remains their fallback when no suitable resource is known.
+        if self.role in ("lumberjack", "miner"):
+            resource = self._resource_target(me)
+            if resource:
+                dx, dy = resource["x"] - px, resource["y"] - py
+                if max(abs(dx), abs(dy)) == 1:
+                    work_action = {"t": "tool", "dx": dx, "dy": dy}
+                elif resource["step"]:
+                    work_action = {
+                        "t": "move", "dx": resource["step"][0],
+                        "dy": resource["step"][1],
+                    }
+                else:
+                    work_action = None
+                if work_action:
+                    if me.get("tool") != resource["tool"]:
+                        work_action = {"t": "equip", "item": resource["tool"]}
+                    candidates.append({
+                        "key": f"profession:{self.role}:{resource['x']}:{resource['y']}",
+                        "name": self.role, "score": 58.0, "action": work_action,
+                    })
+
+        # Hunters pursue wild prey; ordinary hostile combat remains shared by
+        # all professions and has higher priority.
+        if self.role == "hunter":
+            prey = [
+                entity for entity in entities
+                if entity.get("ch") in ("k", "d", "e")
+                and entity.get("kind") == "animal"
+                and entity.get("owner") is None
+                and int(entity.get("village", -1)) == -1
+                and int(entity.get("hp", 0)) > 0
+            ]
+            if prey:
+                target = min(prey, key=lambda entity: self._distance(
+                    (px, py), (int(entity["x"]), int(entity["y"]))
+                ))
+                dx, dy = int(target["x"]) - px, int(target["y"]) - py
+                weapon = me.get("weapon") or best_weapon or "sword"
+                reach = RANGED_REACH.get(weapon, MELEE_REACH.get(weapon, 1))
+                if math.hypot(dx, dy) <= reach + 0.5:
+                    hunt_action = {"t": "attack", "angle": self._angle(dx, dy)}
+                else:
+                    step = self._target_step(target)
+                    hunt_action = (
+                        {"t": "move", "dx": step[0], "dy": step[1]}
+                        if step else None
+                    )
+                if hunt_action:
+                    if best_weapon and me.get("weapon") != best_weapon:
+                        hunt_action = {"t": "equip", "item": best_weapon}
+                    candidates.append({
+                        "key": f"hunt:{target.get('name', 'prey')}:{target['x']}:{target['y']}",
+                        "name": "hunt", "score": 62.0, "action": hunt_action,
+                    })
 
         frontier_step = self._frontier_step()
         if frontier_step:
@@ -736,7 +797,7 @@ class AutoPlayer:
             f"pos=({me.get('x', '?')},{me.get('y', '?')}) "
             f"hp={me.get('hp', '?')}/{me.get('maxhp', '?')} "
             f"level={me.get('level', '?')} kills={me.get('kills', '?')} "
-            f"state={self.behavior_state} "
+            f"role={self.role} state={self.behavior_state} "
             f"goal={self.current_goal or '-'} "
             f"goal_scores={json.dumps(self.goal_scores, ensure_ascii=False)} "
             f"inventory={json.dumps(self._inventory(me), ensure_ascii=False)} "
@@ -747,7 +808,6 @@ class AutoPlayer:
         self.last_report = now
 
     def run(self):
-        self._emit(f"[bot] connected as {self.name}; autonomous mode started")
         if not self._wait_for_state():
             if self.stop_requested:
                 return 0
@@ -763,8 +823,13 @@ class AutoPlayer:
             if close is not None:
                 close()
             return 2
+        self._emit(
+            f"[bot] connected as {self.name}; role={self.role}; "
+            "autonomous mode started"
+        )
         if self.event_recorder:
             self.event_recorder.record("run_start", name=self.name,
+                                       role=self.role,
                                        protocol_version=self.welcome.get("version"))
         me = self.state.get("me", {})
         self.position_visits[(int(me.get("x", 0)), int(me.get("y", 0)))] += 1
