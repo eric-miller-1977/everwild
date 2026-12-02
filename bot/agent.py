@@ -408,7 +408,8 @@ class AutoPlayer:
             self._debug("movement", "escape_interior waiting_for_available_exit")
             return None
 
-        goal_key = ("escape_interior", tuple(sorted(floors)))
+        goal_key = ("escape_interior", tuple(sorted(floors)),
+                    tuple(sorted(available_doors)))
         return self._path_step(available_doors, goal_key=goal_key)
 
     def _best_weapon(self, inventory):
