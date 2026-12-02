@@ -14,6 +14,7 @@ import argparse
 import asyncio
 import json
 import logging
+import math
 import os
 import random
 import sys
@@ -135,7 +136,7 @@ class ServerProfiler:
             if not samples:
                 continue
             ordered = sorted(samples)
-            p95 = ordered[int(0.95 * (len(ordered) - 1))]
+            p95 = ordered[max(0, math.ceil(0.95 * len(ordered)) - 1)]
             fields.append(
                 f'{name}[n={len(ordered)},avg={sum(ordered) / len(ordered):.2f},'
                 f'p95={p95:.2f},max={ordered[-1]:.2f}]ms'
