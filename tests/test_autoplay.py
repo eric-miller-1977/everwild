@@ -438,3 +438,22 @@ def test_agent_prefers_combat_over_exploration_when_hostile_is_visible():
 
     assert action == {"t": "attack", "angle": 0.0}
     assert agent.current_goal.startswith("combat:")
+
+
+
+def test_log_categories_filter_diagnostic_output(capsys):
+    agent = make_agent({"inventory": [["sword", 1]]})
+    agent.log_categories = {"combat"}
+
+    agent._log("movement", "step blocked")
+    agent._log("combat", "attack hit")
+
+    output = capsys.readouterr().out
+    assert "[combat] attack hit" in output
+    assert "step blocked" not in output
+
+
+def test_combat_debug_enables_combat_log_category():
+    agent = AutoPlayer(DummyNet(), "Bot", action_delay=0, combat_debug=True)
+
+    assert "combat" in agent.log_categories
