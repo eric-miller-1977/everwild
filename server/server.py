@@ -164,6 +164,10 @@ class ServerProfiler:
                 f'path_searches={self.counters.get("villager_path_searches", 0)},'
                 f'path_nodes={self.counters.get("villager_path_nodes", 0)},'
                 f'path_failed={self.counters.get("villager_path_failures", 0)},'
+                f'path_same_pos={self.counters.get("villager_path_same_position", 0)},'
+                f'path_limit_failed={self.counters.get("villager_path_limit_failures", 0)},'
+                f'path_exhausted={self.counters.get("villager_path_exhausted_failures", 0)},'
+                f'path_step_blocked={self.counters.get("villager_path_step_blocked", 0)},'
                 f'moves={self.counters.get("villager_moves", 0)}]'
             )
 
