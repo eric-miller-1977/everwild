@@ -147,7 +147,7 @@ class AutoPlayer:
             elif kind == "error":
                 self.stats["server_errors"] += 1
                 self.last_action_errors.append(packet)
-                print(f"[autoplay] server error: {packet.get('text', 'unknown')}",
+                print(f"[bot] server error: {packet.get('text', 'unknown')}",
                       flush=True)
                 if self.combat_debug and self.pending_attack:
                     print(
@@ -625,7 +625,7 @@ class AutoPlayer:
         fields = " ".join(f"{k}={v}" for k, v in sorted(self.stats.items()))
         me = (self.state or {}).get("me", {})
         print(
-            f"[autoplay] {elapsed:.1f}s actions={self.actions} "
+            f"[bot] {elapsed:.1f}s actions={self.actions} "
             f"pos=({me.get('x', '?')},{me.get('y', '?')}) "
             f"hp={me.get('hp', '?')}/{me.get('maxhp', '?')} "
             f"level={me.get('level', '?')} kills={me.get('kills', '?')} "
@@ -639,7 +639,7 @@ class AutoPlayer:
         self.last_report = now
 
     def run(self):
-        print(f"[autoplay] connected as {self.name}; autonomous mode started",
+        print(f"[bot] connected as {self.name}; autonomous mode started",
               flush=True)
         if not self._wait_for_state():
             print("[bot] did not receive initial state", flush=True)
@@ -662,7 +662,7 @@ class AutoPlayer:
                         break
                     continue
                 self.request_seq += 1
-                req_id = f"{self.name}:autoplay:{self.request_seq}"
+                req_id = f"{self.name}:bot:{self.request_seq}"
                 self.last_action_errors = []
                 self.last_action_ack = None
                 if action.get("t") == "equip":
@@ -718,7 +718,7 @@ class AutoPlayer:
                     )
                 self._report()
         except KeyboardInterrupt:
-            print("\n[autoplay] stopped by user", flush=True)
+            print("\n[bot] stopped by user", flush=True)
         finally:
             self._report(force=True)
             if self.event_recorder:
