@@ -437,7 +437,6 @@ class AutoPlayer:
                 candidates.append({
                     "key": f"combat:{target_key}", "name": "combat",
                     "score": combat_score, "action": combat_action,
-                    "prepare_weapon": best_weapon,
                 })
 
         resource = self._resource_target(me)
