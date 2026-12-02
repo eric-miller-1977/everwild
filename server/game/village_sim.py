@@ -668,7 +668,9 @@ def update_villagers(state):
         if entity.hp > 0 and getattr(entity, 'profession', None)
     ]
     occupied = {(entity.x, entity.y) for entity in world.entities if entity.hp > 0}
-    if player_on_surface:
+    occupied.update(state.get('player_cells', ()))
+    # Совместимость с одиночным режимом и старыми вызывающими сторонами.
+    if player_on_surface and not state.get('player_cells'):
         occupied.add((player.x, player.y))
 
     for entity in villagers:
@@ -842,7 +844,7 @@ def _advance_village_herd(state, settlement):
                 break
 
 
-def _free_cell_in_pen(world, settlement, species):
+def _free_cell_in_pen(world, settlement, species, player_cells=()):
     """Свободная клетка в загоне указанного вида."""
     pen = getattr(settlement, 'pens', {}).get(species)
     if pen is None:
@@ -852,6 +854,7 @@ def _free_cell_in_pen(world, settlement, species):
         return None
     x0, y0, x1, y1 = pen['interior']
     occupied = {(e.x, e.y) for e in world.entities if e.hp > 0}
+    occupied.update(player_cells)
     for y in range(y0, y1 + 1):
         for x in range(x0, x1 + 1):
             if (x, y) not in occupied and world.grid[y][x] == GRASS:
@@ -897,7 +900,8 @@ def _advance_breeding_and_meat(state, settlement):
                 )
 
         # Выращивание молодняка — новая особь появляется только при свободном месте.
-        position = _free_cell_in_pen(world, settlement, species)
+        position = _free_cell_in_pen(
+            world, settlement, species, state.get('player_cells', ()))
         if position:
             animal = spawn(*position, cfg['char'])
             animal.kind = 'animal'
