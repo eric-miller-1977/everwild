@@ -855,7 +855,7 @@ class GameServer:
                 options = [(1, 0), (-1, 0), (0, 1), (0, -1)]
                 options.sort(key=lambda d: -(abs(dx - d[0]) + abs(dy - d[1])))
                 for d in options:
-                    if walkable(grid, m.x + d[0], m.y + d[1]) \\
+                    if walkable(grid, m.x + d[0], m.y + d[1]) \
                             and (m.x + d[0], m.y + d[1]) not in occupied:
                         step = d
                         break
