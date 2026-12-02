@@ -5,7 +5,7 @@ from pathlib import Path
 CLIENT_DIR = Path(__file__).resolve().parents[1] / "client"
 sys.path.insert(0, str(CLIENT_DIR))
 
-from autoplay import AutoPlayer, DIRECTIONS  # noqa: E402
+from autoplay import AutoPlayer, DIRECTIONS, parse_debug_categories  # noqa: E402
 
 
 class DummyNet:
@@ -438,3 +438,20 @@ def test_agent_prefers_combat_over_exploration_when_hostile_is_visible():
 
     assert action == {"t": "attack", "angle": 0.0}
     assert agent.current_goal.startswith("combat:")
+
+
+def test_debug_categories_parse_comma_separated_values():
+    assert parse_debug_categories("combat, movement") == frozenset({"combat", "movement"})
+
+
+def test_debug_categories_all_expands_every_category():
+    assert parse_debug_categories("all") == frozenset({
+        "goal", "movement", "combat", "survival", "exploration", "inventory",
+    })
+
+
+def test_debug_categories_reject_unknown_values():
+    import pytest
+
+    with pytest.raises(ValueError, match="unknown debug categories"):
+        parse_debug_categories("combat,typo")
