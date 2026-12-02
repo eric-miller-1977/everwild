@@ -678,3 +678,20 @@ def test_hunter_ignores_village_livestock():
     )
     agent.decide()
     assert not agent.current_goal.startswith("hunt:")
+
+
+
+def test_agent_uses_server_role_when_restoring_existing_character():
+    agent = make_agent({"inventory": [["sword", 1]]}, role="explorer")
+    agent.net.inbox.put({"t": "state", "me": {"role": "miner"}})
+
+    assert agent._wait_for_state(timeout=0.2) is True
+    assert agent.role == "miner"
+
+
+def test_agent_falls_back_to_explorer_for_unprofiled_character():
+    agent = make_agent({"inventory": [["sword", 1]]}, role="miner")
+    agent.net.inbox.put({"t": "state", "me": {"role": None}})
+
+    assert agent._wait_for_state(timeout=0.2) is True
+    assert agent.role == "explorer"
