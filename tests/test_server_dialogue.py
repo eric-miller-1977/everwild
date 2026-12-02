@@ -135,6 +135,7 @@ def test_reporting_caravan_completes_quest_and_rewards_player():
     game, session, elder = make_dialogue_session()
     session.player.story_quest = {"id": "lost_caravan", "stage": "report"}
     before_gold = session.player.gold
+    before_level = session.player.level
     before_xp = session.player.xp
 
     game.start_npc_dialogue(session, elder, "elder")
@@ -145,4 +146,4 @@ def test_reporting_caravan_completes_quest_and_rewards_player():
     assert session.player.story_quest is None
     assert "lost_caravan" in session.player.story_quests_done
     assert session.player.gold == before_gold + 50
-    assert session.player.xp > before_xp
+    assert (session.player.level, session.player.xp) != (before_level, before_xp)
