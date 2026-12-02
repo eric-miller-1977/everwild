@@ -51,7 +51,7 @@ from config import (GLYPH, GRASS, OPAQUE, RNG, SIGHT, STAIRS_DOWN, STAIRS_UP,
 from data import (CROP_SEED_TO_ID, CROPS, FOOD_RECIPES, ITEMS, QUESTS,
                   SKILLS)
 from entities import Player
-from leveling import xp_to_next
+from leveling import gain_xp, xp_to_next
 from logic import (MODE_EXPLORE, _advance_crops, _ambient_step,
                    _livestock_step, _normalize_crop_state,
                    _penned_animal_step, aim_preview, ascend, descend,
@@ -366,6 +366,13 @@ class GameServer:
                 'crop': p.selected_crop, 'water': p.watering_can_uses,
                 'quest': quest,
                 'quests_done': sorted(p.quests_done),
+                'story_quest': (
+                    {'id': p.story_quest['id'], 'stage': p.story_quest['stage'],
+                     'text': ('Поговорить с торговцем' if p.story_quest['stage'] == 'find_trader'
+                              else 'Вернуться к Старейшине')}
+                    if p.story_quest else None
+                ),
+                'story_quests_done': sorted(p.story_quests_done),
                 'inventory': [[i, n] for i, n in p.inventory.stacks()],
             },
         }
@@ -581,6 +588,10 @@ class GameServer:
             self.start_npc_dialogue(s, target, 'elder')
         elif target.kind == 'peaceful' and not target.angry and job == 'trader':
             if self.trader_open(target) and self.shared['day_phase'] == 'day':
+                quest = s.player.story_quest
+                if quest and quest.get('id') == 'lost_caravan' and quest.get('stage') == 'find_trader':
+                    quest['stage'] = 'report'
+                    s.say('Торговец рассказал: караван задержался у разбитого моста к северу от деревни. Вернись к Старейшине.')
                 s.send({'t': 'dialog', 'kind': 'trader', 'name': target.name})
             else:
                 task = getattr(target, 'current_task', None) or 'отдыхает'
@@ -591,7 +602,7 @@ class GameServer:
 
     def start_npc_dialogue(self, s, npc, dialogue_id):
         """Open a server-controlled dialogue with a nearby living NPC."""
-        node = dialogue_engine.start(dialogue_id)
+        node = dialogue_engine.start(dialogue_id, self.dialogue_context(s))
         s.dialogue_id = dialogue_id
         s.dialogue_node = node['node']
         s.dialogue_npc = npc
@@ -600,6 +611,37 @@ class GameServer:
             'name': npc.name, 'node': node['node'],
             'text': node['text'], 'choices': node['choices'],
         })
+
+    @staticmethod
+    def dialogue_context(s):
+        quest = s.player.story_quest
+        return {
+            'caravan_available': quest is None and 'lost_caravan' not in s.player.story_quests_done,
+            'caravan_active': bool(quest and quest['stage'] == 'find_trader'),
+            'caravan_ready': bool(quest and quest['stage'] == 'report'),
+        }
+
+    def apply_dialogue_effect(self, s, effect):
+        """Apply trusted effects attached to a validated dialogue choice."""
+        if effect == 'accept_caravan':
+            if s.player.story_quest is not None or 'lost_caravan' in s.player.story_quests_done:
+                return False
+            s.player.story_quest = {'id': 'lost_caravan', 'stage': 'find_trader'}
+            s.say('Сюжетное задание принято: расспроси торговца о пропавшем караване.')
+            return True
+        if effect == 'complete_caravan':
+            quest = s.player.story_quest
+            if not quest or quest.get('id') != 'lost_caravan' or quest.get('stage') != 'report':
+                return False
+            s.player.gold += 50
+            levels = gain_xp(s.view, 30)
+            s.player.story_quests_done.add('lost_caravan')
+            s.player.story_quest = None
+            s.say('Сюжетное задание выполнено: +50 золота, +30 опыта.')
+            if levels:
+                s.say(f'Новый уровень: {s.player.level}!')
+            return True
+        return True
 
     def act_dialogue(self, s, msg):
         """Advance or close the active dialogue; choices are validated server-side."""
@@ -620,9 +662,12 @@ class GameServer:
             s.send({'t': 'error', 'code': 'invalid_dialogue_choice',
                     'text': 'Некорректный вариант ответа.'})
             return
+        context = self.dialogue_context(s)
         try:
+            choice = dialogue_engine.get_choice(
+                s.dialogue_id, s.dialogue_node, choice_id, context)
             next_node = dialogue_engine.choose(
-                s.dialogue_id, s.dialogue_node, choice_id)
+                s.dialogue_id, s.dialogue_node, choice_id, context)
         except ValueError:
             # A bad choice is a rejected input, not a reason to end the dialogue.
             s.send({'t': 'error', 'code': 'invalid_dialogue_choice',
@@ -633,12 +678,17 @@ class GameServer:
             s.send({'t': 'error', 'code': 'invalid_dialogue_choice',
                     'text': 'Не удалось загрузить диалог.'})
             return
+        if not self.apply_dialogue_effect(s, choice.get('effect')):
+            s.send({'t': 'error', 'code': 'dialogue_effect_rejected',
+                    'text': 'Это действие сейчас недоступно.'})
+            return
         if next_node is None:
             s.dialogue_id = s.dialogue_node = s.dialogue_npc = None
             s.send({'t': 'dialog_end', 'reason': 'finished'})
             return
         try:
-            node = dialogue_engine.get_node(s.dialogue_id, next_node)
+            node = dialogue_engine.get_node(
+                s.dialogue_id, next_node, self.dialogue_context(s))
         except (ValueError, OSError):
             node = None
         if node is None:
