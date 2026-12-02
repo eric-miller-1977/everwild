@@ -23,7 +23,7 @@ WEAPON_PRIORITY = (
 )
 MELEE_REACH = {
     "king_blade": 1, "hammer": 1, "axe": 1, "spear": 2,
-    "sword": 1, "stone_weapon": 1,
+    "sword": 1,
 }
 RANGED_REACH = {"bow": 5, "crossbow": 6, "stone_weapon": 4}
 TOOLS_FOR_TILE = {TREE_TILE: "hatchet", ROCK_TILE: "pickaxe"}
@@ -50,7 +50,6 @@ class AutoPlayer:
         self.last_report = self.started
         self.stats = Counter()
         self.rng = random.Random()
-        self.frontier_attempts = {}
         self.failed_cells = {}
         self.position_visits = Counter()
         self.missed_targets = {}
