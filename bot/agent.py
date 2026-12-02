@@ -332,6 +332,7 @@ class AutoPlayer:
         me = self.state.get("me", {})
         start = (int(me.get("x", 0)), int(me.get("y", 0)))
         if start in goal_cells or not goal_cells:
+            self.navigator.clear()
             return None
         cells, walkable = self._known_map()
         blocked = self._blocked_cells()
@@ -693,6 +694,7 @@ class AutoPlayer:
             f"pos=({me.get('x', '?')},{me.get('y', '?')}) "
             f"hp={me.get('hp', '?')}/{me.get('maxhp', '?')} "
             f"level={me.get('level', '?')} kills={me.get('kills', '?')} "
+            f"state={self.behavior_state} "
             f"goal={self.current_goal or '-'} "
             f"goal_scores={json.dumps(self.goal_scores, ensure_ascii=False)} "
             f"inventory={json.dumps(self._inventory(me), ensure_ascii=False)} "
@@ -763,8 +765,11 @@ class AutoPlayer:
                             )
                 before_state = self.state
                 if self.event_recorder:
-                    self.event_recorder.record("decision", req_id=req_id, action=action,
-                                               goal=self.current_goal)
+                    self.event_recorder.record(
+                        "decision", req_id=req_id, action=action,
+                        goal=self.current_goal,
+                        behavior_state=self.behavior_state,
+                    )
                 self.net.send(req_id=req_id, **action)
                 self.actions += 1
                 self.stats[action["t"]] += 1
