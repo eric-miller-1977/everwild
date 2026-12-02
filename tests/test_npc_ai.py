@@ -163,3 +163,80 @@ def test_fleeing_wildlife_never_steps_into_occupied_cell():
                              occupied={(3, 3), (4, 2), (4, 4)})
     assert result.state == "flee"
     assert result.step is None
+
+def test_wolf_chases_player_across_ticks_then_attacks_in_reach():
+    wolf, player = Actor(1, 1), Actor(8, 1)
+
+    for tick in range(6):
+        result = decide(wolf, player, tick)
+        assert result.state == "chase"
+        assert result.step is not None
+        assert abs(result.step[0]) + abs(result.step[1]) == 1
+        wolf.x += result.step[0]
+        wolf.y += result.step[1]
+
+    assert (wolf.x, wolf.y) == (7, 1)
+    result = decide(wolf, player, 6)
+    assert result.state == "attack"
+    assert result.should_attack is True
+
+
+def test_wolf_investigates_for_full_memory_window_then_returns_to_patrol():
+    wolf, player = Actor(1, 1), Actor(5, 1)
+    decide(wolf, player, 20)
+
+    states = [
+        decide(wolf, None, tick).state
+        for tick in range(21, 27)
+    ]
+
+    assert states == ["investigate"] * 5 + ["patrol"]
+    assert wolf.ai_last_seen_position is None
+    assert wolf.ai_last_seen_tick is None
+
+
+def test_deer_uses_its_larger_flee_radius():
+    deer, player = Actor(4, 3), Actor(11, 3)
+    result = wildlife_decide(deer, player, 10, flee_radius=8, flee_ticks=5)
+
+    assert result.state == "flee"
+    assert result.step == (-1, 0)
+    assert deer.ai_flee_from == (11, 3)
+    assert deer.ai_flee_until == 15
+
+
+def test_rabbit_does_not_flee_from_threat_outside_its_radius():
+    rabbit, player = Actor(4, 3), Actor(11, 3)
+
+    result = wildlife_decide(rabbit, player, 10, flee_radius=6)
+
+    assert result.state == "graze"
+    assert result.step is None
+    assert rabbit.ai_flee_from is None
+
+
+def test_wildlife_leaves_flee_state_after_timer_expires():
+    rabbit, player = Actor(4, 3), Actor(5, 3)
+    first = wildlife_decide(rabbit, player, 10, flee_ticks=3)
+    at_deadline = wildlife_decide(rabbit, None, 13, flee_ticks=3)
+    after_deadline = wildlife_decide(rabbit, None, 14, flee_ticks=3)
+
+    assert first.state == "flee"
+    assert at_deadline.state == "flee"
+    assert after_deadline.state == "graze"
+    assert rabbit.ai_flee_from is None
+    assert rabbit.ai_flee_until == -1
+
+
+def test_wildlife_fsm_progresses_from_flee_to_graze_to_wander():
+    rabbit, player = Actor(4, 3), Actor(5, 3)
+
+    states = [
+        wildlife_decide(rabbit, player, 10).state,
+        wildlife_decide(rabbit, None, 14).state,
+        wildlife_decide(rabbit, None, 18).state,
+    ]
+
+    assert states == ["flee", "graze", "wander"]
+    assert all(state in {"flee", "graze", "wander", "seek_food"} for state in states)
+
