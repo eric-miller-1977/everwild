@@ -187,22 +187,24 @@ class AutoPlayer:
                     f"server_logs={logs!r}",
                     flush=True,
                 )
-            print(
-                "[combat] attack "
-                f"target={pending.get('target_name') or '?'} "
-                f"kind={pending.get('target_kind') or '?'} "
-                f"distance={pending.get('distance', '?')} "
-                f"weapon={pending.get('weapon') or '?'} "
-                f"angle={pending['angle']:.1f} "
-                f"player_hp={pending.get('player_hp', '?')}->{me.get('hp', '?')} "
-                f"target_hp={pending.get('target_hp', '?')}->{target_hp if target_hp is not None else '?'} "
-                f"result={outcome}",
-                flush=True,
-            )
+            if self.combat_debug:
+                print(
+                    "[combat] attack "
+                    f"target={pending.get('target_name') or '?'} "
+                    f"kind={pending.get('target_kind') or '?'} "
+                    f"distance={pending.get('distance', '?')} "
+                    f"weapon={pending.get('weapon') or '?'} "
+                    f"angle={pending['angle']:.1f} "
+                    f"player_hp={pending.get('player_hp', '?')}->{me.get('hp', '?')} "
+                    f"target_hp={pending.get('target_hp', '?')}->{target_hp if target_hp is not None else '?'} "
+                    f"result={outcome}",
+                    flush=True,
+                )
         # Keep every server combat-related log visible; do not guess its meaning.
-        for line in logs:
-            if any(word in line.lower() for word in ("бьёт", "удар", "урон", "атак", "ранен")):
-                print(f"[combat] server_log={line}", flush=True)
+        if self.combat_debug:
+            for line in logs:
+                if any(word in line.lower() for word in ("бьёт", "удар", "урон", "атак", "ранен")):
+                    print(f"[combat] server_log={line}", flush=True)
 
     def _known_map(self):
         if not self.state or not self.welcome:
