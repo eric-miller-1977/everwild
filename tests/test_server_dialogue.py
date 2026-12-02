@@ -68,6 +68,17 @@ def test_server_rejects_unknown_choice_without_advancing():
     assert packet["code"] == "invalid_dialogue_choice"
     assert session.dialogue_node == "greeting"
 
+def test_server_can_continue_after_rejecting_unknown_choice():
+    game, session, elder = make_dialogue_session()
+    game.start_npc_dialogue(session, elder, "elder")
+    game.act_dialogue(session, {"choice": "give_me_gold"})
+    game.act_dialogue(session, {"choice": "village"})
+    packet = session.writer.messages[-1]
+    assert packet["t"] == "dialog"
+    assert packet["node"] == "village"
+    assert session.dialogue_node == "village"
+
+
 
 def test_server_ends_dialogue_and_clears_session_state():
     game, session, elder = make_dialogue_session()

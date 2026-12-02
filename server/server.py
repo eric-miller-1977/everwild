@@ -623,16 +623,24 @@ class GameServer:
         try:
             next_node = dialogue_engine.choose(
                 s.dialogue_id, s.dialogue_node, choice_id)
-            if next_node is None:
-                s.dialogue_id = s.dialogue_node = s.dialogue_npc = None
-                s.send({'t': 'dialog_end', 'reason': 'finished'})
-                return
-            node = dialogue_engine.get_node(s.dialogue_id, next_node)
-        except (ValueError, OSError):
+        except ValueError:
+            # A bad choice is a rejected input, not a reason to end the dialogue.
+            s.send({'t': 'error', 'code': 'invalid_dialogue_choice',
+                    'text': 'Этот вариант ответа недоступен.'})
+            return
+        except OSError:
             s.dialogue_id = s.dialogue_node = s.dialogue_npc = None
             s.send({'t': 'error', 'code': 'invalid_dialogue_choice',
-                    'text': 'Этот вариант ответа больше недоступен.'})
+                    'text': 'Не удалось загрузить диалог.'})
             return
+        if next_node is None:
+            s.dialogue_id = s.dialogue_node = s.dialogue_npc = None
+            s.send({'t': 'dialog_end', 'reason': 'finished'})
+            return
+        try:
+            node = dialogue_engine.get_node(s.dialogue_id, next_node)
+        except (ValueError, OSError):
+            node = None
         if node is None:
             s.dialogue_id = s.dialogue_node = s.dialogue_npc = None
             s.send({'t': 'error', 'code': 'invalid_dialogue_node',
