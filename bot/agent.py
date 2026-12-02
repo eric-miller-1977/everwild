@@ -11,7 +11,7 @@ import queue
 import random
 import secrets
 import time
-from collections import Counter
+from collections import Counter, deque
 
 from .navigation import FLOOR_TILE, Navigator, discover_room_exits
 
@@ -73,9 +73,12 @@ class AutoPlayer:
 
     def __init__(self, net, name, max_actions=0, report_interval=30.0,
                  action_delay=0.5, combat_debug=False, debug_categories=None,
-                 event_recorder=None):
+                 event_recorder=None, viewer=None):
         self.net = net
         self.event_recorder = event_recorder
+        self.viewer = viewer
+        self.stop_requested = False
+        self.recent_logs = deque(maxlen=40)
         self.name = name
         self.max_actions = max(0, int(max_actions))
         self.report_interval = max(1.0, float(report_interval))
@@ -105,9 +108,21 @@ class AutoPlayer:
         self.packet_logs = []
         self.pending_attack = None
 
+    def _refresh_viewer(self):
+        if self.viewer is not None:
+            self.viewer.draw(self)
+
+    def _emit(self, message):
+        """Send diagnostics to the terminal, or to the optional spectator view."""
+        if self.viewer is not None:
+            self.recent_logs.append(str(message))
+            self._refresh_viewer()
+        else:
+            print(str(message), flush=True)
+
     def _debug(self, category, message):
         if category in self.debug_categories:
-            print(f"[debug:{category}] {message}", flush=True)
+            self._emit(f"[debug:{category}] {message}")
 
     @staticmethod
     def _inventory(me):
@@ -133,35 +148,45 @@ class AutoPlayer:
         while time.monotonic() < deadline:
             packet = self._read_packet(min(0.5, deadline - time.monotonic()))
             if not packet:
+                self._refresh_viewer()
+                if self.stop_requested and req_id is None:
+                    return self.state is not None
                 continue
             kind = packet.get("t")
             if kind == "welcome":
                 self.welcome = packet
             elif kind == "log":
-                self.packet_logs.extend(str(line) for line in packet.get("lines", []))
+                lines = [str(line) for line in packet.get("lines", [])]
+                self.packet_logs.extend(lines)
+                self.recent_logs.extend(lines)
+                self._refresh_viewer()
+            elif kind == "chat":
+                self._emit(f'<{packet.get("from", "?")}> {packet.get("text", "")}')
+            elif kind == "info":
+                self._emit(packet.get("text", ""))
             elif kind == "state":
                 self.state = packet
                 if packet.get("ack") is not None:
                     self.last_action_ack = packet["ack"]
                 self.stats["state_packets"] += 1
                 self._finish_combat_journal(packet)
+                self._refresh_viewer()
                 return True
             elif kind == "_closed":
                 self.stats["disconnects"] += 1
+                self._emit("[bot] connection lost")
                 return False
             elif kind == "error":
                 self.stats["server_errors"] += 1
                 self.last_action_errors.append(packet)
-                print(f"[bot] server error: {packet.get('text', 'unknown')}",
-                      flush=True)
+                self._emit(f"[bot] server error: {packet.get('text', 'unknown')}")
                 if self.combat_debug and self.pending_attack:
-                    print(
+                    self._emit(
                         "[combat-debug] server_error "
                         f"req_id={packet.get('req_id', '?')} "
                         f"code={packet.get('code', '?')} "
                         f"retry_after={packet.get('retry_after', '?')} "
-                        f"text={packet.get('text', 'unknown')}",
-                        flush=True,
+                        f"text={packet.get('text', 'unknown')}"
                     )
             elif kind == "ack":
                 ack_id = packet.get("req_id")
@@ -202,16 +227,15 @@ class AutoPlayer:
                 outcome = "hit_log_but_hp_unchanged"
             me = state.get("me", {})
             if self.combat_debug:
-                print(
+                self._emit(
                     "[combat-debug] outcome "
                     f"req_id={pending.get('req_id', '?')} "
                     f"ack={self.last_action_ack!r} "
                     f"errors={[(e.get('code'), e.get('text')) for e in self.last_action_errors]!r} "
-                    f"server_logs={logs!r}",
-                    flush=True,
+                    f"server_logs={logs!r}"
                 )
             if self.combat_debug:
-                print(
+                self._emit(
                     "[combat] attack "
                     f"target={pending.get('target_name') or '?'} "
                     f"kind={pending.get('target_kind') or '?'} "
@@ -220,14 +244,13 @@ class AutoPlayer:
                     f"angle={pending['angle']:.1f} "
                     f"player_hp={pending.get('player_hp', '?')}->{me.get('hp', '?')} "
                     f"target_hp={pending.get('target_hp', '?')}->{target_hp if target_hp is not None else '?'} "
-                    f"result={outcome}",
-                    flush=True,
+                    f"result={outcome}"
                 )
         # Keep every server combat-related log visible; do not guess its meaning.
         if self.combat_debug:
             for line in logs:
                 if any(word in line.lower() for word in ("бьёт", "удар", "урон", "атак", "ранен")):
-                    print(f"[combat] server_log={line}", flush=True)
+                    self._emit(f"[combat] server_log={line}")
 
     def _known_map(self):
         if not self.state or not self.welcome:
@@ -687,6 +710,10 @@ class AutoPlayer:
         now = time.monotonic()
         if not force and now - self.last_report < self.report_interval:
             return
+        if self.viewer is not None:
+            self.last_report = now
+            self._refresh_viewer()
+            return
         elapsed = max(0.001, now - self.started)
         fields = " ".join(f"{k}={v}" for k, v in sorted(self.stats.items()))
         navigation = json.dumps(dict(self.navigator.stats), ensure_ascii=False,
@@ -708,15 +735,16 @@ class AutoPlayer:
         self.last_report = now
 
     def run(self):
-        print(f"[bot] connected as {self.name}; autonomous mode started",
-              flush=True)
+        self._emit(f"[bot] connected as {self.name}; autonomous mode started")
         if not self._wait_for_state():
-            print("[bot] did not receive initial state", flush=True)
+            self._emit("[bot] did not receive initial state")
             return 1
         if not self.welcome or self.welcome.get("version") != PROTOCOL_VERSION:
             version = self.welcome.get("version") if self.welcome else None
-            print(f"[bot] incompatible protocol version: server={version}, supported={PROTOCOL_VERSION}",
-                  flush=True)
+            self._emit(
+                f"[bot] incompatible protocol version: server={version}, "
+                f"supported={PROTOCOL_VERSION}"
+            )
             close = getattr(self.net, "close", None)
             if close is not None:
                 close()
@@ -727,10 +755,11 @@ class AutoPlayer:
         me = self.state.get("me", {})
         self.position_visits[(int(me.get("x", 0)), int(me.get("y", 0)))] += 1
         try:
-            while self.max_actions <= 0 or self.actions < self.max_actions:
+            while (not self.stop_requested
+                   and (self.max_actions <= 0 or self.actions < self.max_actions)):
                 action = self.decide()
                 if action is None:
-                    if not self._wait_for_state():
+                    if not self._wait_for_state() or self.stop_requested:
                         break
                     continue
                 self.request_seq += 1
@@ -758,13 +787,12 @@ class AutoPlayer:
                             "req_id": req_id,
                         }
                         if self.combat_debug:
-                            print(
+                            self._emit(
                                 "[combat-debug] send "
                                 f"req_id={req_id} player=({me.get('x')},{me.get('y')}) "
                                 f"target=({hostile.get('x')},{hostile.get('y')}) "
                                 f"target_hp={hostile.get('hp')} weapon={me.get('weapon')} "
-                                f"angle={float(action.get('angle', 0.0)):.1f}",
-                                flush=True,
+                                f"angle={float(action.get('angle', 0.0)):.1f}"
                             )
                 before_state = self.state
                 if self.event_recorder:
@@ -781,6 +809,8 @@ class AutoPlayer:
                 if not self._wait_for_state(req_id=req_id):
                     break
                 self._record_action_result(action, before_state, self.state)
+                if self.stop_requested:
+                    break
                 if self.event_recorder:
                     before_me = (before_state or {}).get("me", {})
                     after_me = self.state.get("me", {})
@@ -793,7 +823,7 @@ class AutoPlayer:
                     )
                 self._report()
         except KeyboardInterrupt:
-            print("\n[bot] stopped by user", flush=True)
+            self._emit("[bot] stopped by user")
         finally:
             self._report(force=True)
             if self.event_recorder:
