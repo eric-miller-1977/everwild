@@ -19,10 +19,41 @@
       ]
     },
     "trouble": {
-      "text": "«Пока главная забота — припасы. Урожай в этом году выдался скромным, и нам приходится беречь каждую меру зерна. Я надеюсь, что скоро найдётся человек, готовый помочь».",
+      "text": "«Последний караван должен был вернуться несколько дней назад. Торговец знает, по какой дороге он шёл. Поговори с ним и выясни, что случилось».",
       "choices": [
-        {"id": "back", "text": "Может, я смогу помочь.", "next": "greeting"},
+        {"id": "accept_caravan", "text": "Я поговорю с торговцем.", "next": "caravan_accepted", "when": "caravan_available", "effect": "accept_caravan"},
+        {"id": "caravan_status", "text": "Я ещё не поговорил с торговцем.", "next": "caravan_waiting", "when": "caravan_active"},
+        {"id": "report_caravan", "text": "Я узнал, что случилось с караваном.", "next": "caravan_report", "when": "caravan_ready"},
+        {"id": "back", "text": "Вернёмся к другим темам.", "next": "greeting"},
         {"id": "goodbye", "text": "Подумаю над этим. До встречи.", "next": null}
+      ]
+    },
+    "caravan_accepted": {
+      "text": "«Спасибо. Найди торговца на рынке, когда он будет принимать посетителей. Он должен помнить, где караван свернул с дороги».",
+      "choices": [
+        {"id": "back", "text": "Я отправляюсь.", "next": "greeting"},
+        {"id": "goodbye", "text": "До встречи.", "next": null}
+      ]
+    },
+    "caravan_waiting": {
+      "text": "«Торговец обычно бывает на рынке днём. Поговори с ним, когда он вернётся к своей лавке».",
+      "choices": [
+        {"id": "back", "text": "Понятно.", "next": "greeting"},
+        {"id": "goodbye", "text": "До встречи.", "next": null}
+      ]
+    },
+    "caravan_report": {
+      "text": "«Значит, караван задержался из-за разбитого участка дороги. Теперь мы знаем, где искать помощь. Прими эту награду за добрую службу».",
+      "choices": [
+        {"id": "complete_caravan", "text": "Рад был помочь.", "next": "caravan_completed", "effect": "complete_caravan"},
+        {"id": "goodbye", "text": "Поговорим позже.", "next": null}
+      ]
+    },
+    "caravan_completed": {
+      "text": "«Ты оказал деревне большую услугу. Если появятся новые вести, я позову тебя».",
+      "choices": [
+        {"id": "back", "text": "О чём ещё поговорим?", "next": "greeting"},
+        {"id": "goodbye", "text": "До встречи.", "next": null}
       ]
     },
     "road": {
