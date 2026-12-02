@@ -165,9 +165,14 @@ def test_failed_move_is_temporarily_blocked_from_future_plans():
         **before,
         "me": {**before["me"], "x": 2, "y": 2},
     }
+    agent.navigator.path = [(3, 2), (4, 2)]
+    agent.navigator.goal_key = "cached-route"
+    agent.navigator.last_position = (2, 2)
 
     agent._record_action_result({"t": "move", "dx": 1, "dy": 0}, before, after)
 
+    assert agent.navigator.path == []
+    assert agent.navigator.goal_key is None
     assert (3, 2) in agent._blocked_cells()
     assert agent.stats["move_blocked"] == 1
     assert agent._fallback_step() != (1, 0)
@@ -530,7 +535,7 @@ def test_bot_routes_from_house_interior_to_the_door_then_outside():
 
 
 def test_bot_waits_instead_of_walking_through_an_entity_blocking_the_exit():
-    agent = make_house_agent(entities=[{"x": 4, "y": 2, "hp": 5}])
+    agent = make_house_agent(entities=[{"x": 5, "y": 2, "hp": 5}])
 
     action = agent.decide()
 
