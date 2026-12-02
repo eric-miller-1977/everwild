@@ -149,4 +149,12 @@ def test_cooldown_acknowledges_without_running_action(game, session, monkeypatch
     game.handle(session, {"t": "wait", "req_id": "cooldown-1"})
 
     assert called is False
+    assert {
+        "t": "error",
+        "code": "cooldown",
+        "req_id": "cooldown-1",
+        "retry_after": pytest.approx(session.writer.messages[0]["retry_after"]),
+        "text": session.writer.messages[0]["text"],
+    } == session.writer.messages[0]
+    assert session.writer.messages[0]["retry_after"] > 0
     assert {"t": "ack", "req_id": "cooldown-1"} in session.writer.messages
