@@ -411,6 +411,8 @@ def main():
                     help='остановиться после N действий (0 = без ограничения)')
     ap.add_argument('--autoplay-report-interval', type=float, default=30.0,
                     help='интервал локального отчёта autoplay в секундах')
+    ap.add_argument('--combat-debug', action='store_true',
+                    help='подробная трассировка сетевых атак в режиме autoplay')
     args = ap.parse_args()
 
     name = args.name or input('Имя персонажа: ').strip()
@@ -440,6 +442,7 @@ def main():
             net, name,
             max_actions=args.autoplay_max_actions,
             report_interval=args.autoplay_report_interval,
+            combat_debug=args.combat_debug,
         ).run()
 
     try:
