@@ -25,7 +25,7 @@ MELEE_REACH = {
     "king_blade": 1, "hammer": 1, "axe": 1, "spear": 2,
     "sword": 1, "stone_weapon": 1,
 }
-RANGED_REACH = {"bow": 6, "crossbow": 8}
+RANGED_REACH = {"bow": 5, "crossbow": 6, "stone_weapon": 4}
 TOOLS_FOR_TILE = {TREE_TILE: "hatchet", ROCK_TILE: "pickaxe"}
 DIRECTIONS = (
     (1, 0), (0, 1), (-1, 0), (0, -1),
@@ -51,6 +51,9 @@ class AutoPlayer:
         self.stats = Counter()
         self.rng = random.Random()
         self.frontier_attempts = {}
+        self.failed_cells = {}
+        self.position_visits = Counter()
+        self.missed_targets = {}
         self.packet_logs = []
         self.pending_attack = None
 
@@ -118,6 +121,10 @@ class AutoPlayer:
                 outcome = "hit" if target else "hit_or_target_killed_or_out_of_view"
             elif miss_line:
                 outcome = "miss"
+                key = (pending.get("target_name"), pending.get("target_x"),
+                       pending.get("target_y"))
+                self.missed_targets[key] = time.monotonic() + 4.0
+                self.stats["attack_miss"] += 1
             else:
                 outcome = "no_confirming_server_log"
             if target and target_hp is not None and target_hp < pending["target_hp"]:
@@ -159,6 +166,45 @@ class AutoPlayer:
                     cells[(x0 + col_index, y0 + row_index)] = tile_id
         return cells, walkable
 
+    def _blocked_cells(self):
+        """Return occupied cells plus destinations that recently rejected movement."""
+        now = time.monotonic()
+        self.failed_cells = {
+            cell: expires for cell, expires in self.failed_cells.items()
+            if expires > now
+        }
+        blocked = {
+            (int(e.get("x", -999)), int(e.get("y", -999)))
+            for e in self.state.get("entities", [])
+            if int(e.get("hp", 1)) > 0
+        }
+        blocked.update(
+            (int(p.get("x", -999)), int(p.get("y", -999)))
+            for p in self.state.get("players", [])
+            if int(p.get("hp", 1)) > 0
+        )
+        blocked.update(self.failed_cells)
+        return blocked
+
+    def _record_action_result(self, action, before, after):
+        """Learn from the authoritative state instead of assuming a command worked."""
+        if action.get("t") != "move" or not before or not after:
+            return
+        old_me, new_me = before.get("me", {}), after.get("me", {})
+        old_pos = (int(old_me.get("x", 0)), int(old_me.get("y", 0)))
+        new_pos = (int(new_me.get("x", 0)), int(new_me.get("y", 0)))
+        if new_pos != old_pos:
+            self.stats["move_succeeded"] += 1
+            self.position_visits[new_pos] += 1
+            self.failed_cells.pop(new_pos, None)
+            return
+        if after.get("dead") or int(new_me.get("hp", 0)) <= 0:
+            return
+        destination = (old_pos[0] + int(action.get("dx", 0)),
+                       old_pos[1] + int(action.get("dy", 0)))
+        self.failed_cells[destination] = time.monotonic() + 8.0
+        self.stats["move_blocked"] += 1
+
     def _path_step(self, goal_cells):
         """Return the first step of a shortest path to any goal cell."""
         me = self.state.get("me", {})
@@ -166,10 +212,8 @@ class AutoPlayer:
         cells, walkable = self._known_map()
         if start in goal_cells:
             return None
-        blocked = {(int(e.get('x', -999)), int(e.get('y', -999)))
-                   for e in self.state.get('entities', [])}
-        blocked.update((int(p.get('x', -999)), int(p.get('y', -999)))
-                       for p in self.state.get('players', []))
+        blocked = self._blocked_cells()
+        blocked.discard(start)
         todo = deque([start])
         parent = {start: None}
         found = None
@@ -212,9 +256,17 @@ class AutoPlayer:
 
     def _nearest_hostile(self, me, entities):
         px, py = int(me["x"]), int(me["y"])
-        targets = [e for e in entities
-                   if e.get("att") == "hostile" and int(e.get("hp", 0)) > 0
-                   and e.get("kind") not in ("chest", "livestock")]
+        now = time.monotonic()
+        self.missed_targets = {
+            key: expires for key, expires in self.missed_targets.items()
+            if expires > now
+        }
+        targets = [
+            e for e in entities
+            if e.get("att") == "hostile" and int(e.get("hp", 0)) > 0
+            and e.get("kind") not in ("chest", "livestock")
+            and (e.get("name"), int(e["x"]), int(e["y"])) not in self.missed_targets
+        ]
         return min(targets, key=lambda e: self._distance(
             (px, py), (int(e["x"]), int(e["y"]))), default=None)
 
@@ -223,16 +275,18 @@ class AutoPlayer:
         px, py = int(me["x"]), int(me["y"])
         inventory = self._inventory(me)
         candidates = []
-        occupied = {(int(e.get('x', -999)), int(e.get('y', -999)))
-                    for e in self.state.get('entities', [])}
+        occupied = self._blocked_cells()
         for (x, y), tile in cells.items():
             tool = TOOLS_FOR_TILE.get(tile)
             if tool and inventory.get(tool, 0) > 0 and (x, y) not in occupied:
                 candidates.append((self._distance((px, py), (x, y)), x, y, tile, tool))
-        if not candidates:
-            return None
-        _, x, y, tile, tool = min(candidates)
-        return {"x": x, "y": y, "tile": tile, "tool": tool}
+        for _, x, y, tile, tool in sorted(candidates):
+            goals = {(x + dx, y + dy) for dx, dy in DIRECTIONS}
+            step = self._path_step(goals)
+            if step is not None or (max(abs(x - px), abs(y - py)) == 1):
+                return {"x": x, "y": y, "tile": tile, "tool": tool,
+                        "step": step}
+        return None
 
     def _frontier_step(self):
         cells, walkable = self._known_map()
@@ -250,23 +304,40 @@ class AutoPlayer:
         me = self.state.get("me", {})
         start = (int(me.get("x", 0)), int(me.get("y", 0)))
         if start in frontiers:
-            attempts = self.frontier_attempts.setdefault(start, set())
-            blocked = {(int(e.get("x", -999)), int(e.get("y", -999)))
-                       for e in self.state.get("entities", [])}
+            blocked = self._blocked_cells()
             unknown = [
                 (dx, dy) for dx, dy in DIRECTIONS
                 if 0 <= start[0] + dx < width
                 and 0 <= start[1] + dy < height
                 and (start[0] + dx, start[1] + dy) not in cells
                 and (start[0] + dx, start[1] + dy) not in blocked
-                and (dx, dy) not in attempts
             ]
             if unknown:
-                dx, dy = self.rng.choice(unknown)
-                attempts.add((dx, dy))
-                return dx, dy
+                return self.rng.choice(unknown)
             frontiers.discard(start)
         return self._path_step(frontiers)
+
+    def _fallback_step(self):
+        """Roam through known free cells without repeatedly pushing into blockers."""
+        me = self.state.get("me", {})
+        px, py = int(me.get("x", 0)), int(me.get("y", 0))
+        cells, walkable = self._known_map()
+        blocked = self._blocked_cells()
+        options = [
+            (dx, dy) for dx, dy in DIRECTIONS
+            if walkable.get(cells.get((px + dx, py + dy), -1), False)
+            and (px + dx, py + dy) not in blocked
+        ]
+        if not options:
+            return None
+        least_visited = min(
+            self.position_visits[(px + dx, py + dy)] for dx, dy in options
+        )
+        preferred = [
+            step for step in options
+            if self.position_visits[(px + step[0], py + step[1])] == least_visited
+        ]
+        return self.rng.choice(preferred)
 
     def decide(self):
         packet = self.state
@@ -309,7 +380,7 @@ class AutoPlayer:
             dx, dy = resource["x"] - px, resource["y"] - py
             if max(abs(dx), abs(dy)) == 1:
                 return {"t": "tool", "dx": dx, "dy": dy}
-            step = self._target_step(resource)
+            step = resource["step"]
             if step:
                 return {"t": "move", "dx": step[0], "dy": step[1]}
 
@@ -317,14 +388,10 @@ class AutoPlayer:
         if step:
             return {"t": "move", "dx": step[0], "dy": step[1]}
 
-        # The visible area may be exhausted or disconnected. Try a random
-        # legal neighboring tile; server validation remains authoritative.
-        cells, walkable = self._known_map()
-        options = [(dx, dy) for dx, dy in DIRECTIONS
-                   if walkable.get(cells.get((px + dx, py + dy), -1), False)]
-        if options:
-            dx, dy = self.rng.choice(options)
-            return {"t": "move", "dx": dx, "dy": dy}
+        # If no frontier is reachable, explore the least-visited known neighbor.
+        step = self._fallback_step()
+        if step:
+            return {"t": "move", "dx": step[0], "dy": step[1]}
         return {"t": "wait"}
 
     def _report(self, force=False):
@@ -376,6 +443,7 @@ class AutoPlayer:
                             "angle": float(action.get("angle", 0.0)),
                             "player_hp": me.get("hp"),
                         }
+                before_state = self.state
                 self.net.send(**action)
                 self.actions += 1
                 self.stats[action["t"]] += 1
@@ -383,6 +451,7 @@ class AutoPlayer:
                     time.sleep(self.action_delay)
                 if not self._wait_for_state():
                     break
+                self._record_action_result(action, before_state, self.state)
                 self._report()
         except KeyboardInterrupt:
             print("\n[autoplay] stopped by user", flush=True)
