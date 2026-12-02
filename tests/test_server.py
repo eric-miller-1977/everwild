@@ -76,7 +76,10 @@ def test_new_player_receives_only_the_normal_starting_inventory():
 def test_role_player_receives_only_its_profession_kit(role, expected):
     player = server_module.Player(10, 10, role=role)
     assert player.role == role
-    assert dict(player.inventory.stacks()) == expected
+    assert player.gold == expected["gold"]
+    expected_items = {item: count for item, count in expected.items()
+                      if item != "gold"}
+    assert dict(player.inventory.stacks()) == expected_items
     assert player.inventory.count("king_blade") == 0
 
 
