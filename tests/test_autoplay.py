@@ -5,7 +5,8 @@ from pathlib import Path
 CLIENT_DIR = Path(__file__).resolve().parents[1] / "client"
 sys.path.insert(0, str(CLIENT_DIR))
 
-from autoplay import AutoPlayer, DIRECTIONS, parse_debug_categories  # noqa: E402
+from autoplay import (AutoPlayer, BOT_NAMES, DIRECTIONS, parse_debug_categories,
+                      random_bot_name)  # noqa: E402
 
 
 class DummyNet:
@@ -455,3 +456,11 @@ def test_debug_categories_reject_unknown_values():
 
     with pytest.raises(ValueError, match="unknown debug categories"):
         parse_debug_categories("combat,typo")
+
+
+
+def test_random_bot_name_is_one_of_the_available_single_word_names():
+    name = random_bot_name()
+
+    assert name in BOT_NAMES
+    assert " " not in name
