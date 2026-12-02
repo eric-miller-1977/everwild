@@ -411,9 +411,26 @@ def main():
                     help='остановиться после N действий (0 = без ограничения)')
     ap.add_argument('--autoplay-report-interval', type=float, default=30.0,
                     help='интервал локального отчёта autoplay в секундах')
+    ap.add_argument('--autoplay-logs', default='combat,network,stats',
+                    help='категории логов autoplay через запятую: '
+                         'combat,goals,movement,network,stats; all или none')
     ap.add_argument('--combat-debug', action='store_true',
-                    help='подробная трассировка сетевых атак в режиме autoplay')
+                    help='подробная трассировка атак (совместимый флаг)')
     args = ap.parse_args()
+    log_names = {'combat', 'goals', 'movement', 'network', 'stats'}
+    if args.autoplay_logs.strip().lower() == 'all':
+        log_categories = set(log_names)
+    elif args.autoplay_logs.strip().lower() == 'none':
+        log_categories = set()
+    else:
+        log_categories = {
+            part.strip().lower() for part in args.autoplay_logs.split(',')
+            if part.strip()
+        }
+        unknown = log_categories - log_names
+        if unknown:
+            ap.error('неизвестные категории --autoplay-logs: '
+                     + ', '.join(sorted(unknown)))
 
     name = args.name or input('Имя персонажа: ').strip()
     if not name:
@@ -443,6 +460,7 @@ def main():
             max_actions=args.autoplay_max_actions,
             report_interval=args.autoplay_report_interval,
             combat_debug=args.combat_debug,
+            log_categories=log_categories,
         ).run()
 
     try:
