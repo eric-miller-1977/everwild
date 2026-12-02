@@ -43,8 +43,8 @@ def get_node(dialogue_id: str, node_id: str) -> dict | None:
     }
 
 
-def choose(dialogue_id: str, node_id: str, choice_id: str) -> str | None:
-    """Validate a choice and return its next node; None means the dialogue ends."""
+def get_choice(dialogue_id: str, node_id: str, choice_id: str) -> dict:
+    """Return the full validated choice, including optional server-side effects."""
     dialogue = load_dialogue(dialogue_id)
     node = dialogue.get("nodes", {}).get(node_id)
     if not isinstance(node, dict):
@@ -54,8 +54,13 @@ def choose(dialogue_id: str, node_id: str, choice_id: str) -> str | None:
             next_node = choice.get("next")
             if next_node is not None and next_node not in dialogue.get("nodes", {}):
                 raise ValueError("dialogue points to an unknown node")
-            return next_node
+            return dict(choice)
     raise ValueError("unknown dialogue choice")
+
+
+def choose(dialogue_id: str, node_id: str, choice_id: str) -> str | None:
+    """Validate a choice and return its next node; None means the dialogue ends."""
+    return get_choice(dialogue_id, node_id, choice_id).get("next")
 
 
 def start(dialogue_id: str) -> dict:
