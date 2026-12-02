@@ -768,6 +768,12 @@ class GameServer:
             return
         sh = self.shared
         sh['clock'] = sh.get('clock', 0) + 1
+        # Все активные игроки поверхности должны блокировать клетки для NPC.
+        sh['player_cells'] = {
+            (s.player.x, s.player.y)
+            for s in self.sessions.values()
+            if s.level is self.world and s.player.hp > 0
+        }
         advance_day_clock(sh)
         _advance_crops(sh)
         advance_livestock(sh)
