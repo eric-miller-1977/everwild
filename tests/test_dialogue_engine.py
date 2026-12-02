@@ -39,3 +39,12 @@ def test_unknown_choice_is_rejected():
 
 def test_unknown_node_is_not_returned():
     assert get_node("elder", "missing") is None
+
+
+
+def test_choice_exposes_server_side_effect_metadata():
+    from dialogue_engine import get_choice
+
+    choice = get_choice("elder", "trouble", "accept_rats")
+    assert choice["next"] == "quest_accepted"
+    assert choice["effect"] == {"type": "accept_quest", "quest_id": "rats"}
