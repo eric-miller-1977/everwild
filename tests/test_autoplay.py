@@ -67,7 +67,7 @@ def test_agent_equips_tool_before_gathering_adjacent_tree():
     # Tile id 1 is TREE; lowercase 'b' is a currently visible tile.
     agent = make_agent(
         {"inventory": [["sword", 1], ["hatchet", 1]]},
-        rows=["     ", "     ", "aab  ", "     "],
+        rows=["     ", "     ", "aaab ", "     "],
     )
 
     assert agent.decide() == {"t": "equip", "item": "hatchet"}
