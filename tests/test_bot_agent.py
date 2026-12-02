@@ -74,23 +74,18 @@ def test_agent_equips_best_available_weapon():
     assert agent.decide() == {"t": "equip", "item": "king_blade"}
 
 
-def test_agent_equips_tool_before_gathering_adjacent_tree():
-    # Tile id 1 is TREE; lowercase 'b' is a currently visible tile.
+def test_explorer_does_not_interrupt_travel_to_gather_resources():
+    # The explorer starts with a complete debug inventory. Trees and rocks
+    # are terrain to navigate around, not resource-gathering objectives.
     agent = make_agent(
-        {"inventory": [["sword", 1], ["hatchet", 1]]},
+        {"inventory": [["sword", 1], ["hatchet", 1], ["pickaxe", 1]]},
         rows=["     ", "     ", "aaab ", "     "],
     )
 
-    assert agent.decide() == {"t": "equip", "item": "hatchet"}
+    action = agent.decide()
 
-
-def test_agent_uses_equipped_tool_on_adjacent_tree():
-    agent = make_agent(
-        {"tool": "hatchet", "inventory": [["sword", 1], ["hatchet", 1]]},
-        rows=["     ", "     ", "aaab ", "     "],
-    )
-
-    assert agent.decide() == {"t": "tool", "dx": 1, "dy": 0}
+    assert action["t"] == "move"
+    assert agent.current_goal.startswith("explore:")
 
 
 def test_agent_respawns_when_dead():
@@ -133,6 +128,26 @@ def test_frontier_does_not_probe_diagonally_behind_house_wall():
     # The unknown cell at (3, 3) is diagonal and hidden behind the house wall.
     # The door at (2, 3) is the valid cardinal exit frontier.
     assert agent._frontier_step() == (0, 1)
+
+
+
+def test_exploration_keeps_the_same_frontier_target_between_decisions():
+    agent = make_agent(
+        {"inventory": [["sword", 1]]},
+        rows=["aaaaa", "aaaaa", "aaaaa", "aaaaa"],
+    )
+    agent.state["level"] = {"w": 8, "h": 8}
+    agent.state["view"]["rows"] = [
+        "aaaaa", "aaaaa", "aaaaa", "aaaaa",
+    ]
+
+    first_step = agent._frontier_step()
+    first_target = agent.exploration_target
+    second_step = agent._frontier_step()
+
+    assert first_target is not None
+    assert agent.exploration_target == first_target
+    assert second_step == first_step
 
 
 def test_fallback_does_not_choose_occupied_neighbor():
