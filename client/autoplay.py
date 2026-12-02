@@ -205,7 +205,6 @@ class AutoPlayer:
         me = packet.get("me", {})
         inventory = self._inventory(me)
         px, py = int(me.get("x", 0)), int(me.get("y", 0))
-        position = (px, py)
         if packet.get("dead") or int(me.get("hp", 0)) <= 0:
             self.stats["deaths"] += 1
             return {"t": "respawn"}
