@@ -50,9 +50,6 @@ class AutoPlayer:
         self.last_report = self.started
         self.stats = Counter()
         self.rng = random.Random()
-        self.last_position = None
-        self.stuck_steps = 0
-        self.last_inventory = {}
 
     @staticmethod
     def _inventory(me):
@@ -98,7 +95,6 @@ class AutoPlayer:
     def _known_map(self):
         if not self.state or not self.welcome:
             return {}, {}
-        level = self.state.get("level", {})
         view = self.state.get("view", {})
         x0, y0 = int(view.get("x0", 0)), int(view.get("y0", 0))
         walkable = {int(t["id"]): bool(t.get("walkable"))
@@ -177,9 +173,11 @@ class AutoPlayer:
         px, py = int(me["x"]), int(me["y"])
         inventory = self._inventory(me)
         candidates = []
+        occupied = {(int(e.get('x', -999)), int(e.get('y', -999)))
+                    for e in self.state.get('entities', [])}
         for (x, y), tile in cells.items():
             tool = TOOLS_FOR_TILE.get(tile)
-            if tool and inventory.get(tool, 0) > 0:
+            if tool and inventory.get(tool, 0) > 0 and (x, y) not in occupied:
                 candidates.append((self._distance((px, py), (x, y)), x, y, tile, tool))
         if not candidates:
             return None
@@ -208,12 +206,6 @@ class AutoPlayer:
         inventory = self._inventory(me)
         px, py = int(me.get("x", 0)), int(me.get("y", 0))
         position = (px, py)
-        if position == self.last_position:
-            self.stuck_steps += 1
-        else:
-            self.stuck_steps = 0
-        self.last_position = position
-
         if packet.get("dead") or int(me.get("hp", 0)) <= 0:
             self.stats["deaths"] += 1
             return {"t": "respawn"}
@@ -222,8 +214,6 @@ class AutoPlayer:
         if hp <= max(5, int(maxhp * 0.45)):
             for item in ("vegetable_stew", "bread", "potion", "meat"):
                 if inventory.get(item, 0) > 0:
-                    if item in ("potion", "meat"):
-                        return {"t": "use", "item": item}
                     return {"t": "use", "item": item}
 
         best_weapon = self._best_weapon(inventory)
