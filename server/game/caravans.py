@@ -69,7 +69,7 @@ def _market_goals(world, settlement, mover):
     return set(), anchor, MARKET_RADIUS
 
 
-def _find_path(world, start, goals, mover, player=None):
+def _find_path(world, start, goals, mover, player=None, player_cells=()):
     """A* по проходимым клеткам; дороги дешевле травы и прочего покрытия."""
     goals = set(goals)
     if not goals:
@@ -81,6 +81,7 @@ def _find_path(world, start, goals, mover, player=None):
                if e is not mover and e.hp > 0}
     if player is not None:
         blocked.add((player.x, player.y))
+    blocked.update(player_cells)
     goals.difference_update(blocked)
     if not goals:
         return None
@@ -412,8 +413,9 @@ def _arrive(state, trader):
 
 def _repath(state, trader, target_settlement):
     goals, _anchor, _radius = _market_goals(state['world'], target_settlement, trader)
-    path = _find_path(state['world'], (trader.x, trader.y), goals,
-                      trader, state.get('player'))
+    path = _find_path(
+        state['world'], (trader.x, trader.y), goals, trader,
+        state.get('player'), state.get('player_cells', ()))
     if path is None:
         return False
     trader.caravan_path = list(path)
@@ -448,7 +450,9 @@ def advance_caravans(state):
     clock = int(state.get('clock', 0))
     player = state.get('player')
     occupied = {(e.x, e.y) for e in world.entities if e.hp > 0}
-    if player is not None and state.get('current') is world:
+    occupied.update(state.get('player_cells', ()))
+    if (player is not None and state.get('current') is world
+            and not state.get('player_cells')):
         occupied.add((player.x, player.y))
 
     for trader in world.entities:
