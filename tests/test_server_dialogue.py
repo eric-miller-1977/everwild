@@ -99,12 +99,6 @@ def test_server_closes_dialogue_if_npc_is_no_longer_nearby():
     assert session.dialogue_npc is None
 
 
-
-def _choose_quest(game, session):
-    game.start_npc_dialogue(session, session.dialogue_npc, "elder")
-    game.act_dialogue(session, {"choice": "quest"})
-
-
 def test_elder_dialogue_accepts_first_story_quest():
     game, session, elder = make_dialogue_session()
     game.start_npc_dialogue(session, elder, "elder")
