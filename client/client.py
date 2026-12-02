@@ -203,7 +203,11 @@ class Client:
         elif t == 'dialog':
             if self._action_events is not None:
                 self._action_events.append(m)
-            self.add_log(f'{m["name"]}: «Чем могу помочь?»')
+            if m.get('text'):
+                self.add_log(f'{m.get("name", "Житель")}: «{m["text"]}»')
+        elif t == 'dialog_end':
+            if self._action_events is not None:
+                self._action_events.append(m)
         elif t == '_closed':
             self.closed = True
 
