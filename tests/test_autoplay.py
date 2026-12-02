@@ -246,3 +246,17 @@ def test_utility_ai_does_not_prioritize_gathering_when_resource_stack_is_full():
     agent.decide()
 
     assert agent.current_goal != "resource:3:2"
+
+
+
+def test_combat_goal_equips_best_weapon_before_engaging():
+    agent = make_agent(
+        {"weapon": "sword",
+         "inventory": [["sword", 1], ["bow", 1], ["arrow", 5]]},
+        entities=[{"name": "Goblin", "x": 4, "y": 2, "hp": 8,
+                   "att": "hostile", "kind": "enemy"}],
+        rows=["aaaaa", "aaaaa", "aaaaa", "aaaaa"],
+    )
+
+    assert agent.decide() == {"t": "equip", "item": "bow"}
+    assert agent.current_goal.startswith("combat:")
