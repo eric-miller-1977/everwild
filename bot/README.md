@@ -43,14 +43,19 @@ duplicated into the event log, keeping long runs manageable.
 ## Architecture
 
 - `agent.py`: utility-based decisions, behavior state, and action journal.
-- `navigation.py`: known-map pathfinding, route memory, and house exits.
+- `navigation.py`: known-map pathfinding, a bounded LRU cache of independent
+  goal routes, route validation, and house exits.
 - `connection.py`: TCP JSON-lines transport.
 - `telemetry.py`: compact JSONL event recorder.
 - `cli.py`: command-line interface.
 
 The agent consumes the same `welcome`, `state`, and event packets as a normal
 client, and sends ordinary player commands. Navigation plans only through known
-walkable cells, preserves valid routes between turns, avoids diagonal corner
-cutting, and has a dedicated `escape_interior` behavior state for leaving generated houses.
+walkable cells, keeps independent routes for competing goals, and revalidates
+the remaining path against current goals, map passability, and occupancy before
+reuse. Rejected movement invalidates only affected routes. Navigation avoids
+diagonal corner cutting and has a dedicated `escape_interior` behavior state
+for leaving generated houses. Status reports and JSONL run summaries include
+navigation cache, invalidation, and replan counters.
 The bot is intentionally a black-box test participant, not a privileged
 server-side test harness.

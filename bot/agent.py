@@ -323,7 +323,7 @@ class AutoPlayer:
         reason = self._move_destination_kind(before, destination)
         self._debug("movement", f"blocked destination={destination} reason={reason}")
         self.failed_cells[destination] = time.monotonic() + 8.0
-        self.navigator.clear()
+        self.navigator.invalidate_cell(destination)
         self.stats["move_blocked"] += 1
         self.stats[f"move_blocked_{reason}"] += 1
 
@@ -331,13 +331,13 @@ class AutoPlayer:
         """Return the next route step, preserving a valid plan between turns."""
         me = self.state.get("me", {})
         start = (int(me.get("x", 0)), int(me.get("y", 0)))
+        if goal_key is None:
+            goal_key = ("goals", tuple(sorted(goal_cells)))
         if start in goal_cells or not goal_cells:
-            self.navigator.clear()
+            self.navigator.forget_route(goal_key)
             return None
         cells, walkable = self._known_map()
         blocked = self._blocked_cells()
-        if goal_key is None:
-            goal_key = ("goals", tuple(sorted(goal_cells)))
         return self.navigator.next_step(
             start, goal_cells, cells, walkable, blocked, goal_key=goal_key,
         )
@@ -355,7 +355,7 @@ class AutoPlayer:
             if self.escape_room is not None:
                 self.escape_room = None
                 self.behavior_state = "normal"
-                self.navigator.clear()
+                self.navigator.clear_prefix("escape_interior")
             return None
 
         me = self.state.get("me", {})
@@ -371,7 +371,7 @@ class AutoPlayer:
             if self.escape_room is None:
                 return None
             self.behavior_state = "escape_interior"
-            self.navigator.clear()
+            self.navigator.clear_prefix("escape_interior")
             self._debug(
                 "movement",
                 f"state=escape_interior floors={len(self.escape_room['floors'])}",
@@ -382,7 +382,7 @@ class AutoPlayer:
         if start not in floors and start not in exits:
             self.escape_room = None
             self.behavior_state = "normal"
-            self.navigator.clear()
+            self.navigator.clear_prefix("escape_interior")
             self._debug("movement", f"state=normal left_interior at={start}")
             return None
 
@@ -404,7 +404,7 @@ class AutoPlayer:
         if start in exits:
             available_doors.discard(start)
         if not available_doors:
-            self.navigator.clear()
+            self.navigator.clear_prefix("escape_interior")
             self._debug("movement", "escape_interior waiting_for_available_exit")
             return None
 
@@ -482,7 +482,7 @@ class AutoPlayer:
                 and (start[0] + dx, start[1] + dy) not in blocked
             ]
             if unknown:
-                self.navigator.clear()
+                self.navigator.forget_route("explore:frontier")
                 return self.rng.choice(unknown)
             frontiers.discard(start)
         return self._path_step(frontiers, goal_key="explore:frontier")
@@ -689,6 +689,8 @@ class AutoPlayer:
             return
         elapsed = max(0.001, now - self.started)
         fields = " ".join(f"{k}={v}" for k, v in sorted(self.stats.items()))
+        navigation = json.dumps(dict(self.navigator.stats), ensure_ascii=False,
+                                sort_keys=True)
         me = (self.state or {}).get("me", {})
         print(
             f"[bot] {elapsed:.1f}s actions={self.actions} "
@@ -699,7 +701,7 @@ class AutoPlayer:
             f"goal={self.current_goal or '-'} "
             f"goal_scores={json.dumps(self.goal_scores, ensure_ascii=False)} "
             f"inventory={json.dumps(self._inventory(me), ensure_ascii=False)} "
-            f"{fields}",
+            f"navigation={navigation} {fields}",
             flush=True,
         )
         self.stats.clear()
@@ -795,8 +797,10 @@ class AutoPlayer:
         finally:
             self._report(force=True)
             if self.event_recorder:
-                self.event_recorder.record("run_end", actions=self.actions,
-                                           stats=dict(self.stats))
+                self.event_recorder.record(
+                    "run_end", actions=self.actions, stats=dict(self.stats),
+                    navigation=dict(self.navigator.stats),
+                )
             close = getattr(self.net, "close", None)
             if close is not None:
                 close()
