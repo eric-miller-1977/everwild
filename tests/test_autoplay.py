@@ -108,7 +108,7 @@ def test_frontier_does_not_probe_diagonally_behind_house_wall():
         rows=[
             "     ",
             " fff ",
-            "fif f",
+            " fif ",
             " fg  ",
             "     ",
         ],
