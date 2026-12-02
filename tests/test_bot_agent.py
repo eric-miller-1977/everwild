@@ -31,6 +31,9 @@ def make_agent(me, entities=None, rows=None):
             {"id": 0, "walkable": True},
             {"id": 1, "walkable": False},
             {"id": 2, "walkable": False},
+            {"id": 5, "walkable": False},  # HOUSE
+            {"id": 6, "walkable": True},   # DOOR
+            {"id": 8, "walkable": True},   # FLOOR
         ]
     }
     agent.state = {
@@ -480,3 +483,58 @@ def test_agent_rejects_incompatible_protocol_version():
 
     assert agent.run() == 2
     assert net.closed
+
+
+
+def make_house_agent(entities=None):
+    agent = make_agent(
+        {"inventory": [["sword", 1]]},
+        entities=entities,
+        rows=[
+            "aaaaaaa",
+            "affffaa",
+            "afigaaa",
+            "affffaa",
+            "aaaaaaa",
+        ],
+    )
+    agent.state["level"] = {"w": 7, "h": 5, "dungeon": False}
+    agent.state["me"].update({"x": 2, "y": 2})
+    return agent
+
+
+def test_bot_routes_from_house_interior_to_the_door_then_outside():
+    agent = make_house_agent()
+
+    first_action = agent.decide()
+
+    assert first_action == {"t": "move", "dx": 1, "dy": 0}
+    assert agent.current_goal == "escape:interior"
+
+    # The authoritative state now places the bot on the door tile.
+    agent.state["me"]["x"] = 3
+    second_action = agent.decide()
+
+    assert second_action == {"t": "move", "dx": 1, "dy": 0}
+
+    # Once outside, the escape behavior is cleared.
+    agent.state["me"]["x"] = 4
+    assert agent._interior_escape_step() is None
+    assert agent.escape_room is None
+
+
+def test_bot_waits_instead_of_walking_through_an_entity_blocking_the_exit():
+    agent = make_house_agent(entities=[{"x": 4, "y": 2, "hp": 5}])
+
+    action = agent.decide()
+
+    assert action == {"t": "wait"}
+    assert agent.current_goal == "escape:interior"
+
+
+def test_bot_does_not_treat_dungeon_floor_as_a_house_interior():
+    agent = make_house_agent()
+    agent.state["level"]["dungeon"] = True
+
+    assert agent._interior_escape_step() is None
+    assert agent.escape_room is None
