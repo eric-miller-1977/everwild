@@ -67,7 +67,7 @@ def test_villager_can_select_its_current_cell_as_fallback_destination(monkeypatc
     monkeypatch.setattr(village_sim, "MOVE_CHANCE", 2.0)
     profiler = Profiler()
     villager = SimpleNamespace(
-        x=2, y=2, hp=10, profession="resident",
+        x=2, y=2, hp=10, profession="resident", home=(2, 2),
         home_pos=(2, 2), work_pos=(3, 2),
     )
     blockers = [
