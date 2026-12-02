@@ -429,6 +429,8 @@ class AutoPlayer:
                                  if step else None)
                 combat_score = 66.0
             if combat_action:
+                if best_weapon and me.get("weapon") != best_weapon:
+                    combat_action = {"t": "equip", "item": best_weapon}
                 combat_score -= max(0.0, 0.65 - hp_ratio) * 58.0
                 target_key = (hostile.get("name") or hostile.get("kind") or "hostile",
                               int(hostile["x"]), int(hostile["y"]))
@@ -504,6 +506,8 @@ class AutoPlayer:
             f"pos=({me.get('x', '?')},{me.get('y', '?')}) "
             f"hp={me.get('hp', '?')}/{me.get('maxhp', '?')} "
             f"level={me.get('level', '?')} kills={me.get('kills', '?')} "
+            f"goal={self.current_goal or '-'} "
+            f"goal_scores={json.dumps(self.goal_scores, ensure_ascii=False)} "
             f"inventory={json.dumps(self._inventory(me), ensure_ascii=False)} "
             f"{fields}",
             flush=True,
