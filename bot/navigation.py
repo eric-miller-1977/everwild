@@ -1,5 +1,5 @@
 """Map-aware navigation and small route memory for the standalone bot."""
-from collections import deque
+from collections import Counter, OrderedDict, deque
 
 
 CARDINAL_DIRECTIONS = ((1, 0), (0, 1), (-1, 0), (0, -1))
@@ -74,45 +74,123 @@ def find_path(start, goals, cells, walkable, blocked=()):
 
 
 class Navigator:
-    """Keep a route between decisions and re-plan when it becomes invalid."""
+    """Keep independent, bounded routes for multiple candidate goals."""
 
-    def __init__(self):
-        self.path = []
-        self.goal_key = None
-        self.last_position = None
+    def __init__(self, max_routes=24):
+        self.max_routes = max(1, int(max_routes))
+        self.routes = OrderedDict()
+        self.stats = Counter()
 
-    def clear(self):
-        self.path = []
-        self.goal_key = None
-        self.last_position = None
+    def clear(self, goal_key=None):
+        """Clear every route, or only the route identified by goal_key."""
+        if goal_key is None:
+            self.routes.clear()
+        else:
+            self.forget_route(goal_key)
+
+    def forget_route(self, goal_key):
+        return self.routes.pop(goal_key, None) is not None
+
+    def clear_prefix(self, prefix):
+        """Clear tuple-keyed routes whose first element matches prefix."""
+        keys = [
+            key for key in self.routes
+            if isinstance(key, tuple) and key and key[0] == prefix
+        ]
+        for key in keys:
+            self.routes.pop(key, None)
+        if keys:
+            self.stats["route_invalidations"] += len(keys)
+        return len(keys)
+
+    def invalidate_cell(self, cell):
+        """Forget only routes that still pass through a rejected cell."""
+        keys = [
+            key for key, route in self.routes.items()
+            if cell in route["path"]
+        ]
+        for key in keys:
+            self.routes.pop(key, None)
+        if keys:
+            self.stats["route_invalidations"] += len(keys)
+        return len(keys)
+
+    @staticmethod
+    def _path_is_valid(start, path, cells, walkable, blocked):
+        previous = start
+        for current in path:
+            if not can_step(previous, current, cells, walkable, blocked):
+                return False
+            previous = current
+        return True
 
     def next_step(self, start, goals, cells, walkable, blocked=(), goal_key=None):
-        goals = set(goals)
-        if goal_key is None:
-            goal_key = frozenset(goals)
-        if goal_key != self.goal_key:
-            self.clear()
-            self.goal_key = goal_key
+        """Return the next step, reusing a valid route for this specific goal.
 
-        if self.last_position is not None and start != self.last_position:
-            if self.path and self.path[0] == start:
-                self.path.pop(0)
-            else:
-                self.path = []
-        self.last_position = start
+        Routes are independent: evaluating another candidate goal does not
+        overwrite this goal's cached path. Every remaining cell is validated
+        against the latest known map and occupancy before a route is reused.
+        """
+        goals = set(goals)
+        key = goal_key if goal_key is not None else frozenset(goals)
+        if start in goals or not goals:
+            self.forget_route(key)
+            return None
 
         blocked = set(blocked)
         blocked.discard(start)
-        if self.path and not can_step(start, self.path[0], cells, walkable, blocked):
-            self.path = []
-        if not self.path:
-            planned = find_path(start, goals, cells, walkable, blocked)
-            self.path = planned or []
-        if not self.path:
+        route = self.routes.get(key)
+        had_cached_route = route is not None
+
+        if route is not None:
+            path = route["path"]
+            if start == route["position"]:
+                pass
+            elif path and start == path[0]:
+                path.pop(0)
+                route["position"] = start
+                self.stats["route_progress"] += 1
+            else:
+                self.routes.pop(key, None)
+                self.stats["route_invalidations"] += 1
+                route = None
+
+            if route is not None:
+                goals_are_current = route["goals"] == frozenset(goals)
+                endpoint_is_current = bool(path) and path[-1] in goals
+                path_is_open = (
+                    goals_are_current and endpoint_is_current
+                    and self._path_is_valid(start, path, cells, walkable, blocked)
+                )
+                if path_is_open:
+                    self.routes.move_to_end(key)
+                    self.stats["cache_hits"] += 1
+                    destination = path[0]
+                    return destination[0] - start[0], destination[1] - start[1]
+
+                self.routes.pop(key, None)
+                self.stats["route_invalidations"] += 1
+                route = None
+
+        self.stats["path_searches"] += 1
+        if had_cached_route:
+            self.stats["replans"] += 1
+        path = find_path(start, goals, cells, walkable, blocked)
+        if not path:
             return None
 
-        destination = self.path[0]
+        self.routes[key] = {
+            "position": start, "path": path, "goals": frozenset(goals),
+        }
+        self.stats["routes_planned"] += 1
+        while len(self.routes) > self.max_routes:
+            self.routes.popitem(last=False)
+            self.stats["cache_evictions"] += 1
+
+        destination = path[0]
         return destination[0] - start[0], destination[1] - start[1]
+
+
 
 
 def discover_room_exits(start, cells, walkable, width, height):
