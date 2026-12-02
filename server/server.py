@@ -47,7 +47,6 @@ GAME_DIR = _find_game_dir()
 sys.path.insert(0, GAME_DIR)
 
 import config
-import entities
 from config import (GLYPH, GRASS, OPAQUE, RNG, SIGHT, STAIRS_DOWN, STAIRS_UP,
                     WALKABLE)
 from data import (CROP_SEED_TO_ID, CROPS, FOOD_RECIPES, ITEMS, QUESTS,
@@ -276,7 +275,6 @@ class Session:
 
 class GameServer:
     def __init__(self, tick=0.6, profile=False, profile_interval=60.0):
-        entities.DEBUG_ALL_ITEMS = True   # новые игроки — с обычным стартовым набором
         self.tick_seconds = tick
         self.profiler = (ServerProfiler(profile_interval) if profile else None)
         self.shared = new_game()

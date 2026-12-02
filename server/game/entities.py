@@ -1,10 +1,7 @@
 """Существа и уровни."""
 from config import VIEW_DUNGEON, VIEW_WORLD
-from data import ITEMS, TYPES
+from data import TYPES
 from inventory import Inventory
-
-# Режим тестирования: True — со старта в рюкзаке все предметы из data.ITEMS.
-DEBUG_ALL_ITEMS = True
 
 
 class Entity:
@@ -111,15 +108,6 @@ class Player(Entity):
     def __init__(self, x, y):
         super().__init__(x, y, '@', 'Ты', 20, (3, 5), 'бьёшь', 'player')
         self.inventory = Inventory({'gold': 10, 'potion': 1, 'sword': 1})
-        if DEBUG_ALL_ITEMS:
-            for item_id, info in ITEMS.items():
-                kind = info['kind']
-                if kind == 'currency':
-                    self.inventory.set(item_id, 9999)
-                elif kind in ('weapon', 'tool'):
-                    self.inventory.set(item_id, 1)
-                else:
-                    self.inventory.set(item_id, 99)
         self.equipped_weapon = 'sword'
         self.equipped_tool = None
         self.selected_crop = 'wheat'
