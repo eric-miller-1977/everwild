@@ -53,6 +53,8 @@ class AutoPlayer:
         self.failed_cells = {}
         self.position_visits = Counter()
         self.missed_targets = {}
+        self.current_goal = None
+        self.goal_scores = {}
         self.packet_logs = []
         self.pending_attack = None
 
@@ -246,9 +248,9 @@ class AutoPlayer:
         for weapon in WEAPON_PRIORITY:
             if inventory.get(weapon, 0) <= 0:
                 continue
-            if weapon == "bow" and inventory.get("arrow", 0) <= 0:
-                continue
-            if weapon == "crossbow" and inventory.get("bolt", 0) <= 0:
+            ammo = {"bow": "arrow", "crossbow": "bolt",
+                    "stone_weapon": "stone"}.get(weapon)
+            if ammo and inventory.get(ammo, 0) <= 0:
                 continue
             return weapon
         return "sword" if inventory.get("sword", 0) else None
@@ -338,6 +340,45 @@ class AutoPlayer:
         ]
         return self.rng.choice(preferred)
 
+    @staticmethod
+    def _best_heal(inventory, hp, maxhp):
+        """Choose the smallest available heal that meaningfully restores HP."""
+        healing = {
+            "egg": 2, "milk": 4, "meat": 5, "bread": 8,
+            "potion": 12, "vegetable_stew": 12,
+        }
+        missing = max(0, maxhp - hp)
+        available = [
+            (amount, item) for item, amount in healing.items()
+            if inventory.get(item, 0) > 0
+        ]
+        if not available:
+            return None
+        enough = [(amount, item) for amount, item in available
+                  if amount >= min(missing, 5)]
+        return min(enough or available)[1]
+
+    def _choose_goal(self, candidates):
+        """Select the highest-utility goal, with a small hysteresis margin."""
+        if not candidates:
+            self.current_goal = None
+            self.goal_scores = {}
+            return None
+        self.goal_scores = {item["key"]: round(item["score"], 1)
+                            for item in candidates}
+        best = max(candidates, key=lambda item: item["score"])
+        current = next((item for item in candidates
+                        if item["key"] == self.current_goal), None)
+        if current and current["score"] >= best["score"] - 9.0:
+            chosen = current
+        else:
+            chosen = best
+            if chosen["key"] != self.current_goal:
+                self.stats["goal_switches"] += 1
+        self.current_goal = chosen["key"]
+        self.stats[f"goal_{chosen['name']}"] += 1
+        return chosen
+
     def decide(self):
         packet = self.state
         if not packet:
@@ -346,52 +387,111 @@ class AutoPlayer:
         inventory = self._inventory(me)
         px, py = int(me.get("x", 0)), int(me.get("y", 0))
         if packet.get("dead") or int(me.get("hp", 0)) <= 0:
+            self.current_goal = None
             self.stats["deaths"] += 1
             return {"t": "respawn"}
 
-        hp, maxhp = int(me.get("hp", 0)), max(1, int(me.get("maxhp", 1)))
-        if hp <= max(5, int(maxhp * 0.45)):
-            for item in ("vegetable_stew", "bread", "potion", "meat"):
-                if inventory.get(item, 0) > 0:
-                    return {"t": "use", "item": item}
-
+        hp = int(me.get("hp", 0))
+        maxhp = max(1, int(me.get("maxhp", 1)))
+        hp_ratio = max(0.0, min(1.0, hp / maxhp))
         best_weapon = self._best_weapon(inventory)
-        if best_weapon and me.get("weapon") != best_weapon:
-            return {"t": "equip", "item": best_weapon}
-
         entities = packet.get("entities", [])
+        candidates = []
+
+        # Survival competes with combat instead of being a hard-coded threshold.
+        heal_item = self._best_heal(inventory, hp, maxhp)
+        if heal_item and hp_ratio < 0.82:
+            heal_values = {
+                "egg": 2, "milk": 4, "meat": 5, "bread": 8,
+                "potion": 12, "vegetable_stew": 12,
+            }
+            heal_amount = heal_values[heal_item]
+            heal_score = 43.0 + (1.0 - hp_ratio) * 68.0
+            if heal_amount < maxhp - hp:
+                heal_score -= 4.0
+            candidates.append({
+                "key": "survival", "name": "survival", "score": heal_score,
+                "action": {"t": "use", "item": heal_item},
+            })
+
         hostile = self._nearest_hostile(me, entities)
         if hostile:
             dx, dy = int(hostile["x"]) - px, int(hostile["y"]) - py
-            weapon = me.get("weapon") or "sword"
+            weapon = me.get("weapon") or best_weapon or "sword"
             reach = RANGED_REACH.get(weapon, MELEE_REACH.get(weapon, 1))
             distance = math.hypot(dx, dy)
             if distance <= reach + 0.5:
-                return {"t": "attack", "angle": self._angle(dx, dy)}
-            step = self._target_step(hostile)
-            if step:
-                return {"t": "move", "dx": step[0], "dy": step[1]}
+                combat_action = {"t": "attack", "angle": self._angle(dx, dy)}
+                combat_score = 82.0
+            else:
+                step = self._target_step(hostile)
+                combat_action = ({"t": "move", "dx": step[0], "dy": step[1]}
+                                 if step else None)
+                combat_score = 66.0
+            if combat_action:
+                if best_weapon and me.get("weapon") != best_weapon:
+                    combat_action = {"t": "equip", "item": best_weapon}
+                combat_score -= max(0.0, 0.65 - hp_ratio) * 58.0
+                target_key = (hostile.get("name") or hostile.get("kind") or "hostile",
+                              int(hostile["x"]), int(hostile["y"]))
+                candidates.append({
+                    "key": f"combat:{target_key}", "name": "combat",
+                    "score": combat_score, "action": combat_action,
+                })
 
         resource = self._resource_target(me)
         if resource:
-            if me.get("tool") != resource["tool"]:
-                return {"t": "equip", "item": resource["tool"]}
+            resource_count = inventory.get(
+                "wood" if resource["tool"] == "hatchet" else "iron_ore", 0
+            )
+            resource_score = 47.0 - min(resource_count, 30) * 0.9
             dx, dy = resource["x"] - px, resource["y"] - py
             if max(abs(dx), abs(dy)) == 1:
-                return {"t": "tool", "dx": dx, "dy": dy}
-            step = resource["step"]
-            if step:
-                return {"t": "move", "dx": step[0], "dy": step[1]}
+                resource_action = {"t": "tool", "dx": dx, "dy": dy}
+            elif resource["step"]:
+                resource_action = {
+                    "t": "move", "dx": resource["step"][0],
+                    "dy": resource["step"][1],
+                }
+            else:
+                resource_action = None
+            if resource_action:
+                if me.get("tool") != resource["tool"]:
+                    resource_action = {"t": "equip", "item": resource["tool"]}
+                candidates.append({
+                    "key": f"resource:{resource['x']}:{resource['y']}",
+                    "name": "resource", "score": resource_score,
+                    "action": resource_action,
+                })
 
-        step = self._frontier_step()
-        if step:
-            return {"t": "move", "dx": step[0], "dy": step[1]}
+        frontier_step = self._frontier_step()
+        if frontier_step:
+            candidates.append({
+                "key": "explore:frontier", "name": "explore",
+                "score": 31.0,
+                "action": {"t": "move", "dx": frontier_step[0],
+                           "dy": frontier_step[1]},
+            })
+        else:
+            fallback_step = self._fallback_step()
+            if fallback_step:
+                candidates.append({
+                    "key": "explore:roam", "name": "explore",
+                    "score": 22.0,
+                    "action": {"t": "move", "dx": fallback_step[0],
+                               "dy": fallback_step[1]},
+                })
 
-        # If no frontier is reachable, explore the least-visited known neighbor.
-        step = self._fallback_step()
-        if step:
-            return {"t": "move", "dx": step[0], "dy": step[1]}
-        return {"t": "wait"}
+        # Equipping a better weapon is a low-priority preparation task. It must
+        # not interrupt healing or a more valuable immediate objective.
+        if best_weapon and me.get("weapon") != best_weapon:
+            candidates.append({
+                "key": "prepare:weapon", "name": "prepare", "score": 40.0,
+                "action": {"t": "equip", "item": best_weapon},
+            })
+
+        chosen = self._choose_goal(candidates)
+        return chosen["action"] if chosen else {"t": "wait"}
 
     def _report(self, force=False):
         now = time.monotonic()
@@ -405,6 +505,8 @@ class AutoPlayer:
             f"pos=({me.get('x', '?')},{me.get('y', '?')}) "
             f"hp={me.get('hp', '?')}/{me.get('maxhp', '?')} "
             f"level={me.get('level', '?')} kills={me.get('kills', '?')} "
+            f"goal={self.current_goal or '-'} "
+            f"goal_scores={json.dumps(self.goal_scores, ensure_ascii=False)} "
             f"inventory={json.dumps(self._inventory(me), ensure_ascii=False)} "
             f"{fields}",
             flush=True,
