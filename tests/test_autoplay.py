@@ -180,3 +180,69 @@ def test_attack_miss_temporarily_excludes_same_target():
 
     assert agent._nearest_hostile(agent.state["me"], [target]) is None
     assert agent.stats["attack_miss"] == 1
+
+
+
+def test_utility_ai_prefers_healing_when_health_is_critical_even_near_hostile():
+    agent = make_agent(
+        {"hp": 5, "inventory": [["sword", 1], ["bread", 1], ["potion", 1]]},
+        entities=[{"name": "Goblin", "x": 3, "y": 2, "hp": 8,
+                   "att": "hostile", "kind": "enemy"}],
+    )
+
+    assert agent.decide() == {"t": "use", "item": "bread"}
+    assert agent.current_goal == "survival"
+
+
+def test_utility_ai_keeps_current_goal_when_scores_are_close():
+    agent = make_agent({"inventory": [["sword", 1]]})
+    first = [
+        {"key": "combat:goblin", "name": "combat", "score": 70,
+         "action": {"t": "attack", "angle": 0}},
+        {"key": "explore:frontier", "name": "explore", "score": 31,
+         "action": {"t": "move", "dx": 1, "dy": 0}},
+    ]
+    agent._choose_goal(first)
+
+    close_scores = [
+        {"key": "combat:goblin", "name": "combat", "score": 65,
+         "action": {"t": "attack", "angle": 0}},
+        {"key": "explore:frontier", "name": "explore", "score": 70,
+         "action": {"t": "move", "dx": 1, "dy": 0}},
+    ]
+
+    chosen = agent._choose_goal(close_scores)
+
+    assert chosen["key"] == "combat:goblin"
+
+
+def test_utility_ai_exposes_goal_scores_for_diagnostics():
+    agent = make_agent({"inventory": [["sword", 1]]})
+
+    agent.decide()
+
+    assert agent.current_goal is not None
+    assert agent.goal_scores
+    assert all(isinstance(score, float) for score in agent.goal_scores.values())
+
+
+def test_stone_weapon_is_only_selected_when_ammunition_exists():
+    agent = make_agent({"inventory": [["stone_weapon", 1]]})
+
+    assert agent._best_weapon(agent._inventory(agent.state["me"])) is None
+
+    agent.state["me"]["inventory"].append(["stone", 3])
+
+    assert agent._best_weapon(agent._inventory(agent.state["me"])) == "stone_weapon"
+
+
+def test_utility_ai_does_not_prioritize_gathering_when_resource_stack_is_full():
+    agent = make_agent(
+        {"tool": "hatchet", "inventory": [["sword", 1], ["hatchet", 1],
+                                           ["wood", 30]]},
+        rows=["     ", "     ", "aaab ", "     "],
+    )
+
+    agent.decide()
+
+    assert agent.current_goal != "resource:3:2"
