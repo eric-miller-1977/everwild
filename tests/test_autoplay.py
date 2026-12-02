@@ -141,11 +141,6 @@ def test_failed_move_is_temporarily_blocked_from_future_plans():
 
 
 def test_failed_move_reports_destination_category():
-    base = make_agent(
-        {"inventory": [["sword", 1]]},
-        rows=["aaaaa", "aaaaa", "aaaaa", "aaaaa"],
-    )
-
     def record_failure(agent):
         before = agent.state
         after = {
