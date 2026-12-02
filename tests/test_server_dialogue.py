@@ -116,6 +116,7 @@ def test_trader_interaction_advances_caravan_quest():
     game.act_dialogue(session, {"choice": "trouble"})
     game.act_dialogue(session, {"choice": "accept_caravan"})
 
+    session.level.entities.remove(elder)
     trader = server_module.entities.Entity(
         session.player.x + 1, session.player.y, "T", "Торговец",
         10, (0, 0), "", "peaceful",
