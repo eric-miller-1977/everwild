@@ -84,6 +84,7 @@ class AutoPlayer:
                 self.welcome = packet
             elif kind == "state":
                 self.state = packet
+                self.stats["state_packets"] += 1
                 return True
             elif kind == "_closed":
                 self.stats["disconnects"] += 1
@@ -127,9 +128,13 @@ class AutoPlayer:
             if current in goal_cells:
                 found = current
                 break
+            blocked = {(int(e.get('x', -999)), int(e.get('y', -999)))
+                       for e in self.state.get('entities', [])}
+            blocked.update((int(p.get('x', -999)), int(p.get('y', -999)))
+                           for p in self.state.get('players', []))
             for dx, dy in DIRECTIONS:
                 nxt = (current[0] + dx, current[1] + dy)
-                if nxt in parent or nxt not in cells:
+                if nxt in parent or nxt not in cells or nxt in blocked:
                     continue
                 if not walkable.get(cells[nxt], False):
                     continue
@@ -184,10 +189,14 @@ class AutoPlayer:
     def _frontier_step(self):
         cells, walkable = self._known_map()
         frontiers = set()
+        level = self.state.get('level', {})
+        width, height = int(level.get('w', 0)), int(level.get('h', 0))
         for (x, y), tile in cells.items():
             if not walkable.get(tile, False):
                 continue
-            if any((x + dx, y + dy) not in cells for dx, dy in DIRECTIONS):
+            if any(0 <= x + dx < width and 0 <= y + dy < height
+                   and (x + dx, y + dy) not in cells
+                   for dx, dy in DIRECTIONS):
                 frontiers.add((x, y))
         return self._path_step(frontiers)
 
