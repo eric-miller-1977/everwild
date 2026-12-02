@@ -20,6 +20,7 @@ os.environ.setdefault('ESCDELAY', '25')
 
 MIN_H, MIN_W = 18, 60
 LOG_KEEP = 80
+PROTOCOL_VERSION = 1
 
 MOVES = {
     curses.KEY_UP: (0, -1), ord('w'): (0, -1), ord('k'): (0, -1),
@@ -105,6 +106,7 @@ class Client:
         self.visual = visual
         self.palette = None
         self.welcome = None
+        self.protocol_error = None
         self.state = None
         self.render_state = None
         self.log = ['Добро пожаловать!']
@@ -140,6 +142,15 @@ class Client:
     def on_message(self, m):
         t = m.get('t')
         if t == 'welcome':
+            version = m.get('version')
+            if version != PROTOCOL_VERSION:
+                self.protocol_error = (
+                    f'Несовместимая версия протокола: сервер v{version}, '
+                    f'клиент поддерживает v{PROTOCOL_VERSION}.'
+                )
+                self.add_log('! ' + self.protocol_error)
+                self.closed = True
+                return
             self.welcome = m
         elif t == 'state':
             self.state = m
@@ -418,7 +429,7 @@ def main():
     client = Client(net, name, visual)
     lost = curses.wrapper(client.run)
     if lost:
-        print('Соединение с сервером потеряно.')
+        print(client.protocol_error or 'Соединение с сервером потеряно.')
 
 
 if __name__ == '__main__':
