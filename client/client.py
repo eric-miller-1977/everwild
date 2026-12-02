@@ -405,11 +405,13 @@ def main():
     ap.add_argument('--name', default=None)
     ap.add_argument('--ui-dir', '--game-dir', dest='ui_dir', default=None,
                     help='папка client_ui с оригинальными UI-модулями (по умолчанию рядом с client.py)')
+    ap.add_argument('--autoplay', action='store_true',
+                    help='запустить автономного тестового игрока без curses-интерфейса')
+    ap.add_argument('--autoplay-max-actions', type=int, default=0,
+                    help='остановиться после N действий (0 = без ограничения)')
+    ap.add_argument('--autoplay-report-interval', type=float, default=30.0,
+                    help='интервал локального отчёта autoplay в секундах')
     args = ap.parse_args()
-    try:
-        visual = load_visual_runtime(args.ui_dir)
-    except (FileNotFoundError, ImportError) as exc:
-        sys.exit(f'Не удалось загрузить клиентский UI-пакет: {exc}')
 
     name = args.name or input('Имя персонажа: ').strip()
     if not name:
@@ -431,6 +433,20 @@ def main():
     half_w = max(5, min(40, (view_w + 1) // 2))
     half_h = max(5, min(40, (view_h + 1) // 2))
     net.send(t='hello', name=name, half_w=half_w, half_h=half_h)
+
+    if args.autoplay:
+        from autoplay import AutoPlayer
+        return AutoPlayer(
+            net, name,
+            max_actions=args.autoplay_max_actions,
+            report_interval=args.autoplay_report_interval,
+        ).run()
+
+    try:
+        visual = load_visual_runtime(args.ui_dir)
+    except (FileNotFoundError, ImportError) as exc:
+        net.sock.close()
+        sys.exit(f'Не удалось загрузить клиентский UI-пакет: {exc}')
 
     client = Client(net, name, visual)
     lost = curses.wrapper(client.run)
