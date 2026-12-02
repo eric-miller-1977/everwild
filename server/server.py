@@ -142,9 +142,38 @@ class ServerProfiler:
                 f'p95={p95:.2f},max={ordered[-1]:.2f}]ms'
             )
 
-        if self.counters:
+        villager_ticks = self.counters.get('villager_sample_ticks', 0)
+        if villager_ticks:
+            average = lambda name: self.counters.get(name, 0) / villager_ticks
+            roles = ','.join(
+                f'{name[len("villager_role_"):-len("_sum")]}:{value / villager_ticks:.1f}'
+                for name, value in sorted(self.counters.items())
+                if name.startswith('villager_role_') and name.endswith('_sum')
+            )
+            fields.append(
+                f'villagers[avg={average("villager_population_sum"):.1f},'
+                f'moving={average("villager_moving_sum"):.1f},'
+                f'at_target={average("villager_at_target_sum"):.1f},'
+                f'caravans={average("villager_caravans_sum"):.1f},'
+                f'roles={roles or "none"}]'
+            )
+            fields.append(
+                'villager_ai['
+                f'attempts={self.counters.get("villager_move_attempts", 0)},'
+                f'dest_blocked={self.counters.get("villager_destination_blocked", 0)},'
+                f'path_searches={self.counters.get("villager_path_searches", 0)},'
+                f'path_nodes={self.counters.get("villager_path_nodes", 0)},'
+                f'path_failed={self.counters.get("villager_path_failures", 0)},'
+                f'moves={self.counters.get("villager_moves", 0)}]'
+            )
+
+        other_counters = {
+            name: value for name, value in self.counters.items()
+            if not name.startswith('villager_')
+        }
+        if other_counters:
             counts = ' '.join(
-                f'{name}={value}' for name, value in sorted(self.counters.items())
+                f'{name}={value}' for name, value in sorted(other_counters.items())
             )
             fields.append(f'counts[{counts}]')
 
@@ -996,7 +1025,7 @@ class GameServer:
         self._profile_call('day_clock', advance_day_clock, sh)
         self._profile_call('crops', _advance_crops, sh)
         self._profile_call('livestock', advance_livestock, sh)
-        self._profile_call('villagers', update_villagers, sh)
+        self._profile_call('villagers', update_villagers, sh, self.profiler)
         self._profile_call('village_production', advance_village_production, sh)
 
         levels = {}
