@@ -57,6 +57,11 @@ def build_village(grid, v):
             continue
         if not (r[2] < cx - 2 or r[0] > cx + 2 or r[3] < cy - 2 or r[1] > cy + 2):
             continue
+        # Дома не должны перекрывать ни одну клетку существующей дороги.
+        if any(grid[yy][xx] == ROAD
+               for yy in range(hy, hy + h)
+               for xx in range(hx, hx + w)):
+            continue
         houses.append(r)
         for yy in range(hy, hy + h):
             for xx in range(hx, hx + w):
