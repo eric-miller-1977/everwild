@@ -17,6 +17,7 @@ from collections import Counter, deque
 # Stable tile IDs from server/game/config.py and the v1 welcome tile table.
 TREE_TILE = 1
 ROCK_TILE = 2
+PROTOCOL_VERSION = 1
 
 WEAPON_PRIORITY = (
     "king_blade", "crossbow", "bow", "hammer", "axe",
@@ -641,8 +642,16 @@ class AutoPlayer:
         print(f"[autoplay] connected as {self.name}; autonomous mode started",
               flush=True)
         if not self._wait_for_state():
-            print("[autoplay] did not receive initial state", flush=True)
+            print("[bot] did not receive initial state", flush=True)
             return 1
+        if not self.welcome or self.welcome.get("version") != PROTOCOL_VERSION:
+            version = self.welcome.get("version") if self.welcome else None
+            print(f"[bot] incompatible protocol version: server={version}, supported={PROTOCOL_VERSION}",
+                  flush=True)
+            return 2
+        if self.event_recorder:
+            self.event_recorder.record("run_start", name=self.name,
+                                       protocol_version=self.welcome.get("version"))
         me = self.state.get("me", {})
         self.position_visits[(int(me.get("x", 0)), int(me.get("y", 0)))] += 1
         try:
@@ -697,11 +706,24 @@ class AutoPlayer:
                 if not self._wait_for_state(req_id=req_id):
                     break
                 self._record_action_result(action, before_state, self.state)
+                if self.event_recorder:
+                    before_me = (before_state or {}).get("me", {})
+                    after_me = self.state.get("me", {})
+                    self.event_recorder.record(
+                        "action_result", req_id=req_id, action=action,
+                        before_position=[before_me.get("x"), before_me.get("y")],
+                        after_position=[after_me.get("x"), after_me.get("y")],
+                        before_hp=before_me.get("hp"), after_hp=after_me.get("hp"),
+                        dead=self.state.get("dead", False),
+                    )
                 self._report()
         except KeyboardInterrupt:
             print("\n[autoplay] stopped by user", flush=True)
         finally:
             self._report(force=True)
+            if self.event_recorder:
+                self.event_recorder.record("run_end", actions=self.actions,
+                                           stats=dict(self.stats))
             close = getattr(self.net, "close", None)
             if close is not None:
                 close()
