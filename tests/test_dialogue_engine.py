@@ -5,7 +5,7 @@ import sys
 SERVER_DIR = Path(__file__).resolve().parents[1] / "server"
 sys.path.insert(0, str(SERVER_DIR))
 
-from dialogue_engine import choose, get_node, start  # noqa: E402
+from dialogue_engine import choose, get_node, load_dialogue, start  # noqa: E402
 
 
 def test_elder_dialogue_starts_with_expected_choices():
@@ -75,3 +75,38 @@ def test_villager_dialogues_have_valid_start_and_choices(dialogue_id):
             assert get_node(dialogue_id, next_node) is not None
         else:
             assert choice["id"] == "goodbye"
+
+
+@pytest.mark.parametrize(
+    "dialogue_id",
+    ["elder", "guard", "crop_farmer", "herder", "resident"],
+)
+def test_every_dialogue_node_has_valid_choices_and_transitions(dialogue_id):
+    dialogue = load_dialogue(dialogue_id)
+    nodes = dialogue["nodes"]
+
+    assert dialogue["start"] in nodes
+
+    for node_id, definition in nodes.items():
+        public_node = get_node(dialogue_id, node_id)
+        assert public_node is not None
+        assert public_node["text"]
+        assert all(set(choice) == {"id", "text"} for choice in public_node["choices"])
+
+        choice_ids = [choice["id"] for choice in definition["choices"]]
+        assert len(choice_ids) == len(set(choice_ids))
+
+        for choice in definition["choices"]:
+            context = {choice["when"]: True} if choice.get("when") else None
+            next_node = choose(dialogue_id, node_id, choice["id"], context)
+            assert next_node is None or next_node in nodes
+
+
+def test_invalid_dialogue_id_is_rejected():
+    with pytest.raises(ValueError, match="invalid dialogue id"):
+        load_dialogue("../elder")
+
+
+def test_choice_from_unknown_node_is_rejected():
+    with pytest.raises(ValueError, match="unknown dialogue node"):
+        choose("elder", "missing", "goodbye")
