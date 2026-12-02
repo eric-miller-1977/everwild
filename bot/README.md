@@ -22,7 +22,9 @@ Watch mode opens the same map, entity graphics, world clock, and HP/XP HUD as
 the interactive client. The bot still makes every decision and sends every
 action autonomously. Press `q` to stop the bot or `l` to toggle recent server
 messages over the map. The normal headless mode does not load curses or the
-client UI package.
+client UI package. When deploying the bot separately, include
+`client/network_render.py` and the `client/client_ui/` files as well;
+`--ui-dir` changes the location of the UI package but not the network adapter.
 
 Without `--name`, a random one-word bot name is generated. Use Ctrl+C to stop
 an unlimited run.
