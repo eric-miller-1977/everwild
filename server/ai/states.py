@@ -7,4 +7,6 @@ INVESTIGATE = "investigate"
 ATTACK = "attack"
 FLEE = "flee"
 RETURN = "return"
-GRAZE = "graze"\nSEEK_FOOD = "seek_food"\nWANDER = "wander"\n
+GRAZE = "graze"
+SEEK_FOOD = "seek_food"
+WANDER = "wander"
