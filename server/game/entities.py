@@ -128,6 +128,9 @@ class Player(Entity):
         self.quest = None
         self.quest_progress = 0
         self.quests_done = set()
+        # Отдельная сюжетная цепочка, независимая от обычной доски заданий.
+        self.story_quest = None
+        self.story_quests_done = set()
         self.won = False
         self.level = 1
         self.xp = 0
