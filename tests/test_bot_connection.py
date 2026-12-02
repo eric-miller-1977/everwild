@@ -37,12 +37,12 @@ def test_connection_sends_json_lines(monkeypatch):
     assert json.loads(fake.sent[0].decode("utf-8")) == {
         "t": "ping", "req_id": "bot:1"
     }
-    assert fake.sent[0].endswith(b"\\n")
+    assert fake.sent[0].endswith(b"\n")
     connection.close()
 
 
 def test_connection_reader_decodes_json_lines(monkeypatch):
-    fake = FakeSocket('{"t":"welcome","version":1}\\n{"t":"pong"}\\n')
+    fake = FakeSocket('{"t":"welcome","version":1}\n{"t":"pong"}\n')
     monkeypatch.setattr("bot.connection.socket.create_connection",
                         lambda *args, **kwargs: fake)
     connection = Connection("localhost", 7777)
