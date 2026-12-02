@@ -39,3 +39,22 @@ def test_unknown_choice_is_rejected():
 
 def test_unknown_node_is_not_returned():
     assert get_node("elder", "missing") is None
+
+def test_context_hides_unavailable_quest_choices():
+    node = get_node("elder", "trouble", {"caravan_available": True})
+    ids = [choice["id"] for choice in node["choices"]]
+    assert "accept_caravan" in ids
+    assert "report_caravan" not in ids
+
+
+def test_context_rejects_hidden_choice():
+    import pytest
+    with pytest.raises(ValueError, match="unknown dialogue choice"):
+        choose("elder", "trouble", "report_caravan", {"caravan_available": True})
+
+
+def test_context_shows_report_choice_after_trader_clue():
+    node = get_node("elder", "trouble", {"caravan_ready": True})
+    ids = [choice["id"] for choice in node["choices"]]
+    assert "report_caravan" in ids
+    assert "accept_caravan" not in ids
