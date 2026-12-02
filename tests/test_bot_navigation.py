@@ -67,14 +67,15 @@ def test_room_exit_finds_the_door_and_the_cell_outside_it():
         for x in range(1, 5):
             cells[(x, y)] = 5
     cells[(2, 2)] = 8
-    cells[(3, 2)] = 6
-    cells[(4, 2)] = 0
+    cells[(3, 2)] = 8
+    cells[(4, 2)] = 6
+    cells[(5, 2)] = 0
 
     room = discover_room_exits((2, 2), cells, WALKABLE, 7, 5)
 
     assert room is not None
-    assert room["floors"] == frozenset({(2, 2)})
-    assert room["exits"] == {(3, 2): (4, 2)}
+    assert room["floors"] == frozenset({(2, 2), (3, 2)})
+    assert room["exits"] == {(4, 2): (5, 2)}
 
 
 def test_room_exit_allows_an_unknown_exterior_cell_as_a_single_probe():
