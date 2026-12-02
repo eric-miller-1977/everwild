@@ -51,6 +51,8 @@ class AutoPlayer:
         self.stats = Counter()
         self.rng = random.Random()
         self.frontier_attempts = {}
+        self.packet_logs = []
+        self.pending_attack = None
 
     @staticmethod
     def _inventory(me):
@@ -80,9 +82,12 @@ class AutoPlayer:
             kind = packet.get("t")
             if kind == "welcome":
                 self.welcome = packet
+            elif kind == "log":
+                self.packet_logs.extend(str(line) for line in packet.get("lines", []))
             elif kind == "state":
                 self.state = packet
                 self.stats["state_packets"] += 1
+                self._finish_combat_journal(packet)
                 return True
             elif kind == "_closed":
                 self.stats["disconnects"] += 1
@@ -92,6 +97,50 @@ class AutoPlayer:
                 print(f"[autoplay] server error: {packet.get('text', 'unknown')}",
                       flush=True)
         return self.state is not None
+
+    def _finish_combat_journal(self, state):
+        """Report attack outcomes using the server's actual log/state packets."""
+        logs, self.packet_logs = self.packet_logs, []
+        pending, self.pending_attack = self.pending_attack, None
+        if pending:
+            hit_line = next((line for line in logs if line.startswith("Ты бьёшь:")), None)
+            miss_line = next((line for line in logs if line == "В той стороне никого."), None)
+            target = None
+            if pending.get("target_name"):
+                target = next((
+                    entity for entity in state.get("entities", [])
+                    if entity.get("name") == pending["target_name"]
+                    and int(entity.get("x", -999)) == pending["target_x"]
+                    and int(entity.get("y", -999)) == pending["target_y"]
+                ), None)
+            target_hp = target.get("hp") if target else None
+            if hit_line:
+                outcome = "hit" if target else "hit_or_target_killed_or_out_of_view"
+            elif miss_line:
+                outcome = "miss"
+            else:
+                outcome = "no_confirming_server_log"
+            if target and target_hp is not None and target_hp < pending["target_hp"]:
+                outcome = "hit"
+            elif target and target_hp == pending["target_hp"] and hit_line:
+                outcome = "hit_log_but_hp_unchanged"
+            me = state.get("me", {})
+            print(
+                "[combat] attack "
+                f"target={pending.get('target_name') or '?'} "
+                f"kind={pending.get('target_kind') or '?'} "
+                f"distance={pending.get('distance', '?')} "
+                f"weapon={pending.get('weapon') or '?'} "
+                f"angle={pending['angle']:.1f} "
+                f"player_hp={pending.get('player_hp', '?')}->{me.get('hp', '?')} "
+                f"target_hp={pending.get('target_hp', '?')}->{target_hp if target_hp is not None else '?'} "
+                f"result={outcome}",
+                flush=True,
+            )
+        # Keep every server combat-related log visible; do not guess its meaning.
+        for line in logs:
+            if any(word in line.lower() for word in ("бьёт", "удар", "урон", "атак", "ранен")):
+                print(f"[combat] server_log={line}", flush=True)
 
     def _known_map(self):
         if not self.state or not self.welcome:
@@ -310,6 +359,23 @@ class AutoPlayer:
                     if not self._wait_for_state():
                         break
                     continue
+                if action.get("t") == "attack":
+                    me = self.state.get("me", {})
+                    hostile = self._nearest_hostile(me, self.state.get("entities", []))
+                    if hostile:
+                        dx = int(hostile["x"]) - int(me.get("x", 0))
+                        dy = int(hostile["y"]) - int(me.get("y", 0))
+                        self.pending_attack = {
+                            "target_name": hostile.get("name"),
+                            "target_kind": hostile.get("kind"),
+                            "target_x": int(hostile["x"]),
+                            "target_y": int(hostile["y"]),
+                            "target_hp": int(hostile.get("hp", 0)),
+                            "distance": round(math.hypot(dx, dy), 2),
+                            "weapon": me.get("weapon"),
+                            "angle": float(action.get("angle", 0.0)),
+                            "player_hp": me.get("hp"),
+                        }
                 self.net.send(**action)
                 self.actions += 1
                 self.stats[action["t"]] += 1
