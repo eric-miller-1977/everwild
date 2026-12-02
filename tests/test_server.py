@@ -156,3 +156,22 @@ def test_cooldown_acknowledges_without_running_action(game, session, monkeypatch
     assert 0 < error["retry_after"] <= server_module.DEFAULT_COOLDOWN
     assert "Подожди ещё" in error["text"]
     assert {"t": "ack", "req_id": "cooldown-1"} in session.writer.messages
+
+
+
+def test_update_villagers_records_population_and_roles(game):
+    profiler = server_module.ServerProfiler()
+    expected = [
+        entity for entity in game.world.entities
+        if entity.hp > 0 and getattr(entity, "profession", None)
+    ]
+
+    server_module.update_villagers(game.shared, profiler)
+
+    assert profiler.counters["villager_sample_ticks"] == 1
+    assert profiler.counters["villager_population_sum"] == len(expected)
+    role_total = sum(
+        value for name, value in profiler.counters.items()
+        if name.startswith("villager_role_") and name.endswith("_sum")
+    )
+    assert role_total == len(expected)
