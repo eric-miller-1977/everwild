@@ -128,6 +128,12 @@ LIVESTOCK = {
 }
 MAX_LIVESTOCK = 12
 
+# Параметры поведения диких травоядных.
+WILDLIFE_PROFILES = {
+    'rabbit': dict(flee_radius=6, flee_ticks=3, graze_ticks=4, forage_radius=5),
+    'deer': dict(flee_radius=8, flee_ticks=5, graze_ticks=8, forage_radius=8),
+}
+
 # Рецепты: древесина расходуется как топливо для приготовления.
 FOOD_RECIPES = {
     'bread': dict(name='Испечь хлеб', ingredients={'wheat': 2, 'wood': 1},
@@ -212,9 +218,10 @@ TYPES = {
               meat=1),
     # Дикая фауна. skittish — добыча, которая убегает от игрока.
     'k': dict(name='Кролик', hp=2, atk=(0, 0), verb='', kind='animal',
-              meat=1, skittish=True),
+              meat=1, skittish=True, wildlife_profile='rabbit'),
     'd': dict(name='Олень', hp=7, atk=(1, 2), verb='бодает', kind='animal',
-              meat=3, skittish=True, drops=[('hide', 0.5, (1, 1))]),
+              meat=3, skittish=True, wildlife_profile='deer',
+              drops=[('hide', 0.5, (1, 1))]),
     'e': dict(name='Лиса', hp=4, atk=(1, 2), verb='кусает', kind='animal',
               meat=1, skittish=True, drops=[('hide', 0.4, (1, 1))]),
     'p': dict(name='Кабан', hp=11, atk=(2, 4), verb='таранит', kind='enemy',

@@ -7,9 +7,9 @@ GAME_DIR = SERVER_DIR / "game"
 sys.path.insert(0, str(SERVER_DIR))
 sys.path.insert(0, str(GAME_DIR))
 
-from ai.controller import decide_hostile_action  # noqa: E402
+from ai.controller import decide_hostile_action, decide_wildlife_action  # noqa: E402
 from config import GRASS  # noqa: E402
-from mechanics import bfs_step, has_los, in_reach  # noqa: E402
+from mechanics import bfs_step, has_los, in_reach, walkable  # noqa: E402
 
 
 class Actor:
@@ -17,6 +17,10 @@ class Actor:
         self.x = x
         self.y = y
         self.reach = reach
+        self.ai_state = 'idle'
+        self.ai_flee_from = None
+        self.ai_flee_until = -1
+        self.ai_graze_until = 0
 
 
 def open_grid(width=12, height=8):
@@ -101,3 +105,61 @@ def test_chase_respects_walls_and_does_not_step_diagonally():
     assert result.state == "chase"
     assert result.step in ((0, 1), (0, -1))
     assert abs(result.step[0]) + abs(result.step[1]) == 1
+
+
+def wildlife_decide(npc, threat, tick, occupied=(), grid=None, **overrides):
+    profile = dict(flee_radius=6, flee_ticks=3, graze_ticks=4, forage_radius=5,
+                   forage_tiles=(GRASS,), walkable=walkable, bfs_step=bfs_step)
+    profile.update(overrides)
+    return decide_wildlife_action(npc, threat, grid or open_grid(), occupied, tick, **profile)
+
+
+def test_rabbit_flees_from_nearby_visible_player():
+    rabbit, player = Actor(4, 3), Actor(5, 3)
+    result = wildlife_decide(rabbit, player, 10)
+    assert result.state == "flee"
+    assert result.step == (-1, 0)
+    assert rabbit.ai_flee_from == (5, 3)
+
+
+def test_wildlife_continues_fleeing_briefly_after_losing_sight():
+    rabbit, player = Actor(4, 3), Actor(5, 3)
+    wildlife_decide(rabbit, player, 10)
+    result = wildlife_decide(rabbit, None, 11)
+    assert result.state == "flee"
+    assert result.step is not None
+
+
+def test_wildlife_starts_grazing_after_threat_passes():
+    rabbit, player = Actor(4, 3), Actor(5, 3)
+    wildlife_decide(rabbit, player, 10)
+    result = wildlife_decide(rabbit, None, 14)
+    assert result.state == "graze"
+    assert result.step is None
+
+
+def test_grazing_wildlife_wanders_after_graze_interval():
+    rabbit = Actor(4, 3)
+    first = wildlife_decide(rabbit, None, 10)
+    second = wildlife_decide(rabbit, None, 14)
+    assert first.state == "graze"
+    assert second.state == "wander"
+    assert second.step is not None
+    assert abs(second.step[0]) + abs(second.step[1]) == 1
+
+
+def test_wildlife_seeks_nearest_grass_when_off_forage_tile():
+    rabbit = Actor(1, 1)
+    grid = [[2 for _ in row] for row in open_grid()]
+    grid[1][2] = GRASS
+    result = wildlife_decide(rabbit, None, 10, grid=grid)
+    assert result.state == "seek_food"
+    assert result.step == (1, 0)
+
+
+def test_fleeing_wildlife_never_steps_into_occupied_cell():
+    rabbit, player = Actor(4, 3), Actor(5, 3)
+    result = wildlife_decide(rabbit, player, 10,
+                             occupied={(3, 3), (4, 2), (4, 4)})
+    assert result.state == "flee"
+    assert result.step is None

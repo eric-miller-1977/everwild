@@ -46,7 +46,7 @@ sys.path.insert(0, GAME_DIR)
 
 import config
 import entities
-from config import (GLYPH, OPAQUE, RNG, SIGHT, STAIRS_DOWN, STAIRS_UP,
+from config import (GLYPH, GRASS, OPAQUE, RNG, SIGHT, STAIRS_DOWN, STAIRS_UP,
                     WALKABLE)
 from data import (CROP_SEED_TO_ID, CROPS, FOOD_RECIPES, ITEMS, QUESTS,
                   SKILLS)
@@ -59,8 +59,8 @@ from logic import (MODE_EXPLORE, _advance_crops, _ambient_step,
                    open_chest, player_attack, use_item, use_tool,
                    PATROL_CHANCE, LIVESTOCK_WANDER_CHANCE)
 import husbandry
-from ai.controller import decide_hostile_action
-from data import LIVESTOCK, MAX_LIVESTOCK
+from ai.controller import decide_hostile_action, decide_wildlife_action
+from data import LIVESTOCK, MAX_LIVESTOCK, WILDLIFE_PROFILES
 from husbandry import advance_livestock, livestock_status
 from mechanics import angle_of, bfs_step, entity_at, has_los, hit, in_reach, \
     compute_visible, provoke, walkable
@@ -838,6 +838,14 @@ class GameServer:
                     dmg = hit(m, decision.target)
                     target.say(f'{m.name} {m.verb} тебя: -{dmg}')
                     continue
+                step = decision.step
+            elif getattr(m, 'wildlife_profile', None):
+                profile = WILDLIFE_PROFILES[m.wildlife_profile]
+                decision = decide_wildlife_action(
+                    m, target.player if target else None, grid, occupied,
+                    self.shared.get('clock', 0),
+                    **profile, forage_tiles=(GRASS,), walkable=walkable, bfs_step=bfs_step,
+                )
                 step = decision.step
             elif getattr(m, 'skittish', False) and target and best <= 4:
                 if RNG.random() > 0.7:
