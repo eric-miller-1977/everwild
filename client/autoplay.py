@@ -26,6 +26,22 @@ MELEE_REACH = {
     "sword": 1,
 }
 RANGED_REACH = {"bow": 5, "crossbow": 6, "stone_weapon": 4}
+DEBUG_CATEGORIES = frozenset({
+    "goal", "movement", "combat", "survival", "exploration", "inventory",
+})
+
+
+def parse_debug_categories(value):
+    """Parse comma-separated autoplay debug categories."""
+    requested = {part.strip().lower() for part in (value or "").split(",")
+                 if part.strip()}
+    if "all" in requested:
+        requested.remove("all")
+        requested.update(DEBUG_CATEGORIES)
+    unknown = requested - DEBUG_CATEGORIES
+    if unknown:
+        raise ValueError("unknown debug categories: " + ", ".join(sorted(unknown)))
+    return frozenset(requested)
 TOOLS_FOR_TILE = {TREE_TILE: "hatchet", ROCK_TILE: "pickaxe"}
 DIRECTIONS = (
     (1, 0), (0, 1), (-1, 0), (0, -1),
@@ -38,13 +54,16 @@ class AutoPlayer:
     """Small reactive agent that plays through the public TCP client protocol."""
 
     def __init__(self, net, name, max_actions=0, report_interval=30.0,
-                 action_delay=0.5, combat_debug=False):
+                 action_delay=0.5, combat_debug=False, debug_categories=None):
         self.net = net
         self.name = name
         self.max_actions = max(0, int(max_actions))
         self.report_interval = max(1.0, float(report_interval))
         self.action_delay = max(0.0, float(action_delay))
-        self.combat_debug = bool(combat_debug)
+        self.debug_categories = frozenset(debug_categories or ())
+        if combat_debug:
+            self.debug_categories = self.debug_categories | {"combat"}
+        self.combat_debug = "combat" in self.debug_categories  # legacy alias
         self.request_seq = 0
         self.last_action_errors = []
         self.last_action_ack = None
@@ -62,6 +81,10 @@ class AutoPlayer:
         self.goal_scores = {}
         self.packet_logs = []
         self.pending_attack = None
+
+    def _debug(self, category, message):
+        if category in self.debug_categories:
+            print(f"[debug:{category}] {message}", flush=True)
 
     @staticmethod
     def _inventory(me):
@@ -164,22 +187,24 @@ class AutoPlayer:
                     f"server_logs={logs!r}",
                     flush=True,
                 )
-            print(
-                "[combat] attack "
-                f"target={pending.get('target_name') or '?'} "
-                f"kind={pending.get('target_kind') or '?'} "
-                f"distance={pending.get('distance', '?')} "
-                f"weapon={pending.get('weapon') or '?'} "
-                f"angle={pending['angle']:.1f} "
-                f"player_hp={pending.get('player_hp', '?')}->{me.get('hp', '?')} "
-                f"target_hp={pending.get('target_hp', '?')}->{target_hp if target_hp is not None else '?'} "
-                f"result={outcome}",
-                flush=True,
-            )
+            if self.combat_debug:
+                print(
+                    "[combat] attack "
+                    f"target={pending.get('target_name') or '?'} "
+                    f"kind={pending.get('target_kind') or '?'} "
+                    f"distance={pending.get('distance', '?')} "
+                    f"weapon={pending.get('weapon') or '?'} "
+                    f"angle={pending['angle']:.1f} "
+                    f"player_hp={pending.get('player_hp', '?')}->{me.get('hp', '?')} "
+                    f"target_hp={pending.get('target_hp', '?')}->{target_hp if target_hp is not None else '?'} "
+                    f"result={outcome}",
+                    flush=True,
+                )
         # Keep every server combat-related log visible; do not guess its meaning.
-        for line in logs:
-            if any(word in line.lower() for word in ("бьёт", "удар", "урон", "атак", "ранен")):
-                print(f"[combat] server_log={line}", flush=True)
+        if self.combat_debug:
+            for line in logs:
+                if any(word in line.lower() for word in ("бьёт", "удар", "урон", "атак", "ранен")):
+                    print(f"[combat] server_log={line}", flush=True)
 
     def _known_map(self):
         if not self.state or not self.welcome:
@@ -265,6 +290,7 @@ class AutoPlayer:
         if new_pos != old_pos:
             self.stats["move_succeeded"] += 1
             self.position_visits[new_pos] += 1
+            self._debug("movement", f"moved {old_pos}->{new_pos}")
             self.failed_cells.pop(new_pos, None)
             return
         if after.get("dead") or int(new_me.get("hp", 0)) <= 0:
@@ -272,6 +298,7 @@ class AutoPlayer:
         destination = (old_pos[0] + int(action.get("dx", 0)),
                        old_pos[1] + int(action.get("dy", 0)))
         reason = self._move_destination_kind(before, destination)
+        self._debug("movement", f"blocked destination={destination} reason={reason}")
         self.failed_cells[destination] = time.monotonic() + 8.0
         self.stats["move_blocked"] += 1
         self.stats[f"move_blocked_{reason}"] += 1
@@ -447,6 +474,13 @@ class AutoPlayer:
                 self.stats["goal_switches"] += 1
         self.current_goal = chosen["key"]
         self.stats[f"goal_{chosen['name']}"] += 1
+        self._debug(
+            "goal",
+            f"selected={chosen['key']} score={chosen['score']:.1f} "
+            f"candidates={json.dumps(self.goal_scores, ensure_ascii=False)}",
+        )
+        if chosen["name"] == "survival":
+            self._debug("survival", f"selected={chosen['key']} score={chosen['score']:.1f}")
         return chosen
 
     def decide(self):
@@ -536,6 +570,8 @@ class AutoPlayer:
 
         frontier_step = self._frontier_step()
         if frontier_step:
+            self._debug("exploration", f"frontier_step={frontier_step} from=({px},{py})")
+        if frontier_step:
             candidates.append({
                 "key": "explore:frontier", "name": "explore",
                 "score": 31.0,
@@ -603,6 +639,8 @@ class AutoPlayer:
                 req_id = f"{self.name}:autoplay:{self.request_seq}"
                 self.last_action_errors = []
                 self.last_action_ack = None
+                if action.get("t") == "equip":
+                    self._debug("inventory", f"equip item={action.get('item')}")
                 if action.get("t") == "attack":
                     me = self.state.get("me", {})
                     hostile = self._nearest_hostile(me, self.state.get("entities", []))
