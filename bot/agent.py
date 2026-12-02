@@ -711,6 +711,7 @@ class AutoPlayer:
         if not force and now - self.last_report < self.report_interval:
             return
         if self.viewer is not None:
+            self.stats.clear()
             self.last_report = now
             self._refresh_viewer()
             return
