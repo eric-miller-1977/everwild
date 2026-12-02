@@ -31,6 +31,7 @@ DIRECTIONS = (
     (1, 0), (0, 1), (-1, 0), (0, -1),
     (1, 1), (-1, 1), (-1, -1), (1, -1),
 )
+CARDINAL_DIRECTIONS = ((1, 0), (0, 1), (-1, 0), (0, -1))
 
 
 class AutoPlayer:
@@ -338,7 +339,7 @@ class AutoPlayer:
                 continue
             if any(0 <= x + dx < width and 0 <= y + dy < height
                    and (x + dx, y + dy) not in cells
-                   for dx, dy in DIRECTIONS):
+                   for dx, dy in CARDINAL_DIRECTIONS):
                 frontiers.add((x, y))
 
         me = self.state.get("me", {})
@@ -346,7 +347,7 @@ class AutoPlayer:
         if start in frontiers:
             blocked = self._blocked_cells()
             unknown = [
-                (dx, dy) for dx, dy in DIRECTIONS
+                (dx, dy) for dx, dy in CARDINAL_DIRECTIONS
                 if 0 <= start[0] + dx < width
                 and 0 <= start[1] + dy < height
                 and (start[0] + dx, start[1] + dy) not in cells

@@ -102,6 +102,29 @@ def test_agent_probes_unknown_cell_when_it_reaches_exploration_frontier():
 
 
 
+def test_frontier_does_not_probe_diagonally_behind_house_wall():
+    agent = make_agent(
+        {"inventory": [["sword", 1]]},
+        rows=[
+            "     ",
+            " fff ",
+            " fif ",
+            " fg  ",
+            "     ",
+        ],
+    )
+    agent.state["level"]["h"] = 5
+    agent.welcome["tiles"].extend([
+        {"id": 5, "walkable": False},  # HOUSE
+        {"id": 6, "walkable": True},   # DOOR
+        {"id": 8, "walkable": True},   # FLOOR
+    ])
+
+    # The unknown cell at (3, 3) is diagonal and hidden behind the house wall.
+    # The door at (2, 3) is the valid cardinal exit frontier.
+    assert agent._frontier_step() == (0, 1)
+
+
 def test_fallback_does_not_choose_occupied_neighbor():
     agent = make_agent(
         {"inventory": [["sword", 1]]},
