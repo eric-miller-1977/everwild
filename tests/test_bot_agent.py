@@ -31,6 +31,9 @@ def make_agent(me, entities=None, rows=None):
             {"id": 0, "walkable": True},
             {"id": 1, "walkable": False},
             {"id": 2, "walkable": False},
+            {"id": 5, "walkable": False},  # HOUSE
+            {"id": 6, "walkable": True},   # DOOR
+            {"id": 8, "walkable": True},   # FLOOR
         ]
     }
     agent.state = {
@@ -162,9 +165,14 @@ def test_failed_move_is_temporarily_blocked_from_future_plans():
         **before,
         "me": {**before["me"], "x": 2, "y": 2},
     }
+    agent.navigator.path = [(3, 2), (4, 2)]
+    agent.navigator.goal_key = "cached-route"
+    agent.navigator.last_position = (2, 2)
 
     agent._record_action_result({"t": "move", "dx": 1, "dy": 0}, before, after)
 
+    assert agent.navigator.path == []
+    assert agent.navigator.goal_key is None
     assert (3, 2) in agent._blocked_cells()
     assert agent.stats["move_blocked"] == 1
     assert agent._fallback_step() != (1, 0)
@@ -480,3 +488,65 @@ def test_agent_rejects_incompatible_protocol_version():
 
     assert agent.run() == 2
     assert net.closed
+
+
+
+def make_house_agent(entities=None):
+    agent = make_agent(
+        {"inventory": [["sword", 1]]},
+        entities=entities,
+        rows=[
+            "aaaaaaa",
+            "affffaa",
+            "afiigaa",
+            "affffaa",
+            "aaaaaaa",
+        ],
+    )
+    agent.state["level"] = {"w": 7, "h": 5, "dungeon": False}
+    agent.state["me"].update({"x": 2, "y": 2})
+    return agent
+
+
+def test_bot_routes_from_house_interior_to_the_door_then_outside():
+    agent = make_house_agent()
+
+    first_action = agent.decide()
+
+    assert first_action == {"t": "move", "dx": 1, "dy": 0}
+    assert agent.current_goal == "escape:interior"
+    assert agent.behavior_state == "escape_interior"
+
+    # The authoritative state moves one tile farther through the room.
+    agent.state["me"]["x"] = 3
+    second_action = agent.decide()
+    assert second_action == {"t": "move", "dx": 1, "dy": 0}
+
+    # From the door tile, the bot takes the cell immediately outside.
+    agent.state["me"]["x"] = 4
+    third_action = agent.decide()
+    assert third_action == {"t": "move", "dx": 1, "dy": 0}
+
+    # Once outside, the escape behavior is cleared.
+    agent.state["me"]["x"] = 5
+    assert agent._interior_escape_step() is None
+    assert agent.escape_room is None
+    assert agent.behavior_state == "normal"
+
+
+def test_bot_waits_instead_of_walking_through_an_entity_blocking_the_exit():
+    agent = make_house_agent(entities=[{"x": 5, "y": 2, "hp": 5}])
+
+    action = agent.decide()
+
+    assert action == {"t": "wait"}
+    assert agent.current_goal == "escape:interior"
+
+
+def test_bot_does_not_treat_dungeon_floor_as_a_house_interior():
+    agent = make_house_agent()
+    agent.state["level"]["dungeon"] = True
+
+    assert agent._interior_escape_step() is None
+    assert agent.escape_room is None
+    assert agent.behavior_state == "normal"

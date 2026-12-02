@@ -11,7 +11,9 @@ import queue
 import random
 import secrets
 import time
-from collections import Counter, deque
+from collections import Counter
+
+from .navigation import FLOOR_TILE, Navigator, discover_room_exits
 
 
 # Stable tile IDs from server/game/config.py and the v1 welcome tile table.
@@ -93,6 +95,9 @@ class AutoPlayer:
         self.stats = Counter()
         self.rng = random.Random()
         self.failed_cells = {}
+        self.navigator = Navigator()
+        self.escape_room = None
+        self.behavior_state = "normal"
         self.position_visits = Counter()
         self.missed_targets = {}
         self.current_goal = None
@@ -318,46 +323,94 @@ class AutoPlayer:
         reason = self._move_destination_kind(before, destination)
         self._debug("movement", f"blocked destination={destination} reason={reason}")
         self.failed_cells[destination] = time.monotonic() + 8.0
+        self.navigator.clear()
         self.stats["move_blocked"] += 1
         self.stats[f"move_blocked_{reason}"] += 1
 
-    def _path_step(self, goal_cells):
-        """Return the first step of a shortest path to any goal cell."""
+    def _path_step(self, goal_cells, goal_key=None):
+        """Return the next route step, preserving a valid plan between turns."""
         me = self.state.get("me", {})
         start = (int(me.get("x", 0)), int(me.get("y", 0)))
+        if start in goal_cells or not goal_cells:
+            self.navigator.clear()
+            return None
         cells, walkable = self._known_map()
-        if start in goal_cells:
-            return None
         blocked = self._blocked_cells()
-        blocked.discard(start)
-        todo = deque([start])
-        parent = {start: None}
-        found = None
-        while todo:
-            current = todo.popleft()
-            if current in goal_cells:
-                found = current
-                break
-            for dx, dy in DIRECTIONS:
-                nxt = (current[0] + dx, current[1] + dy)
-                if nxt in parent or nxt not in cells or nxt in blocked:
-                    continue
-                if not walkable.get(cells[nxt], False):
-                    continue
-                parent[nxt] = current
-                todo.append(nxt)
-        if found is None:
-            return None
-        while parent[found] != start:
-            found = parent[found]
-            if found is None:
-                return None
-        return (found[0] - start[0], found[1] - start[1])
+        if goal_key is None:
+            goal_key = ("goals", tuple(sorted(goal_cells)))
+        return self.navigator.next_step(
+            start, goal_cells, cells, walkable, blocked, goal_key=goal_key,
+        )
 
     def _target_step(self, target):
         x, y = int(target["x"]), int(target["y"])
         goals = {(x + dx, y + dy) for dx, dy in DIRECTIONS}
-        return self._path_step(goals)
+        goal_key = ("combat", target.get("name"), x, y)
+        return self._path_step(goals, goal_key=goal_key)
+
+    def _interior_escape_step(self):
+        """Move from a generated house interior through its actual door."""
+        level = self.state.get("level", {})
+        if level.get("dungeon"):
+            if self.escape_room is not None:
+                self.escape_room = None
+                self.behavior_state = "normal"
+                self.navigator.clear()
+            return None
+
+        me = self.state.get("me", {})
+        start = (int(me.get("x", 0)), int(me.get("y", 0)))
+        cells, walkable = self._known_map()
+        if self.escape_room is None:
+            if cells.get(start) != FLOOR_TILE:
+                return None
+            self.escape_room = discover_room_exits(
+                start, cells, walkable,
+                int(level.get("w", 0)), int(level.get("h", 0)),
+            )
+            if self.escape_room is None:
+                return None
+            self.behavior_state = "escape_interior"
+            self.navigator.clear()
+            self._debug(
+                "movement",
+                f"state=escape_interior floors={len(self.escape_room['floors'])}",
+            )
+
+        room = self.escape_room
+        floors, exits = room["floors"], room["exits"]
+        if start not in floors and start not in exits:
+            self.escape_room = None
+            self.behavior_state = "normal"
+            self.navigator.clear()
+            self._debug("movement", f"state=normal left_interior at={start}")
+            return None
+
+        blocked = self._blocked_cells()
+        if start in exits:
+            outside = exits[start]
+            outside_tile = cells.get(outside)
+            if (outside not in blocked
+                    and (outside_tile is None or walkable.get(outside_tile, False))):
+                return outside[0] - start[0], outside[1] - start[1]
+
+        available_doors = set()
+        for door, outside in exits.items():
+            outside_tile = cells.get(outside)
+            if door in blocked or outside in blocked:
+                continue
+            if outside_tile is None or walkable.get(outside_tile, False):
+                available_doors.add(door)
+        if start in exits:
+            available_doors.discard(start)
+        if not available_doors:
+            self.navigator.clear()
+            self._debug("movement", "escape_interior waiting_for_available_exit")
+            return None
+
+        goal_key = ("escape_interior", tuple(sorted(floors)),
+                    tuple(sorted(available_doors)))
+        return self._path_step(available_doors, goal_key=goal_key)
 
     def _best_weapon(self, inventory):
         for weapon in WEAPON_PRIORITY:
@@ -398,7 +451,7 @@ class AutoPlayer:
                 candidates.append((self._distance((px, py), (x, y)), x, y, tile, tool))
         for _, x, y, tile, tool in sorted(candidates):
             goals = {(x + dx, y + dy) for dx, dy in DIRECTIONS}
-            step = self._path_step(goals)
+            step = self._path_step(goals, goal_key=("resource", x, y))
             if step is not None or (max(abs(x - px), abs(y - py)) == 1):
                 return {"x": x, "y": y, "tile": tile, "tool": tool,
                         "step": step}
@@ -429,9 +482,10 @@ class AutoPlayer:
                 and (start[0] + dx, start[1] + dy) not in blocked
             ]
             if unknown:
+                self.navigator.clear()
                 return self.rng.choice(unknown)
             frontiers.discard(start)
-        return self._path_step(frontiers)
+        return self._path_step(frontiers, goal_key="explore:frontier")
 
     def _fallback_step(self):
         """Roam through known free cells without repeatedly pushing into blockers."""
@@ -519,6 +573,18 @@ class AutoPlayer:
         best_weapon = self._best_weapon(inventory)
         entities = packet.get("entities", [])
         candidates = []
+
+        # Leaving a house is a persistent behavior, not another exploration probe.
+        escape_step = self._interior_escape_step()
+        if self.behavior_state == "escape_interior":
+            escape_action = (
+                {"t": "move", "dx": escape_step[0], "dy": escape_step[1]}
+                if escape_step else {"t": "wait"}
+            )
+            candidates.append({
+                "key": "escape:interior", "name": "escape",
+                "score": 76.0, "action": escape_action,
+            })
 
         # Survival competes with combat instead of being a hard-coded threshold.
         heal_item = self._best_heal(inventory, hp, maxhp)
@@ -629,6 +695,7 @@ class AutoPlayer:
             f"pos=({me.get('x', '?')},{me.get('y', '?')}) "
             f"hp={me.get('hp', '?')}/{me.get('maxhp', '?')} "
             f"level={me.get('level', '?')} kills={me.get('kills', '?')} "
+            f"state={self.behavior_state} "
             f"goal={self.current_goal or '-'} "
             f"goal_scores={json.dumps(self.goal_scores, ensure_ascii=False)} "
             f"inventory={json.dumps(self._inventory(me), ensure_ascii=False)} "
@@ -699,8 +766,11 @@ class AutoPlayer:
                             )
                 before_state = self.state
                 if self.event_recorder:
-                    self.event_recorder.record("decision", req_id=req_id, action=action,
-                                               goal=self.current_goal)
+                    self.event_recorder.record(
+                        "decision", req_id=req_id, action=action,
+                        goal=self.current_goal,
+                        behavior_state=self.behavior_state,
+                    )
                 self.net.send(req_id=req_id, **action)
                 self.actions += 1
                 self.stats[action["t"]] += 1
