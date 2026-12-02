@@ -38,13 +38,19 @@ class AutoPlayer:
     """Small reactive agent that plays through the public TCP client protocol."""
 
     def __init__(self, net, name, max_actions=0, report_interval=30.0,
-                 action_delay=0.5, combat_debug=False):
+                 action_delay=0.5, combat_debug=False, log_categories=None):
         self.net = net
         self.name = name
         self.max_actions = max(0, int(max_actions))
         self.report_interval = max(1.0, float(report_interval))
         self.action_delay = max(0.0, float(action_delay))
         self.combat_debug = bool(combat_debug)
+        self.log_categories = set(
+            log_categories if log_categories is not None
+            else ("combat", "network", "stats")
+        )
+        if self.combat_debug:
+            self.log_categories.add("combat")
         self.request_seq = 0
         self.last_action_errors = []
         self.last_action_ack = None
@@ -62,6 +68,11 @@ class AutoPlayer:
         self.goal_scores = {}
         self.packet_logs = []
         self.pending_attack = None
+
+    def _log(self, category, message):
+        """Print a diagnostic message only when its category is enabled."""
+        if category in self.log_categories:
+            print(f"[{category}] {message}", flush=True)
 
     @staticmethod
     def _inventory(me):
@@ -106,8 +117,12 @@ class AutoPlayer:
             elif kind == "error":
                 self.stats["server_errors"] += 1
                 self.last_action_errors.append(packet)
-                print(f"[autoplay] server error: {packet.get('text', 'unknown')}",
-                      flush=True)
+                self._log(
+                    "network",
+                    f"server_error req_id={packet.get('req_id', '?')} "
+                    f"code={packet.get('code', '?')} "
+                    f"text={packet.get('text', 'unknown')}",
+                )
                 if self.combat_debug and self.pending_attack:
                     print(
                         "[combat-debug] server_error "
@@ -164,8 +179,9 @@ class AutoPlayer:
                     f"server_logs={logs!r}",
                     flush=True,
                 )
-            print(
-                "[combat] attack "
+            self._log(
+                "combat",
+                "attack "
                 f"target={pending.get('target_name') or '?'} "
                 f"kind={pending.get('target_kind') or '?'} "
                 f"distance={pending.get('distance', '?')} "
@@ -174,12 +190,11 @@ class AutoPlayer:
                 f"player_hp={pending.get('player_hp', '?')}->{me.get('hp', '?')} "
                 f"target_hp={pending.get('target_hp', '?')}->{target_hp if target_hp is not None else '?'} "
                 f"result={outcome}",
-                flush=True,
             )
         # Keep every server combat-related log visible; do not guess its meaning.
         for line in logs:
             if any(word in line.lower() for word in ("бьёт", "удар", "урон", "атак", "ранен")):
-                print(f"[combat] server_log={line}", flush=True)
+                self._log("combat", f"server_log={line}")
 
     def _known_map(self):
         if not self.state or not self.welcome:
@@ -266,6 +281,7 @@ class AutoPlayer:
             self.stats["move_succeeded"] += 1
             self.position_visits[new_pos] += 1
             self.failed_cells.pop(new_pos, None)
+            self._log("movement", f"move_succeeded {old_pos}->{new_pos}")
             return
         if after.get("dead") or int(new_me.get("hp", 0)) <= 0:
             return
@@ -275,6 +291,7 @@ class AutoPlayer:
         self.failed_cells[destination] = time.monotonic() + 8.0
         self.stats["move_blocked"] += 1
         self.stats[f"move_blocked_{reason}"] += 1
+        self._log("movement", f"move_blocked from={old_pos} to={destination} reason={reason}")
 
     def _path_step(self, goal_cells):
         """Return the first step of a shortest path to any goal cell."""
@@ -568,19 +585,20 @@ class AutoPlayer:
         if not force and now - self.last_report < self.report_interval:
             return
         elapsed = max(0.001, now - self.started)
-        fields = " ".join(f"{k}={v}" for k, v in sorted(self.stats.items()))
-        me = (self.state or {}).get("me", {})
-        print(
-            f"[autoplay] {elapsed:.1f}s actions={self.actions} "
-            f"pos=({me.get('x', '?')},{me.get('y', '?')}) "
-            f"hp={me.get('hp', '?')}/{me.get('maxhp', '?')} "
-            f"level={me.get('level', '?')} kills={me.get('kills', '?')} "
-            f"goal={self.current_goal or '-'} "
-            f"goal_scores={json.dumps(self.goal_scores, ensure_ascii=False)} "
-            f"inventory={json.dumps(self._inventory(me), ensure_ascii=False)} "
-            f"{fields}",
-            flush=True,
-        )
+        if "stats" in self.log_categories:
+            fields = " ".join(f"{k}={v}" for k, v in sorted(self.stats.items()))
+            me = (self.state or {}).get("me", {})
+            print(
+                f"[stats] {elapsed:.1f}s actions={self.actions} "
+                f"pos=({me.get('x', '?')},{me.get('y', '?')}) "
+                f"hp={me.get('hp', '?')}/{me.get('maxhp', '?')} "
+                f"level={me.get('level', '?')} kills={me.get('kills', '?')} "
+                f"goal={self.current_goal or '-'} "
+                f"goal_scores={json.dumps(self.goal_scores, ensure_ascii=False)} "
+                f"inventory={json.dumps(self._inventory(me), ensure_ascii=False)} "
+                f"{fields}",
+                flush=True,
+            )
         self.stats.clear()
         self.last_report = now
 
@@ -599,6 +617,12 @@ class AutoPlayer:
                     if not self._wait_for_state():
                         break
                     continue
+                self._log(
+                    "goals",
+                    f"selected={self.current_goal or '-'} "
+                    f"scores={json.dumps(self.goal_scores, ensure_ascii=False)} "
+                    f"action={action}",
+                )
                 self.request_seq += 1
                 req_id = f"{self.name}:autoplay:{self.request_seq}"
                 self.last_action_errors = []
