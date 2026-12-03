@@ -1211,7 +1211,7 @@ class GameServer:
             role = hello.get('role')
             if role is not None and role not in BOT_ROLE_KITS:
                 raise ValueError(f'неизвестная роль: {role}')
-            full_map_access = bool(hello.get('full_map', False))
+            full_map_access = hello.get('full_map') is True
             session = self.join(
                 name, writer, half_w, half_h, role=role,
                 full_map_access=full_map_access,
