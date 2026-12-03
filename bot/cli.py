@@ -49,7 +49,8 @@ def main(argv=None):
     connection = None
     try:
         connection = Connection(args.host, args.port, recorder=recorder)
-        connection.send(t="hello", name=name, role=role, half_w=40, half_h=40)
+        connection.send(t="hello", name=name, role=role, half_w=40, half_h=40,
+                        full_map=True)
         if not viewer:
             print(f"[bot] connecting to {args.host}:{args.port} as {name}", flush=True)
         agent = AutoPlayer(connection, name, max_actions=args.max_actions,
