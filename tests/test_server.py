@@ -49,6 +49,10 @@ def session(game):
     return game.join("Tester", writer, half_w=10, half_h=8)
 
 
+def test_server_exposes_entity_module_for_server_side_helpers():
+    assert server_module.entities.Entity is not None
+
+
 def test_new_player_receives_only_the_normal_starting_inventory():
     player = server_module.Player(10, 10)
 
