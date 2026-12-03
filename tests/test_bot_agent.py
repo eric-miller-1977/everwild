@@ -290,6 +290,26 @@ def test_attack_miss_keeps_target_available_for_repositioning():
 
 
 
+
+def test_agent_repositions_around_a_bystander_before_spearing_a_hostile():
+    agent = make_agent(
+        {"weapon": "spear", "inventory": [["spear", 1]]},
+        entities=[
+            {"name": "Villager", "x": 3, "y": 2, "hp": 10,
+             "att": "friendly", "kind": "peaceful"},
+            {"name": "Rat", "ch": "r", "x": 4, "y": 2, "hp": 4,
+             "att": "hostile", "kind": "enemy"},
+        ],
+        rows=["aaaaa"] * 4,
+    )
+
+    action = agent.decide()
+
+    # The direct thrust would hit the villager first. The bot should move
+    # to a nearby firing position rather than waste an attack on that sector.
+    assert action["t"] == "move"
+    assert agent.current_goal.startswith("combat:")
+
 def test_utility_ai_prefers_healing_when_health_is_critical_even_near_hostile():
     agent = make_agent(
         {"hp": 5, "inventory": [["sword", 1], ["bread", 1], ["potion", 1]]},
