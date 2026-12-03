@@ -105,3 +105,58 @@ def test_agent_chooses_only_a_current_dialogue_choice():
 
     assert action["t"] == "dialogue"
     assert action["choice"] in {"ask", "leave"}
+
+
+def test_game_connection_handshake_and_matching_state_ack():
+    import asyncio
+    import json
+
+    from testlab.protocol import GameConnection
+
+    async def scenario():
+        server_errors = []
+
+        async def handle_client(reader, writer):
+            try:
+                hello = json.loads(await reader.readline())
+                assert hello["t"] == "hello"
+                writer.write(
+                    (json.dumps({"t": "welcome", "version": 1}) + "\n"
+                     + json.dumps({"t": "state", "tick": 0}) + "\n").encode("utf-8")
+                )
+                await writer.drain()
+
+                action = json.loads(await asyncio.wait_for(reader.readline(), timeout=2))
+                assert action["t"] == "wait"
+                writer.write((json.dumps({
+                    "t": "state",
+                    "tick": 1,
+                    "ack": action["req_id"],
+                }) + "\n").encode("utf-8"))
+                await writer.drain()
+            except Exception as exc:
+                server_errors.append(exc)
+            finally:
+                writer.close()
+                await writer.wait_closed()
+
+        tcp_server = await asyncio.start_server(handle_client, "127.0.0.1", 0)
+        host, port = tcp_server.sockets[0].getsockname()[:2]
+        connection = GameConnection(host, port, "Lab001")
+        try:
+            await connection.connect()
+            assert connection.welcome["version"] == 1
+            req_id = connection.next_request_id()
+            messages = await connection.perform({"t": "wait"}, req_id)
+
+            assert messages[-1]["t"] == "state"
+            assert messages[-1]["ack"] == req_id
+            assert connection.state["tick"] == 1
+        finally:
+            await connection.close()
+            tcp_server.close()
+            await tcp_server.wait_closed()
+
+        assert server_errors == []
+
+    asyncio.run(scenario())
