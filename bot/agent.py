@@ -749,13 +749,12 @@ class AutoPlayer:
         best = max(candidates, key=lambda item: item["score"])
         current = next((item for item in candidates
                         if item["key"] == self.current_goal), None)
-        # A visible hostile interrupts exploration, hunting, and gathering even
-        # when their utility scores are within the normal goal-switch margin.
-        # Healing may keep its place when it is already the active goal.
-        if (current and current["name"] == "escape"
-                and not (best["name"] == "combat"
-                         and best["action"].get("t") == "attack")):
-            chosen = current
+        # Finish an interior escape before chasing an enemy; an enemy already
+        # in weapon reach can still be attacked immediately.
+        escape = next((item for item in candidates if item["name"] == "escape"), None)
+        if (escape and not (best["name"] == "combat"
+                            and best["action"].get("t") == "attack")):
+            chosen = escape
         elif best["name"] == "combat":
             # Once a hostile is visible, pursue it immediately instead of
             # keeping a low-priority activity alive through goal hysteresis.
