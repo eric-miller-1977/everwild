@@ -229,3 +229,68 @@ def test_update_villagers_records_population_and_roles(game):
         if name.startswith("villager_role_") and name.endswith("_sum")
     )
     assert role_total == len(expected)
+
+
+
+def test_server_sends_full_static_map_once_per_level(game, session):
+    session.full_map_access = True
+    session.writer.messages.clear()
+
+    game.flush(session)
+
+    messages = session.writer.messages
+    map_events = [message for message in messages if message["t"] == "map"]
+    assert len(map_events) == 1
+    assert messages.index(map_events[0]) < next(
+        index for index, message in enumerate(messages)
+        if message["t"] == "state"
+    )
+
+    full_map = map_events[0]
+    assert full_map["level"]["w"] == session.level.w
+    assert full_map["level"]["h"] == session.level.h
+    assert full_map["x0"] == full_map["y0"] == 0
+    assert full_map["rows"] == [
+        "".join(chr(97 + int(tile)) for tile in row)
+        for row in session.level.grid
+    ]
+
+    session.dirty = True
+    game.flush(session)
+    assert not any(message["t"] == "map" for message in session.writer.messages)
+
+
+def test_server_resends_full_static_map_after_level_change(game, session):
+    session.full_map_access = True
+    session.writer.messages.clear()
+    game.flush(session)
+    first_key = session.map_key_sent
+
+    other_level = server_module.entities.Level(
+        name="Test dungeon",
+        grid=[[server_module.config.ROCK, server_module.config.CAVE],
+              [server_module.config.CAVE, server_module.config.ROCK]],
+        depth=1,
+        is_dungeon=True,
+    )
+    session.view["current"] = other_level
+    session.dirty = True
+    session.writer.messages.clear()
+
+    game.flush(session)
+
+    map_events = [message for message in session.writer.messages
+                  if message["t"] == "map"]
+    assert len(map_events) == 1
+    assert session.map_key_sent != first_key
+    assert map_events[0]["level"]["name"] == "Test dungeon"
+    assert map_events[0]["rows"] == ["cd", "dc"]
+
+
+
+def test_regular_session_does_not_receive_full_static_map(game, session):
+    session.writer.messages.clear()
+
+    game.flush(session)
+
+    assert not any(message["t"] == "map" for message in session.writer.messages)

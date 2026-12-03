@@ -223,7 +223,8 @@ class PlayerView(MutableMapping):
 
 
 class Session:
-    def __init__(self, sid, name, writer, view, half_w, half_h):
+    def __init__(self, sid, name, writer, view, half_w, half_h,
+                 full_map_access=False):
         self.id = sid
         self.name = name
         self.writer = writer
@@ -239,6 +240,8 @@ class Session:
         self.dialogue_node = None
         self.dialogue_npc = None
         self.profiler = None
+        self.full_map_access = bool(full_map_access)
+        self.map_key_sent = None
 
     @property
     def player(self):
@@ -325,7 +328,8 @@ class GameServer:
         return vis
 
     # ---------- Подключение ----------
-    def join(self, name, writer, half_w, half_h, role=None):
+    def join(self, name, writer, half_w, half_h, role=None,
+             full_map_access=False):
         sid = self.next_id
         self.next_id += 1
         if name in self.offline:
@@ -336,7 +340,8 @@ class GameServer:
                           overworld_return=ret, mode=MODE_EXPLORE,
                           combat_turn=0, calm_turns=0, log=[])
         player.account = name
-        s = Session(sid, name, writer, view, half_w, half_h)
+        s = Session(sid, name, writer, view, half_w, half_h,
+                    full_map_access=full_map_access)
         s.profiler = self.profiler
         player.x, player.y = self.free_cell_near(lvl, player.x, player.y)
         self.sessions[name] = s
@@ -486,6 +491,23 @@ class GameServer:
             s.send({'t': 'log', 'lines': lines[:]})
             lines.clear()
         if s.dirty:
+            map_key = self.level_key(s.level)
+            if s.full_map_access and s.map_key_sent != map_key:
+                lvl = s.level
+                s.send({
+                    't': 'map',
+                    'level': {
+                        'name': lvl.name, 'depth': lvl.depth,
+                        'dungeon': bool(lvl.is_dungeon),
+                        'w': lvl.w, 'h': lvl.h,
+                    },
+                    'x0': 0, 'y0': 0,
+                    'rows': [
+                        ''.join(chr(97 + int(tile)) for tile in row)
+                        for row in lvl.grid
+                    ],
+                })
+                s.map_key_sent = map_key
             if s.profiler:
                 started = time.perf_counter()
                 try:
@@ -1189,7 +1211,11 @@ class GameServer:
             role = hello.get('role')
             if role is not None and role not in BOT_ROLE_KITS:
                 raise ValueError(f'неизвестная роль: {role}')
-            session = self.join(name, writer, half_w, half_h, role=role)
+            full_map_access = hello.get('full_map') is True
+            session = self.join(
+                name, writer, half_w, half_h, role=role,
+                full_map_access=full_map_access,
+            )
             log.info('%s подключился (%s)', name, peer)
             self.welcome(session)
             self.broadcast({'t': 'info', 'text': f'{name} вошёл в игру.'})

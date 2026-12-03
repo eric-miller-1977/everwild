@@ -1,11 +1,12 @@
 """Tests for map-aware pathfinding and route memory."""
-from bot.navigation import Navigator, discover_room_exits, find_path
+from bot.navigation import (Navigator, discover_room_exits, farthest_reachable,
+                            find_path)
 
 
 WALKABLE = {0: True, 5: False, 6: True, 8: True}
 
 
-def test_pathfinder_rejects_diagonal_move_through_a_blocked_corner():
+def test_pathfinder_matches_server_diagonal_movement_through_blocked_sides():
     cells = {
         (0, 0): 0,
         (1, 0): 5,
@@ -13,10 +14,10 @@ def test_pathfinder_rejects_diagonal_move_through_a_blocked_corner():
         (1, 1): 0,
     }
 
-    assert find_path((0, 0), {(1, 1)}, cells, WALKABLE) is None
+    assert find_path((0, 0), {(1, 1)}, cells, WALKABLE) == [(1, 1)]
 
 
-def test_pathfinder_routes_around_a_wall_instead_of_cutting_the_corner():
+def test_pathfinder_takes_the_shortest_legal_diagonal_route_around_a_wall():
     cells = {
         (0, 0): 0, (1, 0): 5, (2, 0): 0,
         (0, 1): 0, (1, 1): 0, (2, 1): 0,
@@ -26,7 +27,8 @@ def test_pathfinder_routes_around_a_wall_instead_of_cutting_the_corner():
 
     assert path is not None
     assert path[-1] == (2, 0)
-    assert len(path) >= 4
+    assert len(path) == 2
+    assert path[0] == (1, 1)
 
 
 def test_navigator_keeps_route_progress_between_successful_moves():
@@ -215,3 +217,25 @@ def test_navigator_counts_a_replan_after_explicit_cell_invalidation():
     assert step is not None
     assert navigator.stats["replans"] == 1
     assert (2, 1) not in navigator.routes["rejected-route"]["path"]
+
+
+
+def test_farthest_reachable_prefers_a_distant_route_endpoint():
+    cells = {(x, y): 0 for y in range(8) for x in range(12)}
+
+    target = farthest_reachable((1, 1), cells, WALKABLE)
+
+    assert target is not None
+    assert max(abs(target[0] - 1), abs(target[1] - 1)) >= 6
+
+
+def test_farthest_reachable_avoids_recent_destination_areas():
+    cells = {(x, y): 0 for y in range(12) for x in range(16)}
+
+    first = farthest_reachable((1, 1), cells, WALKABLE)
+    second = farthest_reachable(
+        first, cells, WALKABLE, avoid={first}, avoid_radius=3,
+    )
+
+    assert second is not None
+    assert max(abs(second[0] - first[0]), abs(second[1] - first[1])) > 3
