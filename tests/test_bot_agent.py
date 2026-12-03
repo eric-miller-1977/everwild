@@ -422,6 +422,43 @@ def test_locked_hostile_is_remembered_briefly_when_out_of_view():
     assert (remembered["x"], remembered["y"]) == (8, 2)
 
 
+def test_decide_attacks_the_first_discovered_target_when_it_is_in_reach():
+    agent = make_agent(
+        {"weapon": "sword", "inventory": [["sword", 1]]},
+        entities=[
+            {"name": "Змея", "ch": "s", "x": 3, "y": 2, "hp": 3,
+             "att": "hostile", "kind": "enemy"},
+            {"name": "Волк", "ch": "w", "x": 2, "y": 3, "hp": 6,
+             "att": "hostile", "kind": "enemy"},
+        ],
+        rows=["aaaaa", "aaaaa", "aaaaa", "aaaaa"],
+    )
+
+    action = agent.decide()
+
+    assert action == {"t": "attack", "angle": 0.0}
+    assert agent.combat_target_signature == ("Змея", "enemy", "s")
+
+
+def test_confirmed_kill_releases_the_locked_hostile():
+    agent = make_agent({"inventory": [["sword", 1]]})
+    target = {
+        "name": "Змея", "ch": "s", "x": 3, "y": 2, "hp": 3,
+        "att": "hostile", "kind": "enemy",
+    }
+    agent._nearest_hostile(agent.state["me"], [target])
+    agent.pending_attack = {
+        "target_name": "Змея", "target_x": 3, "target_y": 2,
+        "target_hp": 3, "player_kills": 0,
+    }
+
+    after = {**agent.state, "me": {**agent.state["me"], "kills": 1},
+             "entities": []}
+    agent._finish_combat_journal(after)
+
+    assert agent.combat_target_signature is None
+
+
 def test_combat_action_pacing_uses_server_cooldowns_for_visible_hostiles():
     assert action_delay_for("move", 0.5, hostile_visible=True) == 0.12
     assert action_delay_for("attack", 0.5, hostile_visible=True) == 0.45
