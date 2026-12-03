@@ -18,11 +18,11 @@ Run one virtual player from the repository root in another terminal:
 ./testlab.py --agents 1 --duration 120 --seed 67890 --world-seed 12345
 ~~~
 
-The run writes testlab.jsonl in the current directory and prints a human-readable report
-with activity, observed exploration, combat/NPC sightings, movement-stall heuristics, and
-acknowledgement round-trip timings. The world seed is configured
-when starting the server. The world-seed option only records that value in the log;
-the seed option controls the test agents' deterministic random choices.
+The run prints a human-readable report with activity, observed exploration, combat/NPC
+sightings, movement-stall heuristics, and acknowledgement round-trip timings. It does not
+write a JSONL log or any other output file. The world seed is configured when starting the
+server; --world-seed is informational only. The --seed option controls the test agents'
+deterministic random choices.
 
 Once a single-agent run is clean, increase concurrency:
 
@@ -43,8 +43,6 @@ agent count is a load test and can materially affect a development server.
 - Checks every received state snapshot for basic invariants: player HP bounds,
   map coordinates, non-negative gold, inventory entry shape/counts, and visible
   entity/player coordinates and HP.
-- Records actions, compact state summaries, protocol/server errors, violations,
-  seeds, and per-agent totals as JSON Lines.
 - Prints attempted action counts separately from observed outcomes. Movement progress,
   unique visible hostile/NPC sightings, NPC dialogue packets, kill-counter changes,
   minimum HP, and action acknowledgement round-trip latency are summarized per agent.
@@ -61,7 +59,6 @@ server processing time. Movement-stalled is a deliberately conservative heuristi
 pathfinding diagnosis. Those can be added after the first real runs show which checks and
 workloads are most useful.
 
-The log records the random seed and the action sequence. To reproduce a run as
-closely as possible, start the server with the same world seed and rerun Test Lab
-with the same agent seed, agent count, duration, and interval. Game tick timing and
-other players can still make a run diverge.
+To reproduce a run as closely as possible, start the server with the same world seed
+and rerun Test Lab with the same agent seed, agent count, duration, and interval.
+Game tick timing and other players can still make a run diverge.
