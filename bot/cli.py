@@ -45,7 +45,11 @@ def main(argv=None):
             return 2
 
     name = args.name or random_bot_name()
-    brain = NeuralBrain(args.brain)
+    try:
+        brain = NeuralBrain(args.brain)
+    except (OSError, ValueError) as exc:
+        print(f"[bot] cannot load brain model {args.brain}: {exc}", file=sys.stderr)
+        return 2
     recorder = JsonlRecorder(args.events) if args.events else None
     connection = None
     try:
