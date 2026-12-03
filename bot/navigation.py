@@ -21,6 +21,7 @@ class ExplorationMap:
         self.height = max(0, int(height))
         self.cells = {}
         self.visits = visits if visits is not None else Counter()
+        self.complete = False
 
     def observe_view(self, x0, y0, rows):
         """Merge a server viewport into memory; blank cells stay unknown."""
@@ -41,6 +42,11 @@ class ExplorationMap:
                     added += 1
                 self.cells[cell] = tile
         return added
+
+    def observe_full_map(self, x0, y0, rows):
+        """Merge a server-provided complete terrain snapshot for this level."""
+        self.observe_view(x0, y0, rows)
+        self.complete = True
 
     def mark_visited(self, position):
         """Record a physical visit, independently from merely seeing a tile."""
