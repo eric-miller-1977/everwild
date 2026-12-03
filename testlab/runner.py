@@ -12,22 +12,6 @@ from .protocol import GameConnection
 from .report import AgentMetrics, format_report
 
 
-def _state_summary(state: dict[str, Any]) -> dict[str, Any]:
-    me = state.get("me") or {}
-    level = state.get("level") or {}
-    return {
-        "tick": state.get("tick"),
-        "level": level.get("name"),
-        "depth": level.get("depth"),
-        "x": me.get("x"),
-        "y": me.get("y"),
-        "hp": me.get("hp"),
-        "maxhp": me.get("maxhp"),
-        "gold": me.get("gold"),
-        "kills": me.get("kills"),
-        "entities": len(state.get("entities") or []),
-    }
-
 
 async def run_agent(index: int, args: argparse.Namespace) -> dict[str, Any]:
     name = f"{args.name_prefix}{index:03d}"
@@ -119,7 +103,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--world-seed",
         default=None,
-        help="optional server world seed, shown in run configuration (does not configure the server)",
+        help="optional server world seed, accepted for compatibility only; configure the world seed on the server",
     )
     parser.add_argument("--name-prefix", default="Lab", help="prefix for virtual player names")
     return parser
