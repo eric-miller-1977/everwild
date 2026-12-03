@@ -18,11 +18,14 @@ Run one virtual player from the repository root in another terminal:
 ./testlab.py --agents 1 --duration 120 --seed 67890 --world-seed 12345
 ~~~
 
-The run prints a human-readable report with activity, observed exploration, combat/NPC
-sightings, movement-stall heuristics, and acknowledgement round-trip timings. It does not
-write a JSONL log or any other output file. The world seed is configured when starting the
-server; --world-seed is informational only. The --seed option controls the test agents'
-deterministic random choices.
+Each run prints a human-readable report and automatically writes a detailed JSONL event
+log into `testlab-results/`. Every run gets a unique timestamped filename, so existing
+logs are never overwritten. The directory is created automatically when needed. The
+world seed is configured when starting the server; `--world-seed` is recorded as run
+metadata only. The `--seed` option controls the test agents' deterministic random choices.
+
+After a run, the terminal prints the exact log path. You can inspect it locally or commit
+selected logs to the repository when you want to share a diagnostic run.
 
 Once a single-agent run is clean, increase concurrency:
 
@@ -46,6 +49,8 @@ agent count is a load test and can materially affect a development server.
 - Prints attempted action counts separately from observed outcomes. Movement progress,
   unique visible hostile/NPC sightings, NPC dialogue packets, kill-counter changes,
   minimum HP, and action acknowledgement round-trip latency are summarized per agent.
+- Records run metadata, agent actions, compact state snapshots, server/protocol errors,
+  invariant violations, and per-agent/run summaries as JSON Lines.
 
 ## Current limits
 

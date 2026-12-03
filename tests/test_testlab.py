@@ -1,5 +1,6 @@
 """Tests for the black-box Test Lab helpers and protocol client."""
 
+import json
 import sys
 from pathlib import Path
 
@@ -11,7 +12,7 @@ if str(ROOT_DIR) not in sys.path:
 from testlab.agent import RandomAgent
 from testlab.checks import check_state
 from testlab.report import AgentMetrics, format_report
-from testlab.runner import build_parser
+from testlab.runner import JsonlRecorder, build_parser
 
 
 def make_state():
@@ -174,7 +175,6 @@ def test_game_connection_handshake_and_matching_state_ack():
     asyncio.run(scenario())
 
 
-
 def test_agent_metrics_track_observed_progress_and_action_attempts():
     metrics = AgentMetrics()
     metrics.observe_state(make_state())
@@ -234,8 +234,28 @@ def test_human_report_labels_attempts_and_shows_agent_metrics():
     assert "not proof of success" in report
 
 
+def test_jsonl_recorder_creates_parent_directory_and_writes_events(tmp_path):
+    import asyncio
 
-def test_testlab_does_not_offer_jsonl_recording_option():
+    async def scenario():
+        path = tmp_path / "testlab-results" / "sample.jsonl"
+        recorder = JsonlRecorder(path)
+        try:
+            await recorder.write("test_event", agent="Lab001", value=3)
+        finally:
+            recorder.close()
+
+        records = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+        assert len(records) == 1
+        assert records[0]["event"] == "test_event"
+        assert records[0]["agent"] == "Lab001"
+        assert records[0]["value"] == 3
+        assert records[0]["time"]
+
+    asyncio.run(scenario())
+
+
+def test_testlab_does_not_expose_manual_record_path_option():
     args = build_parser().parse_args([])
 
     assert not hasattr(args, "record")
