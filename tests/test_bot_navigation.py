@@ -17,7 +17,7 @@ def test_pathfinder_matches_server_diagonal_movement_through_blocked_sides():
     assert find_path((0, 0), {(1, 1)}, cells, WALKABLE) == [(1, 1)]
 
 
-def test_pathfinder_routes_around_a_wall_instead_of_cutting_the_corner():
+def test_pathfinder_takes_the_shortest_legal_diagonal_route_around_a_wall():
     cells = {
         (0, 0): 0, (1, 0): 5, (2, 0): 0,
         (0, 1): 0, (1, 1): 0, (2, 1): 0,
@@ -27,7 +27,8 @@ def test_pathfinder_routes_around_a_wall_instead_of_cutting_the_corner():
 
     assert path is not None
     assert path[-1] == (2, 0)
-    assert len(path) >= 4
+    assert len(path) == 2
+    assert path[0] == (1, 1)
 
 
 def test_navigator_keeps_route_progress_between_successful_moves():
