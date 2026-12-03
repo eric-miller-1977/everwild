@@ -102,6 +102,14 @@ ITEMS = {
                            use_text='Ты съедаешь овощное рагу: +12 HP.'),
 }
 
+# Стартовые наборы автономных ботов. Обычные игроки получают базовый набор.
+BOT_ROLE_KITS = {
+    'explorer': {'gold': 10, 'potion': 3, 'sword': 1, 'bow': 1, 'arrow': 24},
+    'hunter': {'gold': 10, 'potion': 2, 'sword': 1, 'bow': 1, 'arrow': 40},
+    'lumberjack': {'gold': 10, 'potion': 2, 'sword': 1, 'hatchet': 1},
+    'miner': {'gold': 10, 'potion': 2, 'sword': 1, 'pickaxe': 1},
+}
+
 # Параметры культур: семена, урожай, срок роста и символ зрелого растения.
 CROPS = {
     'wheat': dict(name='Пшеница', seed='wheat_seed', product='wheat',

@@ -11,7 +11,8 @@ From the repository root:
 
 ```bash
 python bot.py
-python bot.py --host 127.0.0.1 --port 7777 --name Bot01
+python bot.py --host 127.0.0.1 --port 7777 --name Bot01 --role explorer
+python bot.py --role miner --watch
 python bot.py --max-actions 500 --report-interval 15
 python bot.py --debug combat,movement,goal
 python bot.py --watch
@@ -45,6 +46,10 @@ duplicated into the event log, keeping long runs manageable.
 
 - `--host HOST`, `--port PORT`: server endpoint.
 - `--name NAME`: character name; random by default.
+- `--role ROLE`: profession; one of `explorer`, `hunter`,
+  `lumberjack`, or `miner`. Randomly selected when omitted. The server
+  stores the profession with the character, so reconnecting by the same name
+  restores the original role and inventory.
 - `--max-actions N`: stop after N actions; zero means unlimited.
 - `--report-interval SEC`: status report interval (default 30).
 - `--action-delay SEC`: delay between actions (default 0.5).
@@ -74,5 +79,19 @@ reuse. Rejected movement invalidates only affected routes. Navigation avoids
 diagonal corner cutting and has a dedicated `escape_interior` behavior state
 for leaving generated houses. Status reports and JSONL run summaries include
 navigation cache, invalidation, and replan counters.
+## Professions
+
+New bot characters receive profession-specific starter kits:
+- Explorer: sword, bow, arrows, and healing potions; prioritizes map frontiers.
+- Hunter: bow, a larger arrow supply, and healing potions; pursues wild
+  rabbits, deer, and foxes. Hostile combat is shared with every profession.
+- Lumberjack: hatchet, sword, and healing potions; seeks visible trees and
+  chops them, exploring when no known tree is available.
+- Miner: pickaxe, sword, and healing potions; seeks visible rocks and mines
+  them, exploring when no known rock is available.
+
+Ordinary game clients that do not send a `role` in their initial `hello`
+message keep the normal starter kit.
+
 The bot is intentionally a black-box test participant, not a privileged
 server-side test harness.

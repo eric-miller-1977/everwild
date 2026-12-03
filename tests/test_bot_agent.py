@@ -23,9 +23,9 @@ class DummyNet:
         self.closed = True
 
 
-def make_agent(me, entities=None, rows=None):
+def make_agent(me, entities=None, rows=None, role='explorer'):
     net = DummyNet()
-    agent = AutoPlayer(net, "Bot", action_delay=0)
+    agent = AutoPlayer(net, "Bot", action_delay=0, role=role)
     agent.welcome = {
         "tiles": [
             {"id": 0, "walkable": True},
@@ -629,3 +629,69 @@ def test_agent_routes_diagnostic_output_to_viewer_instead_of_stdout(capsys):
         "[debug:movement] blocked tile", "server event",
     ]
     assert viewer.frames >= 2
+
+
+
+def test_lumberjack_selects_tree_work_instead_of_roaming():
+    agent = make_agent(
+        {"inventory": [["sword", 1], ["hatchet", 1]]},
+        rows=["     ", "     ", "aaab ", "     "],
+        role="lumberjack",
+    )
+    assert agent.decide() == {"t": "equip", "item": "hatchet"}
+    assert agent.current_goal.startswith("profession:lumberjack:")
+
+
+def test_miner_selects_rock_work_instead_of_roaming():
+    agent = make_agent(
+        {"inventory": [["sword", 1], ["pickaxe", 1]]},
+        rows=["     ", "     ", "aaac ", "     "],
+        role="miner",
+    )
+    assert agent.decide() == {"t": "equip", "item": "pickaxe"}
+    assert agent.current_goal.startswith("profession:miner:")
+
+
+def test_hunter_selects_wild_prey_and_equips_bow():
+    agent = make_agent(
+        {"inventory": [["sword", 1], ["bow", 1], ["arrow", 20]]},
+        entities=[{
+            "name": "Deer", "x": 4, "y": 2, "hp": 7,
+            "kind": "animal", "ch": "d", "owner": None, "village": -1,
+        }],
+        rows=["aaaaa", "aaaaa", "aaaaa", "aaaaa"],
+        role="hunter",
+    )
+    assert agent.decide() == {"t": "equip", "item": "bow"}
+    assert agent.current_goal.startswith("hunt:")
+
+
+def test_hunter_ignores_village_livestock():
+    agent = make_agent(
+        {"inventory": [["sword", 1], ["bow", 1], ["arrow", 20]]},
+        entities=[{
+            "name": "Cow", "x": 3, "y": 2, "hp": 6,
+            "kind": "animal", "ch": "c", "owner": None, "village": 2,
+        }],
+        rows=["aaaaa", "aaaaa", "aaaaa", "aaaaa"],
+        role="hunter",
+    )
+    agent.decide()
+    assert not agent.current_goal.startswith("hunt:")
+
+
+
+def test_agent_uses_server_role_when_restoring_existing_character():
+    agent = make_agent({"inventory": [["sword", 1]]}, role="explorer")
+    agent.net.inbox.put({"t": "state", "me": {"role": "miner"}})
+
+    assert agent._wait_for_state(timeout=0.2) is True
+    assert agent.role == "miner"
+
+
+def test_agent_falls_back_to_explorer_for_unprofiled_character():
+    agent = make_agent({"inventory": [["sword", 1]]}, role="miner")
+    agent.net.inbox.put({"t": "state", "me": {"role": None}})
+
+    assert agent._wait_for_state(timeout=0.2) is True
+    assert agent.role == "explorer"

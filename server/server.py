@@ -49,8 +49,8 @@ sys.path.insert(0, GAME_DIR)
 import config
 from config import (GLYPH, GRASS, OPAQUE, RNG, SIGHT, STAIRS_DOWN, STAIRS_UP,
                     WALKABLE)
-from data import (CROP_SEED_TO_ID, CROPS, FOOD_RECIPES, ITEMS, QUESTS,
-                  SKILLS)
+from data import (BOT_ROLE_KITS, CROP_SEED_TO_ID, CROPS, FOOD_RECIPES,
+                  ITEMS, QUESTS, SKILLS)
 from entities import Player
 from leveling import gain_xp, xp_to_next
 from logic import (MODE_EXPLORE, _advance_crops, _ambient_step,
@@ -324,13 +324,13 @@ class GameServer:
         return vis
 
     # ---------- Подключение ----------
-    def join(self, name, writer, half_w, half_h):
+    def join(self, name, writer, half_w, half_h, role=None):
         sid = self.next_id
         self.next_id += 1
         if name in self.offline:
             player, lvl, ret = self.offline.pop(name)
         else:
-            player, lvl, ret = Player(*self.world.player_start), self.world, None
+            player, lvl, ret = Player(*self.world.player_start, role=role), self.world, None
         view = PlayerView(self.shared, player=player, current=lvl,
                           overworld_return=ret, mode=MODE_EXPLORE,
                           combat_turn=0, calm_turns=0, log=[])
@@ -461,7 +461,7 @@ class GameServer:
                 'hp': p.hp, 'maxhp': p.maxhp,
                 'level': p.level, 'xp': p.xp, 'xp_next': xp_to_next(p.level),
                 'skill_points': p.skill_points, 'skills': dict(p.skills),
-                'gold': p.gold, 'kills': p.kills,
+                'gold': p.gold, 'kills': p.kills, 'role': p.role,
                 'weapon_bonus': p.weapon, 'armor_bonus': p.armor,
                 'weapon': p.equipped_weapon, 'tool': p.equipped_tool,
                 'crop': p.selected_crop, 'water': p.watering_can_uses,
@@ -1185,7 +1185,10 @@ class GameServer:
                 return
             half_w = max(5, min(MAX_HALF_W, int(hello.get('half_w', 30))))
             half_h = max(5, min(MAX_HALF_H, int(hello.get('half_h', 12))))
-            session = self.join(name, writer, half_w, half_h)
+            role = hello.get('role')
+            if role is not None and role not in BOT_ROLE_KITS:
+                raise ValueError(f'неизвестная роль: {role}')
+            session = self.join(name, writer, half_w, half_h, role=role)
             log.info('%s подключился (%s)', name, peer)
             self.welcome(session)
             self.broadcast({'t': 'info', 'text': f'{name} вошёл в игру.'})

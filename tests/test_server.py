@@ -57,6 +57,46 @@ def test_new_player_receives_only_the_normal_starting_inventory():
     assert player.inventory.count("king_blade") == 0
     assert player.inventory.count("bow") == 0
     assert player.inventory.count("hatchet") == 0
+    assert player.role is None
+
+
+@pytest.mark.parametrize(
+    ("role", "expected"),
+    [
+        ("explorer", {"gold": 10, "potion": 3, "sword": 1,
+                      "bow": 1, "arrow": 24}),
+        ("hunter", {"gold": 10, "potion": 2, "sword": 1,
+                    "bow": 1, "arrow": 40}),
+        ("lumberjack", {"gold": 10, "potion": 2, "sword": 1,
+                        "hatchet": 1}),
+        ("miner", {"gold": 10, "potion": 2, "sword": 1,
+                   "pickaxe": 1}),
+    ],
+)
+def test_role_player_receives_only_its_profession_kit(role, expected):
+    player = server_module.Player(10, 10, role=role)
+    assert player.role == role
+    assert player.gold == expected["gold"]
+    expected_items = {item: count for item, count in expected.items()
+                      if item != "gold"}
+    assert dict(player.inventory.stacks()) == expected_items
+    assert player.inventory.count("king_blade") == 0
+
+
+def test_unknown_bot_role_is_rejected():
+    with pytest.raises(ValueError, match="Неизвестная роль"):
+        server_module.Player(10, 10, role="wizard")
+
+
+def test_join_restores_existing_role_instead_of_reassigning_it(game):
+    first = game.join("RoleKeeper", FakeWriter(), 10, 8, role="miner")
+    player = first.player
+    game.leave(first)
+    restored = game.join("RoleKeeper", FakeWriter(), 10, 8, role="lumberjack")
+    assert restored.player is player
+    assert restored.player.role == "miner"
+    assert restored.player.inventory.count("pickaxe") == 1
+    assert restored.player.inventory.count("hatchet") == 0
 
 
 def test_player_view_keeps_personal_state_separate(game):
