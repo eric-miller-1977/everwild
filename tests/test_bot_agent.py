@@ -158,6 +158,29 @@ def test_exploration_map_remembers_terrain_outside_the_current_view():
     assert (7, 2) in agent.exploration_map.visited
 
 
+def test_frontier_detection_keeps_frontiers_from_previous_views():
+    agent = make_agent(
+        {"inventory": [["sword", 1]]},
+        rows=["aaaa"] * 4,
+    )
+    agent.state["level"] = {
+        "name": "World", "depth": 0, "dungeon": False, "w": 12, "h": 4,
+    }
+    agent._known_map()
+
+    # Shift the view away. The old frontier at x=3 is still known to the bot.
+    agent.state = {
+        **agent.state,
+        "me": {**agent.state["me"], "x": 8, "y": 2},
+        "view": {"x0": 8, "y0": 0, "rows": ["a    "] * 4},
+    }
+    cells, walkable = agent._known_map()
+    frontiers = agent.exploration_map.frontier_cells(walkable)
+
+    assert cells[(3, 2)] == 0
+    assert (3, 2) in frontiers
+
+
 def test_exploration_map_restores_memory_per_level():
     agent = make_agent(
         {"inventory": [["sword", 1]]},
