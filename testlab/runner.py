@@ -47,6 +47,21 @@ def _new_log_path() -> Path:
 def _state_summary(state: dict[str, Any]) -> dict[str, Any]:
     me = state.get("me") or {}
     level = state.get("level") or {}
+    entities = state.get("entities") or []
+    visible_entities = [
+        {
+            "name": entity.get("name"),
+            "kind": entity.get("kind"),
+            "x": entity.get("x"),
+            "y": entity.get("y"),
+            "hp": entity.get("hp"),
+            "maxhp": entity.get("maxhp"),
+            "attitude": entity.get("att"),
+            "angry": entity.get("angry"),
+        }
+        for entity in entities
+        if isinstance(entity, dict)
+    ]
     return {
         "tick": state.get("tick"),
         "level": level.get("name"),
@@ -57,7 +72,9 @@ def _state_summary(state: dict[str, Any]) -> dict[str, Any]:
         "maxhp": me.get("maxhp"),
         "gold": me.get("gold"),
         "kills": me.get("kills"),
-        "entities": len(state.get("entities") or []),
+        "entities": len(entities),
+        "visible_entities": visible_entities[:100],
+        "visible_entities_truncated": max(0, len(visible_entities) - 100),
     }
 
 

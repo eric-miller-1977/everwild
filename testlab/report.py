@@ -21,7 +21,7 @@ class AgentMetrics:
         self.response_total_ms = 0.0
         self.response_max_ms = 0.0
         self.response_count = 0
-        self.npc_dialogues = 0
+        self.npc_dialogue_packets = 0
 
     def observe_action(self, action: dict[str, Any]) -> None:
         kind = action.get("t", "unknown")
@@ -36,7 +36,7 @@ class AgentMetrics:
 
     def observe_dialogue(self, message: dict[str, Any]) -> None:
         if message.get("kind") == "npc":
-            self.npc_dialogues += 1
+            self.npc_dialogue_packets += 1
 
     def observe_state(self, state: dict[str, Any]) -> None:
         me = state.get("me") or {}
@@ -72,7 +72,7 @@ class AgentMetrics:
                 or entity.get("angry") is True
             ):
                 self.hostiles.add(key)
-            if entity.get("kind") == "npc":
+            if entity.get("kind") == "peaceful":
                 self.npcs.add(key)
 
     def summary(self) -> dict[str, Any]:
@@ -92,7 +92,7 @@ class AgentMetrics:
             "movement_stalled": self.move_attempts >= 5 and len(self.positions) <= 1,
             "hostile_entities_seen": len(self.hostiles),
             "npc_entities_seen": len(self.npcs),
-            "npc_dialogues": self.npc_dialogues,
+            "npc_dialogue_packets": self.npc_dialogue_packets,
             "attacks_attempted": self.action_counts["attack"],
             "interactions_attempted": self.action_counts["interact"],
             "dialogue_choices_sent": self.action_counts["dialogue"],
@@ -120,7 +120,7 @@ def format_report(results: list[dict[str, Any]], duration: float) -> str:
     positions = sum(result.get("metrics", {}).get("unique_positions", 0) for result in results)
     hostiles = sum(result.get("metrics", {}).get("hostile_entities_seen", 0) for result in results)
     npcs = sum(result.get("metrics", {}).get("npc_entities_seen", 0) for result in results)
-    dialogues = sum(result.get("metrics", {}).get("npc_dialogues", 0) for result in results)
+    dialogue_packets = sum(result.get("metrics", {}).get("npc_dialogue_packets", 0) for result in results)
     kills = sum(result.get("metrics", {}).get("kills_gained", 0) for result in results)
     stalled = [
         result["name"] for result in results
@@ -163,7 +163,7 @@ def format_report(results: list[dict[str, Any]], duration: float) -> str:
         f"  Unique positions: {positions} (sum across agents)",
         f"  Hostile sightings:{hostiles:>6}",
         f"  NPC sightings:    {npcs}",
-        f"  NPC dialogues:    {dialogues}",
+        f"  NPC dialogue packets: {dialogue_packets}",
         f"  Kills gained:     {kills}",
         f"  Movement stalled: {', '.join(stalled) if stalled else 'not detected'}",
         "",

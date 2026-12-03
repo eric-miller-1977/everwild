@@ -187,7 +187,7 @@ def test_agent_metrics_track_observed_progress_and_action_attempts():
     moved["me"]["kills"] = 1
     moved["entities"] = [
         {"x": 12, "y": 10, "name": "Wolf", "kind": "enemy", "hp": 3, "maxhp": 3},
-        {"x": 9, "y": 10, "name": "Villager", "kind": "npc", "hp": 5, "maxhp": 5},
+        {"x": 9, "y": 10, "name": "Villager", "kind": "peaceful", "att": "friendly", "hp": 5, "maxhp": 5},
     ]
     metrics.observe_state(moved)
     metrics.observe_dialogue({"kind": "npc"})
@@ -198,7 +198,7 @@ def test_agent_metrics_track_observed_progress_and_action_attempts():
     assert summary["attacks_attempted"] == 1
     assert summary["hostile_entities_seen"] == 1
     assert summary["npc_entities_seen"] == 1
-    assert summary["npc_dialogues"] == 1
+    assert summary["npc_dialogue_packets"] == 1
     assert summary["kills_gained"] == 1
     assert summary["avg_ack_ms"] == 12.5
 
