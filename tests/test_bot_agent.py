@@ -414,15 +414,16 @@ def test_fallback_keeps_a_waypoint_instead_of_randomizing_each_step():
     assert ("roam", waypoint) in agent.navigator.routes
 
 
-def test_utility_ai_prefers_healing_when_health_is_critical_even_near_hostile():
+def test_bot_keeps_fighting_at_quarter_health_when_a_hostile_is_adjacent():
     agent = make_agent(
-        {"hp": 5, "inventory": [["sword", 1], ["bread", 1], ["potion", 1]]},
+        {"hp": 5, "maxhp": 20,
+         "inventory": [["sword", 1], ["bread", 1], ["potion", 1]]},
         entities=[{"name": "Goblin", "x": 3, "y": 2, "hp": 8,
                    "att": "hostile", "kind": "enemy"}],
     )
 
-    assert agent.decide() == {"t": "use", "item": "bread"}
-    assert agent.current_goal == "survival"
+    assert agent.decide() == {"t": "attack", "angle": 0.0}
+    assert agent.current_goal.startswith("combat:")
 
 
 def test_utility_ai_keeps_current_goal_when_scores_are_close():
