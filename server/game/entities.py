@@ -1,6 +1,6 @@
 """Существа и уровни."""
 from config import VIEW_DUNGEON, VIEW_WORLD
-from data import BOT_ROLE_KITS, TYPES
+from data import TYPES
 from inventory import Inventory
 
 
@@ -105,15 +105,9 @@ def _inventory_property(item_id):
 
 
 class Player(Entity):
-    def __init__(self, x, y, role=None):
+    def __init__(self, x, y):
         super().__init__(x, y, '@', 'Ты', 20, (3, 5), 'бьёшь', 'player')
-        if role is not None and role not in BOT_ROLE_KITS:
-            raise ValueError(f'Неизвестная роль бота: {role}')
-        self.role = role
-        self.inventory = Inventory(
-            BOT_ROLE_KITS[role] if role else
-            {'gold': 10, 'potion': 1, 'sword': 1}
-        )
+        self.inventory = Inventory({'gold': 10, 'potion': 1, 'sword': 1})
         self.equipped_weapon = 'sword'
         self.equipped_tool = None
         self.selected_crop = 'wheat'

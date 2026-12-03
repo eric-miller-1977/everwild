@@ -49,8 +49,8 @@ sys.path.insert(0, GAME_DIR)
 import config
 from config import (GLYPH, GRASS, OPAQUE, RNG, SIGHT, STAIRS_DOWN, STAIRS_UP,
                     WALKABLE)
-from data import (BOT_ROLE_KITS, CROP_SEED_TO_ID, CROPS, FOOD_RECIPES,
-                  ITEMS, QUESTS, SKILLS)
+from data import (CROP_SEED_TO_ID, CROPS, FOOD_RECIPES, ITEMS, QUESTS,
+                  SKILLS)
 import entities
 from entities import Player
 from leveling import gain_xp, xp_to_next
@@ -223,8 +223,7 @@ class PlayerView(MutableMapping):
 
 
 class Session:
-    def __init__(self, sid, name, writer, view, half_w, half_h,
-                 full_map_access=False):
+    def __init__(self, sid, name, writer, view, half_w, half_h):
         self.id = sid
         self.name = name
         self.writer = writer
@@ -240,8 +239,6 @@ class Session:
         self.dialogue_node = None
         self.dialogue_npc = None
         self.profiler = None
-        self.full_map_access = bool(full_map_access)
-        self.map_key_sent = None
 
     @property
     def player(self):
@@ -328,20 +325,18 @@ class GameServer:
         return vis
 
     # ---------- Подключение ----------
-    def join(self, name, writer, half_w, half_h, role=None,
-             full_map_access=False):
+    def join(self, name, writer, half_w, half_h):
         sid = self.next_id
         self.next_id += 1
         if name in self.offline:
             player, lvl, ret = self.offline.pop(name)
         else:
-            player, lvl, ret = Player(*self.world.player_start, role=role), self.world, None
+            player, lvl, ret = Player(*self.world.player_start), self.world, None
         view = PlayerView(self.shared, player=player, current=lvl,
                           overworld_return=ret, mode=MODE_EXPLORE,
                           combat_turn=0, calm_turns=0, log=[])
         player.account = name
-        s = Session(sid, name, writer, view, half_w, half_h,
-                    full_map_access=full_map_access)
+        s = Session(sid, name, writer, view, half_w, half_h)
         s.profiler = self.profiler
         player.x, player.y = self.free_cell_near(lvl, player.x, player.y)
         self.sessions[name] = s
@@ -467,7 +462,7 @@ class GameServer:
                 'hp': p.hp, 'maxhp': p.maxhp,
                 'level': p.level, 'xp': p.xp, 'xp_next': xp_to_next(p.level),
                 'skill_points': p.skill_points, 'skills': dict(p.skills),
-                'gold': p.gold, 'kills': p.kills, 'role': p.role,
+                'gold': p.gold, 'kills': p.kills,
                 'weapon_bonus': p.weapon, 'armor_bonus': p.armor,
                 'weapon': p.equipped_weapon, 'tool': p.equipped_tool,
                 'crop': p.selected_crop, 'water': p.watering_can_uses,
@@ -491,23 +486,6 @@ class GameServer:
             s.send({'t': 'log', 'lines': lines[:]})
             lines.clear()
         if s.dirty:
-            map_key = self.level_key(s.level)
-            if s.full_map_access and s.map_key_sent != map_key:
-                lvl = s.level
-                s.send({
-                    't': 'map',
-                    'level': {
-                        'name': lvl.name, 'depth': lvl.depth,
-                        'dungeon': bool(lvl.is_dungeon),
-                        'w': lvl.w, 'h': lvl.h,
-                    },
-                    'x0': 0, 'y0': 0,
-                    'rows': [
-                        ''.join(chr(97 + int(tile)) for tile in row)
-                        for row in lvl.grid
-                    ],
-                })
-                s.map_key_sent = map_key
             if s.profiler:
                 started = time.perf_counter()
                 try:
@@ -1208,14 +1186,7 @@ class GameServer:
                 return
             half_w = max(5, min(MAX_HALF_W, int(hello.get('half_w', 30))))
             half_h = max(5, min(MAX_HALF_H, int(hello.get('half_h', 12))))
-            role = hello.get('role')
-            if role is not None and role not in BOT_ROLE_KITS:
-                raise ValueError(f'неизвестная роль: {role}')
-            full_map_access = hello.get('full_map') is True
-            session = self.join(
-                name, writer, half_w, half_h, role=role,
-                full_map_access=full_map_access,
-            )
+            session = self.join(name, writer, half_w, half_h)
             log.info('%s подключился (%s)', name, peer)
             self.welcome(session)
             self.broadcast({'t': 'info', 'text': f'{name} вошёл в игру.'})
