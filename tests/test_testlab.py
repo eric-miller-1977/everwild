@@ -12,7 +12,7 @@ if str(ROOT_DIR) not in sys.path:
 from testlab.agent import RandomAgent
 from testlab.checks import check_state
 from testlab.report import AgentMetrics, format_report
-from testlab.runner import JsonlRecorder, build_parser
+from testlab.runner import JsonlRecorder, build_parser, _state_summary
 
 
 def make_state():
@@ -187,7 +187,7 @@ def test_agent_metrics_track_observed_progress_and_action_attempts():
     moved["me"]["kills"] = 1
     moved["entities"] = [
         {"x": 12, "y": 10, "name": "Wolf", "kind": "enemy", "hp": 3, "maxhp": 3},
-        {"x": 9, "y": 10, "name": "Villager", "kind": "npc", "hp": 5, "maxhp": 5},
+        {"x": 9, "y": 10, "name": "Villager", "kind": "peaceful", "att": "friendly", "hp": 5, "maxhp": 5},
     ]
     metrics.observe_state(moved)
     metrics.observe_dialogue({"kind": "npc"})
@@ -198,7 +198,7 @@ def test_agent_metrics_track_observed_progress_and_action_attempts():
     assert summary["attacks_attempted"] == 1
     assert summary["hostile_entities_seen"] == 1
     assert summary["npc_entities_seen"] == 1
-    assert summary["npc_dialogues"] == 1
+    assert summary["npc_dialogue_packets"] == 1
     assert summary["kills_gained"] == 1
     assert summary["avg_ack_ms"] == 12.5
 
@@ -259,3 +259,51 @@ def test_testlab_does_not_expose_manual_record_path_option():
     args = build_parser().parse_args([])
 
     assert not hasattr(args, "record")
+
+
+
+def test_state_summary_records_compact_visible_entity_details():
+    state = make_state()
+    state["entities"] = [
+        {
+            "name": "Wolf",
+            "kind": "enemy",
+            "x": 12,
+            "y": 9,
+            "hp": 3,
+            "maxhp": 5,
+            "att": "hostile",
+            "angry": False,
+        }
+    ]
+
+    summary = _state_summary(state)
+
+    assert summary["entities"] == 1
+    assert summary["visible_entities"] == [
+        {
+            "name": "Wolf",
+            "kind": "enemy",
+            "x": 12,
+            "y": 9,
+            "hp": 3,
+            "maxhp": 5,
+            "attitude": "hostile",
+            "angry": False,
+        }
+    ]
+    assert summary["visible_entities_truncated"] == 0
+
+
+def test_state_summary_caps_large_visible_entity_lists():
+    state = make_state()
+    state["entities"] = [
+        {"name": f"Entity{i}", "kind": "enemy", "x": i, "y": 1, "hp": 1, "maxhp": 1}
+        for i in range(105)
+    ]
+
+    summary = _state_summary(state)
+
+    assert summary["entities"] == 105
+    assert len(summary["visible_entities"]) == 100
+    assert summary["visible_entities_truncated"] == 5

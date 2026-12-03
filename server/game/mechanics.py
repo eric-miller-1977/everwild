@@ -29,8 +29,12 @@ def hit(attacker, defender):
     dmg = max(1, dmg - getattr(defender, 'armor', 0))
     if hasattr(defender, 'skills'):
         dmg = max(1, dmg - defender.skills.get('thick_skin', 0))
-    defender.hp -= dmg
-    return dmg
+    # Dead entities cannot receive further damage. Keep HP in the valid range
+    # and report only the damage that was actually applied.
+    current_hp = max(0, defender.hp)
+    applied_damage = min(current_hp, dmg)
+    defender.hp = current_hp - applied_damage
+    return applied_damage
 
 
 def has_los(grid, x0, y0, x1, y1):

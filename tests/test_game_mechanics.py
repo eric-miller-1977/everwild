@@ -14,6 +14,7 @@ from husbandry import (  # noqa: E402
     advance_livestock, buy_livestock, collect_livestock, feed_livestock,
 )
 from inventory import Inventory  # noqa: E402
+from mechanics import hit  # noqa: E402
 from leveling import gain_xp, xp_to_next  # noqa: E402
 from skills import spend_skill_point  # noqa: E402
 from trading import (  # noqa: E402
@@ -306,3 +307,18 @@ def test_collect_unready_livestock_does_not_add_product(player):
     state["world"].entities.append(animal)
     assert collect_livestock(state, animal).startswith("Животное голодно.")
     assert player.inventory.count("milk") == 0
+
+
+
+def test_hit_clamps_hp_and_does_not_damage_an_already_dead_defender(monkeypatch):
+    import mechanics
+
+    monkeypatch.setattr(mechanics.RNG, "randint", lambda _low, _high: 4)
+    attacker = SimpleNamespace(atk=(4, 4), weapon=0, skills={})
+    defender = SimpleNamespace(hp=2, armor=0, skills={})
+
+    assert hit(attacker, defender) == 2
+    assert defender.hp == 0
+
+    assert hit(attacker, defender) == 0
+    assert defender.hp == 0
