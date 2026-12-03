@@ -51,6 +51,7 @@ from config import (GLYPH, GRASS, OPAQUE, RNG, SIGHT, STAIRS_DOWN, STAIRS_UP,
                     WALKABLE)
 from data import (BOT_ROLE_KITS, CROP_SEED_TO_ID, CROPS, FOOD_RECIPES,
                   ITEMS, QUESTS, SKILLS)
+import entities
 from entities import Player
 from leveling import gain_xp, xp_to_next
 from logic import (MODE_EXPLORE, _advance_crops, _ambient_step,
