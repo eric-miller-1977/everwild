@@ -285,3 +285,12 @@ def test_server_resends_full_static_map_after_level_change(game, session):
     assert session.map_key_sent != first_key
     assert map_events[0]["level"]["name"] == "Test dungeon"
     assert map_events[0]["rows"] == ["cd", "dc"]
+
+
+
+def test_regular_session_does_not_receive_full_static_map(game, session):
+    session.writer.messages.clear()
+
+    game.flush(session)
+
+    assert not any(message["t"] == "map" for message in session.writer.messages)
