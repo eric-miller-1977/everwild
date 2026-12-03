@@ -31,7 +31,7 @@ MELEE_REACH = {
     "sword": 1,
 }
 RANGED_REACH = {"bow": 5, "crossbow": 6, "stone_weapon": 4}
-COMBAT_TARGET_MEMORY_SECONDS = 2.0
+COMBAT_TARGET_MEMORY_SECONDS = 6.0
 
 # Keep these minimums in sync with server/server.py COOLDOWN.
 ACTION_COOLDOWNS = {"move": 0.12, "attack": 0.45, "tool": 0.3, "farm": 0.3}
@@ -845,6 +845,7 @@ class AutoPlayer:
         inventory = self._inventory(me)
         px, py = int(me.get("x", 0)), int(me.get("y", 0))
         if packet.get("dead") or int(me.get("hp", 0)) <= 0:
+            self._clear_combat_target()
             self.current_goal = None
             self.stats["deaths"] += 1
             return {"t": "respawn"}
