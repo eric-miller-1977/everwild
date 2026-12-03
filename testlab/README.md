@@ -5,16 +5,17 @@ protocol as a normal player; it is not an NPC and does not modify the game serve
 
 ## Quick start
 
-Start a local server in one terminal:
+Start a local server in one terminal from the repository root:
 
 ~~~sh
-python server/server.py --host 127.0.0.1 --port 7777 --seed 12345
+cd server
+./server.py --host 127.0.0.1 --port 7777 --seed 12345
 ~~~
 
 Run one virtual player from the repository root in another terminal:
 
 ~~~sh
-python -m testlab --agents 1 --duration 120 --seed 67890 --world-seed 12345
+./testlab.py --agents 1 --duration 120 --seed 67890 --world-seed 12345
 ~~~
 
 The run writes testlab.jsonl in the current directory. The world seed is configured
@@ -24,7 +25,7 @@ the seed option controls the test agents' deterministic random choices.
 Once a single-agent run is clean, increase concurrency:
 
 ~~~sh
-python -m testlab --agents 10 --duration 300 --seed 67890 --world-seed 12345
+./testlab.py --agents 10 --duration 300 --seed 67890 --world-seed 12345
 ~~~
 
 The first version allows 1–100 simultaneous virtual players. Start small: a large
