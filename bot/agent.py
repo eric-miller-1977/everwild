@@ -387,7 +387,7 @@ class AutoPlayer:
             self.stats["move_succeeded"] += 1
             previous_map_key = self.map_key
             self._known_map()
-            if previous_map_key == self.map_key:
+            if previous_map_key is None or previous_map_key == self.map_key:
                 self.position_visits[new_pos] += 1
             self.last_move_direction = (
                 new_pos[0] - old_pos[0], new_pos[1] - old_pos[1]
@@ -919,11 +919,19 @@ class AutoPlayer:
         navigation = json.dumps(dict(self.navigator.stats), ensure_ascii=False,
                                 sort_keys=True)
         me = (self.state or {}).get("me", {})
+        map_summary = "-"
+        if self.exploration_map is not None:
+            visited = sum(1 for count in self.position_visits.values() if count)
+            map_summary = (
+                f"{len(self.exploration_map.cells)}/{self.exploration_map.total_cells} "
+                f"visited={visited}"
+            )
         print(
             f"[bot] {elapsed:.1f}s actions={self.actions} "
             f"pos=({me.get('x', '?')},{me.get('y', '?')}) "
             f"hp={me.get('hp', '?')}/{me.get('maxhp', '?')} "
             f"level={me.get('level', '?')} kills={me.get('kills', '?')} "
+            f"map={map_summary} "
             f"role={self.role} state={self.behavior_state} "
             f"goal={self.current_goal or '-'} "
             f"goal_scores={json.dumps(self.goal_scores, ensure_ascii=False)} "
