@@ -52,7 +52,7 @@ duplicated into the event log, keeping long runs manageable.
   restores the original role and inventory.
 - `--max-actions N`: stop after N actions; zero means unlimited.
 - `--report-interval SEC`: status report interval (default 30).
-- `--action-delay SEC`: delay between actions (default 0.5).
+- `--action-delay SEC`: minimum pause between actions outside combat (default 0.5). While a hostile is visible, the bot uses the server's action cooldowns instead: 0.12 s for movement and 0.45 s for attacks.
 - `--debug CATEGORIES`: comma-separated diagnostic categories or `all`.
 - `--events PATH`: append telemetry to a JSONL file.
 - `--watch`: display the live game view instead of periodic console reports.
