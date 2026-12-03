@@ -31,6 +31,7 @@ MELEE_REACH = {
     "sword": 1,
 }
 RANGED_REACH = {"bow": 5, "crossbow": 6, "stone_weapon": 4}
+COMBAT_TARGET_MEMORY_SECONDS = 6.0
 
 # Keep these minimums in sync with server/server.py COOLDOWN.
 ACTION_COOLDOWNS = {"move": 0.12, "attack": 0.45, "tool": 0.3, "farm": 0.3}
@@ -122,7 +123,10 @@ class AutoPlayer:
         self.exploration_map = None
         self.map_key = None
         self.exploration_target = None
-        self.missed_targets = {}
+        self.combat_target_signature = None
+        self.combat_target_position = None
+        self.combat_target_snapshot = None
+        self.combat_target_last_seen = 0.0
         self.current_goal = None
         self.goal_scores = {}
         self.packet_logs = []
@@ -229,6 +233,9 @@ class AutoPlayer:
         if pending:
             hit_line = next((line for line in logs if line.startswith("Ты бьёшь:")), None)
             miss_line = next((line for line in logs if line == "В той стороне никого."), None)
+            kills_now = int(state.get("me", {}).get("kills", 0))
+            if kills_now > int(pending.get("player_kills", kills_now)):
+                self._clear_combat_target()
             target = None
             if pending.get("target_name"):
                 target = next((
@@ -242,9 +249,8 @@ class AutoPlayer:
                 outcome = "hit" if target else "hit_or_target_killed_or_out_of_view"
             elif miss_line:
                 outcome = "miss"
-                key = (pending.get("target_name"), pending.get("target_x"),
-                       pending.get("target_y"))
-                self.missed_targets[key] = time.monotonic() + 0.5
+                # A miss is feedback about aim, not a reason to abandon the
+                # target. Re-evaluate its current position on the next turn.
                 self.stats["attack_miss"] += 1
             else:
                 outcome = "no_confirming_server_log"
@@ -514,21 +520,76 @@ class AutoPlayer:
             return weapon
         return "sword" if inventory.get("sword", 0) else None
 
+    @staticmethod
+    def _hostile_signature(entity):
+        """Stable-enough identity for protocol entities (which have no ID yet)."""
+        return (entity.get("name"), entity.get("kind"), entity.get("ch"))
+
+    def _clear_combat_target(self):
+        self.combat_target_signature = None
+        self.combat_target_position = None
+        self.combat_target_snapshot = None
+        self.combat_target_last_seen = 0.0
+
+    def _lock_combat_target(self, target):
+        self.combat_target_signature = self._hostile_signature(target)
+        self.combat_target_position = (int(target["x"]), int(target["y"]))
+        self.combat_target_snapshot = dict(target)
+        self.combat_target_last_seen = time.monotonic()
+
     def _nearest_hostile(self, me, entities):
-        px, py = int(me["x"]), int(me["y"])
+        """Keep the first discovered hostile as the active target until it is gone."""
         now = time.monotonic()
-        self.missed_targets = {
-            key: expires for key, expires in self.missed_targets.items()
-            if expires > now
-        }
         targets = [
-            e for e in entities
-            if e.get("att") == "hostile" and int(e.get("hp", 0)) > 0
-            and e.get("kind") not in ("chest", "livestock")
-            and (e.get("name"), int(e["x"]), int(e["y"])) not in self.missed_targets
+            entity for entity in entities
+            if entity.get("att") == "hostile"
+            and int(entity.get("hp", 0)) > 0
+            and entity.get("kind") not in ("chest", "livestock")
         ]
-        return min(targets, key=lambda e: self._distance(
-            (px, py), (int(e["x"]), int(e["y"]))), default=None)
+
+        if self.combat_target_signature is not None:
+            matching = [
+                entity for entity in targets
+                if self._hostile_signature(entity) == self.combat_target_signature
+            ]
+            if matching:
+                # If several creatures share a name/type, follow the one closest
+                # to the last position of the locked creature.
+                previous = self.combat_target_position
+                target = min(
+                    matching,
+                    key=lambda entity: self._distance(
+                        previous, (int(entity["x"]), int(entity["y"]))
+                    ) if previous else 0,
+                )
+                self._lock_combat_target(target)
+                return target
+
+            # If the target briefly leaves the viewport, continue toward its
+            # last known location rather than switching to another creature.
+            if (self.combat_target_snapshot is not None
+                    and now - self.combat_target_last_seen <= COMBAT_TARGET_MEMORY_SECONDS):
+                remembered = dict(self.combat_target_snapshot)
+                remembered["x"], remembered["y"] = self.combat_target_position
+                remembered["_remembered"] = True
+                return remembered
+
+            self._clear_combat_target()
+
+        if not targets:
+            return None
+
+        # The server preserves level entity order in the state packet. Taking
+        # the first hostile makes acquisition deterministic and prevents
+        # the bot from constantly changing its mind toward a nearer enemy.
+        target = targets[0]
+        self._lock_combat_target(target)
+        self._debug(
+            "combat",
+            f"locked first hostile={target.get('name') or target.get('kind')} "
+            f"at=({target.get('x')},{target.get('y')})",
+        )
+        return target
 
     def _resource_target(self, me):
         cells, _ = self._known_map()
@@ -784,6 +845,7 @@ class AutoPlayer:
         inventory = self._inventory(me)
         px, py = int(me.get("x", 0)), int(me.get("y", 0))
         if packet.get("dead") or int(me.get("hp", 0)) <= 0:
+            self._clear_combat_target()
             self.current_goal = None
             self.stats["deaths"] += 1
             return {"t": "respawn"}
@@ -834,7 +896,7 @@ class AutoPlayer:
             weapon = me.get("weapon") or best_weapon or "sword"
             reach = RANGED_REACH.get(weapon, MELEE_REACH.get(weapon, 1))
             distance = math.hypot(dx, dy)
-            if distance <= reach + 0.5:
+            if not hostile.get("_remembered") and distance <= reach + 0.5:
                 combat_action = {"t": "attack", "angle": self._angle(dx, dy)}
                 combat_score = 116.0
             else:
@@ -842,6 +904,13 @@ class AutoPlayer:
                 combat_action = ({"t": "move", "dx": step[0], "dy": step[1]}
                                  if step else None)
                 combat_score = 96.0
+            self._debug(
+                "combat",
+                f"target={hostile.get('name') or hostile.get('kind')} "
+                f"pos=({hostile.get('x')},{hostile.get('y')}) "
+                f"distance={distance:.2f} weapon={weapon} reach={reach} "
+                f"remembered={bool(hostile.get('_remembered'))} action={combat_action}",
+            )
             if combat_action:
                 if best_weapon and me.get("weapon") != best_weapon:
                     combat_action = {"t": "equip", "item": best_weapon}
@@ -1025,6 +1094,7 @@ class AutoPlayer:
                             "weapon": me.get("weapon"),
                             "angle": float(action.get("angle", 0.0)),
                             "player_hp": me.get("hp"),
+                            "player_kills": me.get("kills", 0),
                             "req_id": req_id,
                         }
                         if self.combat_debug:
