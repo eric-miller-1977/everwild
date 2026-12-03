@@ -11,6 +11,7 @@ if str(ROOT_DIR) not in sys.path:
 from testlab.agent import RandomAgent
 from testlab.checks import check_state
 from testlab.report import AgentMetrics, format_report
+from testlab.runner import build_parser
 
 
 def make_state():
@@ -231,3 +232,10 @@ def test_human_report_labels_attempts_and_shows_agent_metrics():
     assert "Interact:" in report
     assert "Lab001" in report
     assert "not proof of success" in report
+
+
+
+def test_testlab_does_not_offer_jsonl_recording_option():
+    args = build_parser().parse_args([])
+
+    assert not hasattr(args, "record")
