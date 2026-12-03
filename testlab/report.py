@@ -99,6 +99,8 @@ class AgentMetrics:
             "respawns_attempted": self.action_counts["respawn"],
             "min_hp": self.min_hp,
             "kills_gained": kills_delta,
+            "ack_total_ms": round(self.response_total_ms, 2),
+            "ack_samples": self.response_count,
             "avg_ack_ms": round(response_avg, 2) if response_avg is not None else None,
             "max_ack_ms": round(self.response_max_ms, 2) if self.response_count else None,
         }
@@ -124,14 +126,15 @@ def format_report(results: list[dict[str, Any]], duration: float) -> str:
         result["name"] for result in results
         if result.get("metrics", {}).get("movement_stalled")
     ]
-    latencies = [
-        result["metrics"]["avg_ack_ms"]
+    ack_total_ms = sum(
+        result.get("metrics", {}).get("ack_total_ms", 0.0)
         for result in results
-        if result.get("metrics", {}).get("avg_ack_ms") is not None
-    ]
-    avg_ack = (
-        sum(latencies) / len(latencies) if latencies else None
     )
+    ack_samples = sum(
+        result.get("metrics", {}).get("ack_samples", 0)
+        for result in results
+    )
+    avg_ack = ack_total_ms / ack_samples if ack_samples else None
     max_ack_values = [
         result["metrics"]["max_ack_ms"]
         for result in results
