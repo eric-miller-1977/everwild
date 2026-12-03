@@ -90,15 +90,6 @@ def _my_livestock(state):
 # делает ферму личной у каждого игрока без правки husbandry.py.
 husbandry.owned_livestock = _my_livestock
 
-def scaled_tick_interval(base_tick, speed):
-    """Return the real-time delay between ticks for a world-speed multiplier."""
-    if not math.isfinite(base_tick) or base_tick <= 0:
-        raise ValueError('длина базового тика должна быть конечной и больше нуля')
-    if not math.isfinite(speed) or speed <= 0:
-        raise ValueError('скорость мира должна быть конечной и больше нуля')
-    return base_tick / speed
-
-
 PROTOCOL_VERSION = 1
 MAX_LINE = 64 * 1024
 MAX_NAME = 20
@@ -1247,7 +1238,6 @@ def main():
     ap.add_argument('--port', type=int, default=7777)
     ap.add_argument('--seed', default=None, help='seed мира (по умолчанию случайный)')
     ap.add_argument('--tick', type=float, default=0.6, help='длина игрового тика, сек')
-    ap.add_argument('--speed', type=float, default=1.0, help='множитель скорости симуляции мира (например, 2 или 5)')
     ap.add_argument('--profile', action='store_true',
                     help='периодически выводить метрики производительности')
     ap.add_argument('--profile-interval', type=float, default=60.0,
@@ -1257,11 +1247,6 @@ def main():
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(message)s')
     if args.profile_interval <= 0:
         ap.error('--profile-interval должен быть больше нуля')
-    try:
-        tick_seconds = scaled_tick_interval(args.tick, args.speed)
-    except ValueError as exc:
-        ap.error(str(exc))
-
     seed = args.seed if args.seed is not None else random.randint(1, 10 ** 9)
     try:
         seed = int(seed)
@@ -1269,10 +1254,8 @@ def main():
         pass
     RNG.seed(seed)
     log.info('Seed мира: %s', seed)
-    game = GameServer(tick=tick_seconds, profile=args.profile,
+    game = GameServer(tick=args.tick, profile=args.profile,
                       profile_interval=args.profile_interval)
-    log.info('Скорость мира: %.2fx (игровой тик %.3f с)',
-             args.speed, tick_seconds)
     if args.profile:
         log.info('Профилирование включено (интервал %.1f с).', args.profile_interval)
     try:
