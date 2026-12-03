@@ -75,20 +75,12 @@ def _open(cell, cells, walkable, blocked):
 
 
 def can_step(start, destination, cells, walkable, blocked=()):
-    """Check a one-cell move, disallowing diagonal corner cutting."""
+    """Match the server: a move is legal when its adjacent destination is open."""
     dx = destination[0] - start[0]
     dy = destination[1] - start[1]
     if max(abs(dx), abs(dy)) != 1:
         return False
-    blocked = set(blocked)
-    if not _open(destination, cells, walkable, blocked):
-        return False
-    if dx and dy:
-        side_x = (start[0] + dx, start[1])
-        side_y = (start[0], start[1] + dy)
-        return (_open(side_x, cells, walkable, blocked)
-                and _open(side_y, cells, walkable, blocked))
-    return True
+    return _open(destination, cells, walkable, set(blocked))
 
 
 def find_path(start, goals, cells, walkable, blocked=()):
@@ -127,6 +119,59 @@ def find_path(start, goals, cells, walkable, blocked=()):
         current = parent[current]
     path.reverse()
     return path
+
+
+def farthest_reachable(start, cells, walkable, blocked=(), min_distance=12,
+                       visits=None, avoid=(), avoid_radius=12):
+    """Choose a distant reachable destination using the server's movement rules.
+
+    A breadth-first search measures actual route length, not straight-line
+    distance. Previously completed destinations can be avoided so later trips
+    explore a different region instead of oscillating between two endpoints.
+    """
+    blocked = set(blocked)
+    blocked.discard(start)
+    distances = {start: 0}
+    todo = deque([start])
+    while todo:
+        current = todo.popleft()
+        for dx, dy in DIRECTIONS:
+            nxt = (current[0] + dx, current[1] + dy)
+            if nxt in distances or not can_step(
+                    current, nxt, cells, walkable, blocked):
+                continue
+            distances[nxt] = distances[current] + 1
+            todo.append(nxt)
+
+    candidates = {
+        cell for cell, distance in distances.items()
+        if cell != start and distance >= max(1, int(min_distance))
+    }
+    if not candidates:
+        candidates = set(distances) - {start}
+    if not candidates:
+        return None
+
+    avoided = tuple(avoid)
+    if avoided:
+        fresh = {
+            cell for cell in candidates
+            if all(max(abs(cell[0] - old[0]), abs(cell[1] - old[1]))
+                   > avoid_radius for old in avoided)
+        }
+        if fresh:
+            candidates = fresh
+
+    farthest_distance = max(distances[cell] for cell in candidates)
+    farthest = [
+        cell for cell in candidates
+        if distances[cell] == farthest_distance
+    ]
+    visits = visits or {}
+    return min(
+        farthest,
+        key=lambda cell: (int(visits.get(cell, 0)), cell[1], cell[0]),
+    )
 
 
 class Navigator:
