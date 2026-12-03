@@ -148,7 +148,7 @@ def test_exploration_map_remembers_terrain_outside_the_current_view():
     agent.state = {
         **agent.state,
         "me": {**agent.state["me"], "x": 7, "y": 2},
-        "view": {"x0": 5, "y0": 0, "rows": ["bbbbb"] * 4},
+        "view": {"x0": 5, "y0": 0, "rows": ["BBBBB"] * 4},
     }
     merged_cells, _ = agent._known_map()
 
