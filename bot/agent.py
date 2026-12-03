@@ -31,6 +31,18 @@ MELEE_REACH = {
     "sword": 1,
 }
 RANGED_REACH = {"bow": 5, "crossbow": 6, "stone_weapon": 4}
+
+# Keep these minimums in sync with server/server.py COOLDOWN.
+ACTION_COOLDOWNS = {"move": 0.12, "attack": 0.45, "tool": 0.3, "farm": 0.3}
+DEFAULT_ACTION_COOLDOWN = 0.2
+
+
+def action_delay_for(action_type, configured_delay, hostile_visible):
+    """Use server cooldowns during combat; keep the configured pause elsewhere."""
+    cooldown = ACTION_COOLDOWNS.get(action_type, DEFAULT_ACTION_COOLDOWN)
+    return cooldown if hostile_visible else max(float(configured_delay), cooldown)
+
+
 DEBUG_CATEGORIES = frozenset({
     "goal", "movement", "combat", "survival", "exploration", "inventory",
 })
@@ -232,7 +244,7 @@ class AutoPlayer:
                 outcome = "miss"
                 key = (pending.get("target_name"), pending.get("target_x"),
                        pending.get("target_y"))
-                self.missed_targets[key] = time.monotonic() + 4.0
+                self.missed_targets[key] = time.monotonic() + 0.5
                 self.stats["attack_miss"] += 1
             else:
                 outcome = "no_confirming_server_log"
@@ -737,7 +749,13 @@ class AutoPlayer:
         best = max(candidates, key=lambda item: item["score"])
         current = next((item for item in candidates
                         if item["key"] == self.current_goal), None)
-        if current and current["score"] >= best["score"] - 9.0:
+        # A visible hostile interrupts exploration, hunting, and gathering even
+        # when their utility scores are within the normal goal-switch margin.
+        # Healing may keep its place when it is already the active goal.
+        if (current and best["name"] == "combat"
+                and current["name"] != "survival"):
+            chosen = best
+        elif current and current["score"] >= best["score"] - 9.0:
             chosen = current
         else:
             chosen = best
@@ -818,7 +836,6 @@ class AutoPlayer:
             if combat_action:
                 if best_weapon and me.get("weapon") != best_weapon:
                     combat_action = {"t": "equip", "item": best_weapon}
-                combat_score -= max(0.0, 0.65 - hp_ratio) * 58.0
                 target_key = (hostile.get("name") or hostile.get("kind") or "hostile",
                               int(hostile["x"]), int(hostile["y"]))
                 candidates.append({
@@ -1019,8 +1036,6 @@ class AutoPlayer:
                 self.net.send(req_id=req_id, **action)
                 self.actions += 1
                 self.stats[action["t"]] += 1
-                if self.action_delay:
-                    time.sleep(self.action_delay)
                 if not self._wait_for_state(req_id=req_id):
                     break
                 self._record_action_result(action, before_state, self.state)
@@ -1036,6 +1051,17 @@ class AutoPlayer:
                         before_hp=before_me.get("hp"), after_hp=after_me.get("hp"),
                         dead=self.state.get("dead", False),
                     )
+                hostile_visible = any(
+                    entity.get("att") == "hostile"
+                    and int(entity.get("hp", 0)) > 0
+                    and entity.get("kind") not in ("chest", "livestock")
+                    for entity in self.state.get("entities", [])
+                )
+                delay = action_delay_for(
+                    action.get("t"), self.action_delay, hostile_visible,
+                )
+                if delay:
+                    time.sleep(delay)
                 self._report()
         except KeyboardInterrupt:
             self._emit("[bot] stopped by user")
