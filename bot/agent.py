@@ -1065,9 +1065,14 @@ class AutoPlayer:
         if frontier_step:
             self._debug("exploration", f"frontier_step={frontier_step} from=({px},{py})")
         if frontier_step:
+            full_map_mode = bool(
+                self.exploration_map and self.exploration_map.complete
+            )
             candidates.append({
-                "key": "explore:frontier", "name": "explore",
-                "score": 31.0,
+                "key": ("explore:long_trip" if full_map_mode
+                        else "explore:frontier"),
+                "name": "explore",
+                "score": 67.0 if full_map_mode else 31.0,
                 "action": {"t": "move", "dx": frontier_step[0],
                            "dy": frontier_step[1]},
             })
