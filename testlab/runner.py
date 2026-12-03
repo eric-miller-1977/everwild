@@ -1,0 +1,234 @@
+"""CLI runner for seeded black-box Everwild test sessions."""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import time
+from pathlib import Path
+from typing import Any
+
+from .agent import RandomAgent
+from .checks import check_state
+from .protocol import GameConnection
+
+
+class JsonlRecorder:
+    def __init__(self, path: str) -> None:
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._file = self.path.open("w", encoding="utf-8")
+        self._lock = asyncio.Lock()
+
+    async def write(self, event: str, **payload: Any) -> None:
+        record = {"time": time.time(), "event": event, **payload}
+        line = json.dumps(record, ensure_ascii=False, separators=(",", ":"), default=str)
+        async with self._lock:
+            self._file.write(line + "\n")
+            self._file.flush()
+
+    def close(self) -> None:
+        self._file.close()
+
+
+def _state_summary(state: dict[str, Any]) -> dict[str, Any]:
+    me = state.get("me") or {}
+    level = state.get("level") or {}
+    return {
+        "tick": state.get("tick"),
+        "level": level.get("name"),
+        "depth": level.get("depth"),
+        "x": me.get("x"),
+        "y": me.get("y"),
+        "hp": me.get("hp"),
+        "maxhp": me.get("maxhp"),
+        "gold": me.get("gold"),
+        "kills": me.get("kills"),
+        "entities": len(state.get("entities") or []),
+    }
+
+
+async def run_agent(
+    index: int,
+    args: argparse.Namespace,
+    recorder: JsonlRecorder,
+) -> dict[str, Any]:
+    name = f"{args.name_prefix}{index:03d}"
+    agent = RandomAgent(args.seed + index)
+    connection = GameConnection(args.host, args.port, name)
+    result: dict[str, Any] = {
+        "name": name,
+        "actions": 0,
+        "states": 0,
+        "errors": 0,
+        "violations": 0,
+        "connected": False,
+    }
+
+    try:
+        await connection.connect()
+        result["connected"] = True
+        await recorder.write(
+            "agent_connected",
+            agent=name,
+            protocol=connection.welcome.get("version") if connection.welcome else None,
+            agent_seed=args.seed + index,
+            initial_state=_state_summary(connection.state or {}),
+        )
+        for violation in check_state(connection.state or {}):
+            result["violations"] += 1
+            await recorder.write("violation", agent=name, action=0, message=violation)
+
+        deadline = time.monotonic() + args.duration
+        while time.monotonic() < deadline:
+            if connection.state is None or connection.welcome is None:
+                raise RuntimeError("connection has no initial state")
+            action = agent.choose_action(connection.state, connection.welcome)
+            req_id = connection.next_request_id()
+            await recorder.write(
+                "action",
+                agent=name,
+                req_id=req_id,
+                payload=action,
+            )
+
+            try:
+                messages = await connection.perform(action, req_id)
+            except (OSError, ConnectionError, TimeoutError, RuntimeError) as exc:
+                result["errors"] += 1
+                await recorder.write("agent_error", agent=name, req_id=req_id, message=str(exc))
+                break
+
+            result["actions"] += 1
+            for message in messages:
+                kind = message.get("t")
+                if kind == "dialog":
+                    agent.dialogue = message if message.get("kind") == "npc" else None
+                elif kind == "dialog_end":
+                    agent.dialogue = None
+                elif kind == "error":
+                    code = message.get("code")
+                    if code not in ("cooldown", "player_dead"):
+                        result["errors"] += 1
+                        await recorder.write(
+                            "server_error",
+                            agent=name,
+                            req_id=message.get("req_id"),
+                            code=code,
+                            message=message.get("text"),
+                        )
+                elif kind == "state":
+                    result["states"] += 1
+                    violations = check_state(message)
+                    for violation in violations:
+                        result["violations"] += 1
+                        await recorder.write(
+                            "violation",
+                            agent=name,
+                            req_id=req_id,
+                            message=violation,
+                            state=_state_summary(message),
+                        )
+                    await recorder.write(
+                        "state",
+                        agent=name,
+                        req_id=req_id,
+                        snapshot=_state_summary(message),
+                        violations=violations,
+                    )
+
+            await asyncio.sleep(args.interval)
+    except Exception as exc:
+        result["errors"] += 1
+        await recorder.write("agent_error", agent=name, message=f"{type(exc).__name__}: {exc}")
+    finally:
+        await connection.close()
+        await recorder.write("agent_summary", **result)
+
+    return result
+
+
+async def run_testlab(args: argparse.Namespace) -> int:
+    recorder = JsonlRecorder(args.record)
+    await recorder.write(
+        "run_start",
+        host=args.host,
+        port=args.port,
+        agents=args.agents,
+        duration=args.duration,
+        interval=args.interval,
+        agent_seed=args.seed,
+        world_seed=args.world_seed,
+        name_prefix=args.name_prefix,
+    )
+    try:
+        results = await asyncio.gather(
+            *(run_agent(index, args, recorder) for index in range(1, args.agents + 1))
+        )
+        totals = {
+            key: sum(result[key] for result in results)
+            for key in ("actions", "states", "errors", "violations")
+        }
+        await recorder.write("run_summary", agents=results, totals=totals)
+    finally:
+        recorder.close()
+
+    print(f"Test Lab: {args.agents} agent(s), {args.duration:.1f}s")
+    for result in results:
+        print(
+            f"  {result['name']}: connected={result['connected']} "
+            f"actions={result['actions']} states={result['states']} "
+            f"errors={result['errors']} violations={result['violations']}"
+        )
+    print(
+        f"Total: actions={totals['actions']} states={totals['states']} "
+        f"errors={totals['errors']} violations={totals['violations']}"
+    )
+    print(f"Log: {args.record}")
+    return 1 if totals["errors"] or totals["violations"] else 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Everwild Test Lab — seeded black-box network test clients"
+    )
+    parser.add_argument("--host", default="127.0.0.1", help="server address")
+    parser.add_argument("--port", type=int, default=7777, help="server TCP port")
+    parser.add_argument("--agents", type=int, default=1, help="number of virtual players (1..100)")
+    parser.add_argument("--duration", type=float, default=60.0, help="test duration per agent, seconds")
+    parser.add_argument("--interval", type=float, default=0.5, help="delay between actions, seconds")
+    parser.add_argument("--seed", type=int, default=12345, help="deterministic agent RNG seed")
+    parser.add_argument(
+        "--world-seed",
+        default=None,
+        help="optional server world seed, recorded as run metadata (does not configure the server)",
+    )
+    parser.add_argument("--name-prefix", default="Lab", help="prefix for virtual player names")
+    parser.add_argument("--record", default="testlab.jsonl", help="JSONL event log path")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not 1 <= args.agents <= 100:
+        parser.error("--agents must be between 1 and 100")
+    if args.duration <= 0:
+        parser.error("--duration must be greater than zero")
+    if args.interval < 0.1:
+        parser.error("--interval must be at least 0.1 seconds")
+    if not 1 <= args.port <= 65535:
+        parser.error("--port must be between 1 and 65535")
+    if not args.name_prefix or len(args.name_prefix) + 3 > 20:
+        parser.error("--name-prefix must be non-empty and leave room for a 3-digit suffix")
+    if not args.name_prefix.isprintable():
+        parser.error("--name-prefix must contain printable characters")
+    try:
+        return asyncio.run(run_testlab(args))
+    except KeyboardInterrupt:
+        print("\nTest Lab interrupted.")
+        return 130
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

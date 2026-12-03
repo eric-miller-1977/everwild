@@ -1,0 +1,59 @@
+# Everwild Test Lab
+
+Test Lab is a separate black-box test client. It connects through the same TCP/JSONL
+protocol as a normal player; it is not an NPC and does not modify the game server.
+
+## Quick start
+
+Start a local server in one terminal:
+
+~~~sh
+python server/server.py --host 127.0.0.1 --port 7777 --seed 12345
+~~~
+
+Run one virtual player from the repository root in another terminal:
+
+~~~sh
+python -m testlab --agents 1 --duration 120 --seed 67890 --world-seed 12345
+~~~
+
+The run writes testlab.jsonl in the current directory. The world seed is configured
+when starting the server. The world-seed option only records that value in the log;
+the seed option controls the test agents' deterministic random choices.
+
+Once a single-agent run is clean, increase concurrency:
+
+~~~sh
+python -m testlab --agents 10 --duration 300 --seed 67890 --world-seed 12345
+~~~
+
+The first version allows 1–100 simultaneous virtual players. Start small: a large
+agent count is a load test and can materially affect a development server.
+
+## What it does
+
+- Performs the normal hello handshake and checks the protocol version.
+- Chooses constrained, seeded actions: movement into currently visible walkable
+  cells, attacks against nearby hostile entities, nearby interactions, healing
+  with an available potion, dialogue choices, waiting, and respawning.
+- Waits for each matching request acknowledgement before sending the next action.
+- Checks every received state snapshot for basic invariants: player HP bounds,
+  map coordinates, non-negative gold, inventory entry shape/counts, and visible
+  entity/player coordinates and HP.
+- Records actions, compact state summaries, protocol/server errors, violations,
+  seeds, and per-agent totals as JSON Lines.
+
+## Current limits
+
+This is intentionally a first-stage black-box harness. It can only verify data
+visible in a normal player's state packets. It cannot prove that hidden server
+state is correct, that an item was not created from nowhere, or that an unseen
+entity is not stuck. It does not yet include an authoritative server-side oracle,
+server performance metrics, automated replay, or specialized farming/economy
+scenarios. Those can be added after the first real runs show which checks and
+workloads are most useful.
+
+The log records the random seed and the action sequence. To reproduce a run as
+closely as possible, start the server with the same world seed and rerun Test Lab
+with the same agent seed, agent count, duration, and interval. Game tick timing and
+other players can still make a run diverge.
