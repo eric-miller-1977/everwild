@@ -35,7 +35,6 @@ python3 client.py 192.168.1.10 7777 --name Player1
 python3 client.py 192.168.1.10 7777 --name Player1 --ui-dir /path/to/client_ui
 ~~~
 
-Автономный игровой тестировщик вынесен в отдельное приложение. Его запуск и параметры описаны в [`../bot/README.md`](../bot/README.md); обычный клиент больше не содержит код бота.
 
 Для указания папки интерфейса также доступны алиас `--game-dir` и переменная окружения `CLIENT_UI_DIR`. В указанной папке должны находиться как минимум `config.py`, `render.py`, `theme.py`, `ui.py`, `screens.py`, `entities.py` и `data.py`.
 
