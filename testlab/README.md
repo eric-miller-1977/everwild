@@ -18,7 +18,9 @@ Run one virtual player from the repository root in another terminal:
 ./testlab.py --agents 1 --duration 120 --seed 67890 --world-seed 12345
 ~~~
 
-The run writes testlab.jsonl in the current directory. The world seed is configured
+The run writes testlab.jsonl in the current directory and prints a human-readable report
+with activity, observed exploration, combat/NPC sightings, movement-stall heuristics, and
+acknowledgement round-trip timings. The world seed is configured
 when starting the server. The world-seed option only records that value in the log;
 the seed option controls the test agents' deterministic random choices.
 
@@ -43,6 +45,9 @@ agent count is a load test and can materially affect a development server.
   entity/player coordinates and HP.
 - Records actions, compact state summaries, protocol/server errors, violations,
   seeds, and per-agent totals as JSON Lines.
+- Prints attempted action counts separately from observed outcomes. Movement progress,
+  unique visible hostile/NPC sightings, NPC dialogue packets, kill-counter changes,
+  minimum HP, and action acknowledgement round-trip latency are summarized per agent.
 
 ## Current limits
 
@@ -50,8 +55,10 @@ This is intentionally a first-stage black-box harness. It can only verify data
 visible in a normal player's state packets. It cannot prove that hidden server
 state is correct, that an item was not created from nowhere, or that an unseen
 entity is not stuck. It does not yet include an authoritative server-side oracle,
-server performance metrics, automated replay, or specialized farming/economy
-scenarios. Those can be added after the first real runs show which checks and
+authoritative server performance metrics, automated replay, or specialized farming/economy
+scenarios. The latency numbers are client-observed acknowledgement round trips, not isolated
+server processing time. Movement-stalled is a deliberately conservative heuristic, not a
+pathfinding diagnosis. Those can be added after the first real runs show which checks and
 workloads are most useful.
 
 The log records the random seed and the action sequence. To reproduce a run as
