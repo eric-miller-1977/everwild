@@ -1072,7 +1072,7 @@ class AutoPlayer:
                 "key": ("explore:long_trip" if full_map_mode
                         else "explore:frontier"),
                 "name": "explore",
-                "score": 67.0 if full_map_mode else 31.0,
+                "score": 72.0 if full_map_mode else 31.0,
                 "action": {"t": "move", "dx": frontier_step[0],
                            "dy": frontier_step[1]},
             })
