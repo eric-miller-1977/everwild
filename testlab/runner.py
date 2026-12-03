@@ -11,6 +11,7 @@ from typing import Any
 from .agent import RandomAgent
 from .checks import check_state
 from .protocol import GameConnection
+from .report import AgentMetrics, format_report
 
 
 class JsonlRecorder:
@@ -56,6 +57,7 @@ async def run_agent(
     name = f"{args.name_prefix}{index:03d}"
     agent = RandomAgent(args.seed + index)
     connection = GameConnection(args.host, args.port, name)
+    metrics = AgentMetrics()
     result: dict[str, Any] = {
         "name": name,
         "actions": 0,
@@ -75,6 +77,7 @@ async def run_agent(
             agent_seed=args.seed + index,
             initial_state=_state_summary(connection.state or {}),
         )
+        metrics.observe_state(connection.state or {})
         for violation in check_state(connection.state or {}):
             result["violations"] += 1
             await recorder.write("violation", agent=name, action=0, message=violation)
@@ -84,6 +87,7 @@ async def run_agent(
             if connection.state is None or connection.welcome is None:
                 raise RuntimeError("connection has no initial state")
             action = agent.choose_action(connection.state, connection.welcome)
+            metrics.observe_action(action)
             req_id = connection.next_request_id()
             await recorder.write(
                 "action",
@@ -93,7 +97,9 @@ async def run_agent(
             )
 
             try:
+                started = time.perf_counter()
                 messages = await connection.perform(action, req_id)
+                metrics.observe_response((time.perf_counter() - started) * 1000)
             except (OSError, ConnectionError, TimeoutError, RuntimeError) as exc:
                 result["errors"] += 1
                 await recorder.write("agent_error", agent=name, req_id=req_id, message=str(exc))
@@ -103,6 +109,7 @@ async def run_agent(
             for message in messages:
                 kind = message.get("t")
                 if kind == "dialog":
+                    metrics.observe_dialogue(message)
                     agent.dialogue = message if message.get("kind") == "npc" else None
                 elif kind == "dialog_end":
                     agent.dialogue = None
@@ -119,6 +126,7 @@ async def run_agent(
                         )
                 elif kind == "state":
                     result["states"] += 1
+                    metrics.observe_state(message)
                     violations = check_state(message)
                     for violation in violations:
                         result["violations"] += 1
@@ -142,6 +150,7 @@ async def run_agent(
         result["errors"] += 1
         await recorder.write("agent_error", agent=name, message=f"{type(exc).__name__}: {exc}")
     finally:
+        result["metrics"] = metrics.summary()
         await connection.close()
         await recorder.write("agent_summary", **result)
 
@@ -173,18 +182,8 @@ async def run_testlab(args: argparse.Namespace) -> int:
     finally:
         recorder.close()
 
-    print(f"Test Lab: {args.agents} agent(s), {args.duration:.1f}s")
-    for result in results:
-        print(
-            f"  {result['name']}: connected={result['connected']} "
-            f"actions={result['actions']} states={result['states']} "
-            f"errors={result['errors']} violations={result['violations']}"
-        )
-    print(
-        f"Total: actions={totals['actions']} states={totals['states']} "
-        f"errors={totals['errors']} violations={totals['violations']}"
-    )
-    print(f"Log: {args.record}")
+    print(format_report(results, args.duration))
+    print(f"\nLog: {args.record}")
     return 1 if totals["errors"] or totals["violations"] else 0
 
 
