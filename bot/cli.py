@@ -16,7 +16,8 @@ def build_parser():
                         help="bot profession (random by default)")
     parser.add_argument("--max-actions", type=int, default=0, help="stop after N actions; 0 means unlimited")
     parser.add_argument("--report-interval", type=float, default=30.0, help="local status report interval in seconds")
-    parser.add_argument("--action-delay", type=float, default=0.5, help="delay between actions in seconds")
+    parser.add_argument("--action-delay", type=float, default=0.5,
+                        help="minimum pause outside combat; hostile encounters use server cooldowns")
     parser.add_argument("--debug", default="", metavar="CATEGORIES",
                         help="goal,movement,combat,survival,exploration,inventory or all")
     parser.add_argument("--events", metavar="PATH", help="append compact JSONL telemetry to PATH")
