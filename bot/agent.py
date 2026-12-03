@@ -13,7 +13,8 @@ import secrets
 import time
 from collections import Counter, deque
 
-from .navigation import ExplorationMap, FLOOR_TILE, Navigator, discover_room_exits
+from .navigation import (ExplorationMap, FLOOR_TILE, Navigator,
+                         discover_room_exits, farthest_reachable)
 from .roles import ROLES
 
 
@@ -122,6 +123,9 @@ class AutoPlayer:
         self.exploration_maps = {}
         self.exploration_map = None
         self.map_key = None
+        self.pending_full_map = None
+        self.long_trip_target = None
+        self.long_trip_history = []
         self.exploration_target = None
         self.combat_target_signature = None
         self.combat_target_position = None
@@ -182,6 +186,8 @@ class AutoPlayer:
             kind = packet.get("t")
             if kind == "welcome":
                 self.welcome = packet
+            elif kind == "map":
+                self.pending_full_map = packet
             elif kind == "log":
                 lines = [str(line) for line in packet.get("lines", [])]
                 self.packet_logs.extend(lines)
@@ -314,6 +320,8 @@ class AutoPlayer:
             self.failed_cells.clear()
             self.failed_frontiers.clear()
             self.exploration_target = None
+            self.long_trip_target = None
+            self.long_trip_history.clear()
             self.roam_target = None
             self.escape_room = None
             self.behavior_state = "normal"
@@ -331,6 +339,26 @@ class AutoPlayer:
             int(view.get("y0", 0)),
             view.get("rows", []),
         )
+        if self.pending_full_map is not None:
+            full_map = self.pending_full_map
+            map_level = full_map.get("level", {})
+            full_map_key = (
+                map_level.get("name"), int(map_level.get("depth", 0)),
+                bool(map_level.get("dungeon", False)),
+                int(map_level.get("w", 0)), int(map_level.get("h", 0)),
+            )
+            if full_map_key == key:
+                self.exploration_map.observe_full_map(
+                    int(full_map.get("x0", 0)),
+                    int(full_map.get("y0", 0)),
+                    full_map.get("rows", []),
+                )
+                self.pending_full_map = None
+                self._debug(
+                    "exploration",
+                    f"complete_map_received={len(self.exploration_map.cells)} "
+                    f"cells={width * height}",
+                )
         walkable = {
             int(tile["id"]): bool(tile.get("walkable"))
             for tile in self.welcome.get("tiles", [])
@@ -609,6 +637,59 @@ class AutoPlayer:
                         "step": step}
         return None
 
+    def _long_trip_step(self):
+        """Travel to a distant reachable point on the complete level map."""
+        me = self.state.get("me", {})
+        start = (int(me.get("x", 0)), int(me.get("y", 0)))
+        cells, walkable = self._known_map()
+        blocked = self._blocked_cells()
+
+        if self.long_trip_target == start:
+            self.long_trip_history.append(start)
+            self.long_trip_history = self.long_trip_history[-64:]
+            self.navigator.forget_route(("long_trip", start))
+            self.long_trip_target = None
+
+        target = self.long_trip_target
+        if target is not None and (
+            target in blocked
+            or not walkable.get(cells.get(target, -1), False)
+        ):
+            self.navigator.forget_route(("long_trip", target))
+            self.long_trip_target = None
+            target = None
+
+        if target is None:
+            target = farthest_reachable(
+                start, cells, walkable, blocked,
+                min_distance=12,
+                visits=self.position_visits,
+                avoid=self.long_trip_history,
+                avoid_radius=12,
+            )
+            if target is None and self.long_trip_history:
+                self.long_trip_history.clear()
+                target = farthest_reachable(
+                    start, cells, walkable, blocked, min_distance=12,
+                    visits=self.position_visits,
+                )
+            if target is None:
+                self._debug("movement", "long_trip=no_reachable_destination")
+                return None
+            self.long_trip_target = target
+            self._debug(
+                "movement",
+                f"long_trip_target={target} straight_distance={self._distance(start, target)}",
+            )
+
+        step = self._path_step({target}, goal_key=("long_trip", target))
+        if step is None:
+            self._debug("movement", f"long_trip_route_failed={target}")
+            self.navigator.forget_route(("long_trip", target))
+            self.long_trip_target = None
+            return None
+        return step
+
     def _frontier_step(self):
         """Choose a reachable frontier and keep its route until it is explored."""
         now = time.monotonic()
@@ -622,6 +703,8 @@ class AutoPlayer:
         me = self.state.get("me", {})
         start = (int(me.get("x", 0)), int(me.get("y", 0)))
         blocked = self._blocked_cells()
+        if self.exploration_map.complete:
+            return self._long_trip_step()
         frontiers = self.exploration_map.frontier_cells(
             walkable, blocked,
         )
@@ -1019,7 +1102,7 @@ class AutoPlayer:
             visited = sum(1 for count in self.position_visits.values() if count)
             map_summary = (
                 f"{len(self.exploration_map.cells)}/{self.exploration_map.total_cells} "
-                f"visited={visited}"
+                f"visited={visited} complete={self.exploration_map.complete}"
             )
         print(
             f"[bot] {elapsed:.1f}s actions={self.actions} "
