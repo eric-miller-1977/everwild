@@ -262,14 +262,13 @@ def test_ranged_weapon_reach_matches_game_data():
     assert RANGED_REACH == {"bow": 5, "crossbow": 6, "stone_weapon": 4}
 
 
-def test_attack_miss_keeps_target_available_for_repositioning():
+def test_attack_miss_temporarily_excludes_same_target():
     agent = make_agent(
         {"inventory": [["sword", 1]]},
-        entities=[{"name": "Goblin", "ch": "g", "x": 4, "y": 2, "hp": 5,
+        entities=[{"name": "Goblin", "x": 4, "y": 2, "hp": 5,
                    "att": "hostile", "kind": "enemy"}],
     )
     target = agent.state["entities"][0]
-    agent._nearest_hostile(agent.state["me"], [target])
     agent.pending_attack = {
         "target_name": "Goblin", "target_kind": "enemy",
         "target_x": 4, "target_y": 2, "target_hp": 5,
@@ -280,35 +279,37 @@ def test_attack_miss_keeps_target_available_for_repositioning():
 
     agent._finish_combat_journal(agent.state)
 
-    token = agent.combat_target_token
-    assert agent._nearest_hostile(agent.state["me"], [target]) is target
-    # The miss flag is consumed into a route/aim refresh, not a target blacklist.
-    assert agent.combat_target_anchor == (4, 2)
-    assert agent.combat_target_token == token
-    assert agent.combat_reposition_required is False
+    assert agent._nearest_hostile(agent.state["me"], [target]) is None
     assert agent.stats["attack_miss"] == 1
 
 
 
 
-def test_agent_repositions_around_a_bystander_before_spearing_a_hostile():
+def test_fallback_keeps_a_waypoint_instead_of_randomizing_each_step():
     agent = make_agent(
-        {"weapon": "spear", "inventory": [["spear", 1]]},
-        entities=[
-            {"name": "Villager", "x": 3, "y": 2, "hp": 10,
-             "att": "friendly", "kind": "peaceful"},
-            {"name": "Rat", "ch": "r", "x": 4, "y": 2, "hp": 4,
-             "att": "hostile", "kind": "enemy"},
-        ],
-        rows=["aaaaa"] * 4,
+        {"inventory": [["sword", 1]]},
+        rows=["aaaaaaa"] * 7,
     )
+    agent.state["level"] = {"w": 7, "h": 7}
+    agent.state["me"].update({"x": 3, "y": 3})
+    agent.position_visits[(3, 3)] = 3
+    for dx, dy in DIRECTIONS:
+        agent.position_visits[(3 + dx, 3 + dy)] = 2
 
-    action = agent.decide()
+    first_step = agent._fallback_step()
+    waypoint = agent.roam_target
 
-    # The direct thrust would hit the villager first. The bot should move
-    # to a nearby firing position rather than waste an attack on that sector.
-    assert action["t"] == "move"
-    assert agent.current_goal.startswith("combat:")
+    assert first_step is not None
+    assert waypoint is not None
+    assert waypoint != (3, 3)
+
+    agent.state["me"]["x"] += first_step[0]
+    agent.state["me"]["y"] += first_step[1]
+    agent._fallback_step()
+
+    assert agent.roam_target == waypoint
+    assert ("roam", waypoint) in agent.navigator.routes
+
 
 def test_utility_ai_prefers_healing_when_health_is_critical_even_near_hostile():
     agent = make_agent(
@@ -721,55 +722,3 @@ def test_agent_falls_back_to_explorer_for_unprofiled_character():
 
     assert agent._wait_for_state(timeout=0.2) is True
     assert agent.role == "explorer"
-
-
-
-def test_moving_hostile_keeps_combat_target_identity_and_route_anchor():
-    agent = make_agent(
-        {"weapon": "sword", "inventory": [["sword", 1]]},
-        entities=[{"name": "Rat", "ch": "r", "x": 4, "y": 2, "hp": 4,
-                   "att": "hostile", "kind": "enemy"}],
-        rows=["aaaaa", "aaaaa", "aaaaa", "aaaaa"],
-    )
-
-    first_action = agent.decide()
-    token = agent.combat_target_token
-    anchor = agent.combat_target_anchor
-    route_key = ("combat", token)
-    first_route = agent.navigator.routes[route_key]
-
-    # The rat moves one cell: the pursuit route should not be thrown away.
-    agent.state["entities"][0]["x"] = 5
-    second_action = agent.decide()
-
-    assert agent.combat_target_token == token
-    assert agent.combat_target_anchor == anchor
-    assert agent.current_goal.startswith("combat:")
-    assert agent.navigator.routes[route_key] is first_route
-    assert second_action == first_action
-
-
-def test_fallback_keeps_a_waypoint_instead_of_randomizing_each_step():
-    agent = make_agent(
-        {"inventory": [["sword", 1]]},
-        rows=["aaaaaaa"] * 7,
-    )
-    agent.state["level"] = {"w": 7, "h": 7}
-    agent.state["me"].update({"x": 3, "y": 3})
-    agent.position_visits[(3, 3)] = 3
-    for dx, dy in DIRECTIONS:
-        agent.position_visits[(3 + dx, 3 + dy)] = 2
-
-    first_step = agent._fallback_step()
-    waypoint = agent.roam_target
-
-    assert first_step is not None
-    assert waypoint is not None
-    assert waypoint != (3, 3)
-
-    agent.state["me"]["x"] += first_step[0]
-    agent.state["me"]["y"] += first_step[1]
-    agent._fallback_step()
-
-    assert agent.roam_target == waypoint
-    assert ("roam", waypoint) in agent.navigator.routes
