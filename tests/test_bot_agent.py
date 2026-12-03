@@ -1123,6 +1123,7 @@ def test_long_range_exploration_preempts_low_priority_profession_work():
         },
         "x0": 0, "y0": 0, "rows": rows,
     }
+    agent.current_goal = "profession:miner:3:2"
 
     action = agent.decide()
 
