@@ -155,6 +155,7 @@ def test_known_maps_are_kept_separately_for_different_levels():
     agent.state["level"] = {
         "name": "world", "depth": 0, "dungeon": False, "w": 5, "h": 4,
     }
+    agent.state["view"] = {"x0": 0, "y0": 0, "rows": ["aaaaa"] * 4}
     restored_cells, _ = agent._known_map()
     assert agent.map_key == world_key
     assert (0, 0) in restored_cells
