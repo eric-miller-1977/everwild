@@ -10,6 +10,7 @@ if str(ROOT_DIR) not in sys.path:
 
 from testlab.agent import RandomAgent
 from testlab.checks import check_state
+from testlab.report import AgentMetrics, format_report
 
 
 def make_state():
@@ -170,3 +171,63 @@ def test_game_connection_handshake_and_matching_state_ack():
         assert server_errors == []
 
     asyncio.run(scenario())
+
+
+
+def test_agent_metrics_track_observed_progress_and_action_attempts():
+    metrics = AgentMetrics()
+    metrics.observe_state(make_state())
+    metrics.observe_action({"t": "move"})
+    metrics.observe_action({"t": "attack"})
+    metrics.observe_response(12.5)
+
+    moved = make_state()
+    moved["me"]["x"] = 11
+    moved["me"]["kills"] = 1
+    moved["entities"] = [
+        {"x": 12, "y": 10, "name": "Wolf", "kind": "enemy", "hp": 3, "maxhp": 3},
+        {"x": 9, "y": 10, "name": "Villager", "kind": "npc", "hp": 5, "maxhp": 5},
+    ]
+    metrics.observe_state(moved)
+    metrics.observe_dialogue({"kind": "npc"})
+
+    summary = metrics.summary()
+    assert summary["unique_positions"] == 2
+    assert summary["move_attempts"] == 1
+    assert summary["attacks_attempted"] == 1
+    assert summary["hostile_entities_seen"] == 1
+    assert summary["npc_entities_seen"] == 1
+    assert summary["npc_dialogues"] == 1
+    assert summary["kills_gained"] == 1
+    assert summary["avg_ack_ms"] == 12.5
+
+
+def test_agent_metrics_flag_only_obvious_no_progress_case():
+    metrics = AgentMetrics()
+    metrics.observe_state(make_state())
+    for _ in range(5):
+        metrics.observe_action({"t": "move"})
+
+    assert metrics.summary()["movement_stalled"] is True
+
+
+def test_human_report_labels_attempts_and_shows_agent_metrics():
+    metrics = AgentMetrics()
+    metrics.observe_state(make_state())
+    metrics.observe_action({"t": "interact"})
+    result = {
+        "name": "Lab001",
+        "connected": True,
+        "actions": 1,
+        "states": 1,
+        "errors": 0,
+        "violations": 0,
+        "metrics": metrics.summary(),
+    }
+
+    report = format_report([result], 60.0)
+
+    assert "ACTIVITY (attempted actions)" in report
+    assert "Interact:" in report
+    assert "Lab001" in report
+    assert "not proof of success" in report
