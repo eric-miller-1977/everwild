@@ -1102,3 +1102,30 @@ def test_agent_receives_full_map_event_before_initial_state():
     assert agent._wait_for_state(timeout=0.2) is True
     assert agent.exploration_map.complete is True
     assert len(agent.exploration_map.cells) == 20
+
+
+
+def test_long_range_exploration_preempts_low_priority_profession_work():
+    rows = ["a" * 30 for _ in range(20)]
+    rows[2] = "aaa" + "c" + "a" * 26
+    agent = make_agent(
+        {"inventory": [["sword", 1], ["pickaxe", 1]]},
+        rows=rows,
+        role="miner",
+    )
+    agent.state["level"] = {
+        "name": "World", "depth": 0, "dungeon": False, "w": 30, "h": 20,
+    }
+    agent.pending_full_map = {
+        "t": "map",
+        "level": {
+            "name": "World", "depth": 0, "dungeon": False, "w": 30, "h": 20,
+        },
+        "x0": 0, "y0": 0, "rows": rows,
+    }
+
+    action = agent.decide()
+
+    assert action["t"] == "move"
+    assert agent.current_goal == "explore:long_trip"
+    assert agent.long_trip_target is not None
