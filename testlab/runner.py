@@ -127,7 +127,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return asyncio.run(run_testlab(args))
     except KeyboardInterrupt:
-        print("\\nTest Lab interrupted.")
+        print()
+        print("Test Lab interrupted.")
         return 130
 
 
