@@ -8,6 +8,35 @@ sys.path.insert(0, str(ROOT_DIR))
 
 from bot.agent import (AutoPlayer, BOT_NAMES, DIRECTIONS, parse_debug_categories,
                        random_bot_name)  # noqa: E402
+from bot.brain import INTENTS, NeuralBrain  # noqa: E402
+
+
+class FixedBrain:
+    """Deterministic policy stub for agent behavior tests."""
+
+    def __init__(self, intent="explore"):
+        self.intent = intent
+        self.epsilon = 0.0
+        self.training_steps = 0
+        self.transitions = []
+
+    def predict(self, _state):
+        return {intent: (1.0 if intent == self.intent else 0.0)
+                for intent in INTENTS}
+
+    def choose(self, _state, available):
+        return self.intent if self.intent in available else available[0]
+
+    def learn_transition(self, *transition, **kwargs):
+        self.transitions.append((transition, kwargs))
+        self.training_steps += 1
+
+    def save(self):
+        pass
+
+
+def force_intent(agent, intent):
+    agent.brain.intent = intent
 
 
 class DummyNet:
@@ -23,9 +52,9 @@ class DummyNet:
         self.closed = True
 
 
-def make_agent(me, entities=None, rows=None, role='explorer'):
+def make_agent(me, entities=None, rows=None):
     net = DummyNet()
-    agent = AutoPlayer(net, "Bot", action_delay=0, role=role)
+    agent = AutoPlayer(net, "Bot", action_delay=0, brain=FixedBrain())
     agent.welcome = {
         "tiles": [
             {"id": 0, "walkable": True},
@@ -53,6 +82,7 @@ def test_agent_attacks_visible_hostile_in_weapon_reach():
         {"inventory": [["sword", 1]]},
         entities=[{"x": 3, "y": 3, "hp": 5, "att": "hostile", "kind": "enemy"}],
     )
+    force_intent(agent, "combat")
 
     assert agent.decide() == {"t": "attack", "angle": 45.0}
 
@@ -62,6 +92,7 @@ def test_agent_uses_healing_item_when_health_is_low():
         "hp": 5,
         "inventory": [["sword", 1], ["bread", 1], ["potion", 1]],
     })
+    force_intent(agent, "survival")
 
     assert agent.decide() == {"t": "use", "item": "bread"}
 
@@ -70,6 +101,7 @@ def test_agent_equips_best_available_weapon():
     agent = make_agent({
         "inventory": [["sword", 1], ["king_blade", 1]],
     })
+    force_intent(agent, "prepare")
 
     assert agent.decide() == {"t": "equip", "item": "king_blade"}
 
@@ -82,6 +114,7 @@ def test_explorer_does_not_interrupt_travel_to_gather_resources():
         rows=["     ", "     ", "aaab ", "     "],
     )
 
+    force_intent(agent, "explore")
     action = agent.decide()
 
     assert action["t"] == "move"
@@ -407,31 +440,26 @@ def test_utility_ai_prefers_healing_when_health_is_critical_even_near_hostile():
         entities=[{"name": "Goblin", "x": 3, "y": 2, "hp": 8,
                    "att": "hostile", "kind": "enemy"}],
     )
+    force_intent(agent, "survival")
 
     assert agent.decide() == {"t": "use", "item": "bread"}
     assert agent.current_goal == "survival"
 
 
-def test_utility_ai_keeps_current_goal_when_scores_are_close():
+def test_neural_policy_selects_only_an_available_intent():
     agent = make_agent({"inventory": [["sword", 1]]})
-    first = [
-        {"key": "combat:goblin", "name": "combat", "score": 70,
-         "action": {"t": "attack", "angle": 0}},
-        {"key": "explore:frontier", "name": "explore", "score": 31,
+    force_intent(agent, "wait")
+    candidates = [
+        {"key": "explore", "name": "explore", "intent": "explore",
          "action": {"t": "move", "dx": 1, "dy": 0}},
-    ]
-    agent._choose_goal(first)
-
-    close_scores = [
-        {"key": "combat:goblin", "name": "combat", "score": 65,
-         "action": {"t": "attack", "angle": 0}},
-        {"key": "explore:frontier", "name": "explore", "score": 70,
-         "action": {"t": "move", "dx": 1, "dy": 0}},
+        {"key": "wait", "name": "wait", "intent": "wait",
+         "action": {"t": "wait"}},
     ]
 
-    chosen = agent._choose_goal(close_scores)
+    chosen = agent._choose_goal(candidates)
 
-    assert chosen["key"] == "combat:goblin"
+    assert chosen["intent"] == "wait"
+    assert set(agent.goal_scores) == {"explore", "wait"}
 
 
 def test_utility_ai_exposes_goal_scores_for_diagnostics():
@@ -461,9 +489,10 @@ def test_utility_ai_does_not_prioritize_gathering_when_resource_stack_is_full():
         rows=["     ", "     ", "aaab ", "     "],
     )
 
+    force_intent(agent, "explore")
     agent.decide()
 
-    assert agent.current_goal != "resource:3:2"
+    assert agent.current_goal != "gather:3:2"
 
 
 
@@ -475,6 +504,7 @@ def test_combat_goal_equips_best_weapon_before_engaging():
                    "att": "hostile", "kind": "enemy"}],
         rows=["aaaaa", "aaaaa", "aaaaa", "aaaaa"],
     )
+    force_intent(agent, "combat")
 
     assert agent.decide() == {"t": "equip", "item": "bow"}
     assert agent.current_goal.startswith("combat:")
@@ -489,6 +519,7 @@ def test_agent_moves_toward_hostile_outside_melee_reach():
         rows=["aaaaa", "aaaaa", "aaaaa", "aaaaa"],
     )
 
+    force_intent(agent, "combat")
     action = agent.decide()
 
     assert action["t"] == "move"
@@ -503,6 +534,7 @@ def test_agent_attacks_with_ranged_weapon_inside_its_reach():
                    "att": "hostile", "kind": "enemy"}],
     )
 
+    force_intent(agent, "combat")
     assert agent.decide() == {"t": "attack", "angle": 0.0}
 
 
@@ -517,6 +549,7 @@ def test_agent_moves_toward_target_beyond_ranged_weapon_reach():
     agent.state["level"]["w"] = 10
     agent.state["view"]["rows"] = ["a" * 10 for _ in range(4)]
 
+    force_intent(agent, "combat")
     action = agent.decide()
 
     assert action["t"] == "move"
@@ -539,6 +572,7 @@ def test_agent_equips_usable_fallback_weapon_when_equipped_bow_has_no_arrows():
         rows=["aaaaa", "aaaaa", "aaaaa", "aaaaa"],
     )
 
+    force_intent(agent, "combat")
     assert agent.decide() == {"t": "equip", "item": "sword"}
 
 
@@ -645,6 +679,7 @@ def make_house_agent(entities=None):
 
 def test_bot_routes_from_house_interior_to_the_door_then_outside():
     agent = make_house_agent()
+    force_intent(agent, "escape")
 
     first_action = agent.decide()
 
@@ -671,6 +706,7 @@ def test_bot_routes_from_house_interior_to_the_door_then_outside():
 
 def test_bot_waits_instead_of_walking_through_an_entity_blocking_the_exit():
     agent = make_house_agent(entities=[{"x": 5, "y": 2, "hp": 5}])
+    force_intent(agent, "escape")
 
     action = agent.decide()
 
@@ -749,27 +785,20 @@ def test_agent_routes_diagnostic_output_to_viewer_instead_of_stdout(capsys):
 
 
 
-def test_lumberjack_selects_tree_work_instead_of_roaming():
+def test_any_bot_can_select_gathering_when_a_tool_is_available():
     agent = make_agent(
         {"inventory": [["sword", 1], ["hatchet", 1]]},
         rows=["     ", "     ", "aaab ", "     "],
-        role="lumberjack",
     )
-    assert agent.decide() == {"t": "equip", "item": "hatchet"}
-    assert agent.current_goal.startswith("profession:lumberjack:")
+    force_intent(agent, "gather")
+
+    action = agent.decide()
+
+    assert action == {"t": "equip", "item": "hatchet"}
+    assert agent.current_goal.startswith("gather:")
 
 
-def test_miner_selects_rock_work_instead_of_roaming():
-    agent = make_agent(
-        {"inventory": [["sword", 1], ["pickaxe", 1]]},
-        rows=["     ", "     ", "aaac ", "     "],
-        role="miner",
-    )
-    assert agent.decide() == {"t": "equip", "item": "pickaxe"}
-    assert agent.current_goal.startswith("profession:miner:")
-
-
-def test_hunter_selects_wild_prey_and_equips_bow():
+def test_any_bot_can_select_hunting_when_wild_prey_is_available():
     agent = make_agent(
         {"inventory": [["sword", 1], ["bow", 1], ["arrow", 20]]},
         entities=[{
@@ -777,13 +806,25 @@ def test_hunter_selects_wild_prey_and_equips_bow():
             "kind": "animal", "ch": "d", "owner": None, "village": -1,
         }],
         rows=["aaaaa", "aaaaa", "aaaaa", "aaaaa"],
-        role="hunter",
     )
-    assert agent.decide() == {"t": "equip", "item": "bow"}
+    force_intent(agent, "hunt")
+
+    action = agent.decide()
+
+    assert action == {"t": "equip", "item": "bow"}
     assert agent.current_goal.startswith("hunt:")
 
 
-def test_hunter_ignores_village_livestock():
+def test_neural_agent_ignores_legacy_server_role_field():
+    agent = make_agent({"inventory": [["sword", 1]]})
+    agent.net.inbox.put({"t": "state", "me": {"role": "miner"}})
+
+    assert agent._wait_for_state(timeout=0.2) is True
+    assert not hasattr(agent, "role")
+    assert agent.brain is not None
+
+
+def test_any_bot_avoids_village_livestock_as_hunting_candidate():
     agent = make_agent(
         {"inventory": [["sword", 1], ["bow", 1], ["arrow", 20]]},
         entities=[{
@@ -791,24 +832,8 @@ def test_hunter_ignores_village_livestock():
             "kind": "animal", "ch": "c", "owner": None, "village": 2,
         }],
         rows=["aaaaa", "aaaaa", "aaaaa", "aaaaa"],
-        role="hunter",
     )
     agent.decide()
     assert not agent.current_goal.startswith("hunt:")
 
 
-
-def test_agent_uses_server_role_when_restoring_existing_character():
-    agent = make_agent({"inventory": [["sword", 1]]}, role="explorer")
-    agent.net.inbox.put({"t": "state", "me": {"role": "miner"}})
-
-    assert agent._wait_for_state(timeout=0.2) is True
-    assert agent.role == "miner"
-
-
-def test_agent_falls_back_to_explorer_for_unprofiled_character():
-    agent = make_agent({"inventory": [["sword", 1]]}, role="miner")
-    agent.net.inbox.put({"t": "state", "me": {"role": None}})
-
-    assert agent._wait_for_state(timeout=0.2) is True
-    assert agent.role == "explorer"
