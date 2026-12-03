@@ -1,7 +1,6 @@
 """Unit tests for the standalone network-only bot agent."""
 import queue
 import sys
-import time
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
@@ -353,7 +352,7 @@ def test_ranged_weapon_reach_matches_game_data():
     assert RANGED_REACH == {"bow": 5, "crossbow": 6, "stone_weapon": 4}
 
 
-def test_attack_miss_temporarily_excludes_same_target():
+def test_attack_miss_does_not_abandon_the_locked_target():
     agent = make_agent(
         {"inventory": [["sword", 1]]},
         entities=[{"name": "Goblin", "x": 4, "y": 2, "hp": 5,
@@ -368,17 +367,59 @@ def test_attack_miss_temporarily_excludes_same_target():
     }
     agent.packet_logs = ["В той стороне никого."]
 
+    assert agent._nearest_hostile(agent.state["me"], [target]) is target
     agent._finish_combat_journal(agent.state)
 
-    assert agent._nearest_hostile(agent.state["me"], [target]) is None
-    key = ("Goblin", 4, 2)
-    assert 0 < agent.missed_targets[key] - time.monotonic() <= 0.6
+    assert agent._nearest_hostile(agent.state["me"], [target]) is target
     assert agent.stats["attack_miss"] == 1
 
-    # A single bad shot must not make the bot ignore an attacking enemy for
-    # several world ticks.
-    agent.missed_targets[key] = time.monotonic() - 0.01
-    assert agent._nearest_hostile(agent.state["me"], [target]) is target
+
+def test_first_discovered_hostile_is_selected_instead_of_nearest():
+    agent = make_agent({"inventory": [["sword", 1]]})
+    first = {
+        "name": "Змея", "ch": "s", "x": 8, "y": 2, "hp": 3,
+        "att": "hostile", "kind": "enemy",
+    }
+    nearer = {
+        "name": "Волк", "ch": "w", "x": 3, "y": 2, "hp": 6,
+        "att": "hostile", "kind": "enemy",
+    }
+
+    assert agent._nearest_hostile(agent.state["me"], [first, nearer]) is first
+
+
+def test_locked_hostile_is_followed_when_another_enemy_moves_closer():
+    agent = make_agent({"inventory": [["sword", 1]]})
+    locked = {
+        "name": "Змея", "ch": "s", "x": 5, "y": 2, "hp": 3,
+        "att": "hostile", "kind": "enemy",
+    }
+    other = {
+        "name": "Волк", "ch": "w", "x": 3, "y": 2, "hp": 6,
+        "att": "hostile", "kind": "enemy",
+    }
+    assert agent._nearest_hostile(agent.state["me"], [locked, other]) is locked
+
+    moved_locked = {**locked, "x": 6, "y": 2}
+    selected = agent._nearest_hostile(
+        agent.state["me"], [other, moved_locked]
+    )
+
+    assert selected is moved_locked
+
+
+def test_locked_hostile_is_remembered_briefly_when_out_of_view():
+    agent = make_agent({"inventory": [["sword", 1]]})
+    first = {
+        "name": "Змея", "ch": "s", "x": 8, "y": 2, "hp": 3,
+        "att": "hostile", "kind": "enemy",
+    }
+    agent._nearest_hostile(agent.state["me"], [first])
+
+    remembered = agent._nearest_hostile(agent.state["me"], [])
+
+    assert remembered["_remembered"] is True
+    assert (remembered["x"], remembered["y"]) == (8, 2)
 
 
 def test_combat_action_pacing_uses_server_cooldowns_for_visible_hostiles():
