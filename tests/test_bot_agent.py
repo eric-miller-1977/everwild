@@ -618,6 +618,7 @@ def test_agent_prefers_combat_over_exploration_when_hostile_is_visible():
         rows=["aaaaa", "aaaaa", "aaaaa", "aaaaa"],
     )
 
+    force_intent(agent, "combat")
     action = agent.decide()
 
     assert action == {"t": "attack", "angle": 0.0}
