@@ -284,6 +284,33 @@ def test_attack_miss_temporarily_excludes_same_target():
 
 
 
+
+def test_fallback_keeps_a_waypoint_instead_of_randomizing_each_step():
+    agent = make_agent(
+        {"inventory": [["sword", 1]]},
+        rows=["aaaaaaa"] * 7,
+    )
+    agent.state["level"] = {"w": 7, "h": 7}
+    agent.state["me"].update({"x": 3, "y": 3})
+    agent.position_visits[(3, 3)] = 3
+    for dx, dy in DIRECTIONS:
+        agent.position_visits[(3 + dx, 3 + dy)] = 2
+
+    first_step = agent._fallback_step()
+    waypoint = agent.roam_target
+
+    assert first_step is not None
+    assert waypoint is not None
+    assert waypoint != (3, 3)
+
+    agent.state["me"]["x"] += first_step[0]
+    agent.state["me"]["y"] += first_step[1]
+    agent._fallback_step()
+
+    assert agent.roam_target == waypoint
+    assert ("roam", waypoint) in agent.navigator.routes
+
+
 def test_utility_ai_prefers_healing_when_health_is_critical_even_near_hostile():
     agent = make_agent(
         {"hp": 5, "inventory": [["sword", 1], ["bread", 1], ["potion", 1]]},

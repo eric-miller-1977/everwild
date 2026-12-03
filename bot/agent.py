@@ -112,6 +112,9 @@ class AutoPlayer:
         self.goal_scores = {}
         self.packet_logs = []
         self.pending_attack = None
+        self.roam_target = None
+        self.failed_frontiers = {}
+        self.last_move_direction = None
 
     def _refresh_viewer(self):
         if self.viewer is not None:
@@ -344,6 +347,9 @@ class AutoPlayer:
         if new_pos != old_pos:
             self.stats["move_succeeded"] += 1
             self.position_visits[new_pos] += 1
+            self.last_move_direction = (
+                new_pos[0] - old_pos[0], new_pos[1] - old_pos[1]
+            )
             self._debug("movement", f"moved {old_pos}->{new_pos}")
             self.failed_cells.pop(new_pos, None)
             return
@@ -489,10 +495,12 @@ class AutoPlayer:
         return None
 
     def _frontier_step(self):
-        """Pursue one stable exploration target instead of choosing a new
-        frontier on every decision. Prefer road frontiers, then nearby and
-        less-visited ones; probe unknown cardinal cells when we reach it.
-        """
+        """Choose a reachable frontier and keep its route until it is explored."""
+        now = time.monotonic()
+        self.failed_frontiers = {
+            cell: expires for cell, expires in self.failed_frontiers.items()
+            if expires > now
+        }
         cells, walkable = self._known_map()
         level = self.state.get("level", {})
         width, height = int(level.get("w", 0)), int(level.get("h", 0))
@@ -500,6 +508,7 @@ class AutoPlayer:
         start = (int(me.get("x", 0)), int(me.get("y", 0)))
         blocked = self._blocked_cells()
         frontiers = set()
+
         for (x, y), tile in cells.items():
             if not walkable.get(tile, False):
                 continue
@@ -510,67 +519,129 @@ class AutoPlayer:
             ):
                 frontiers.add((x, y))
 
+        def probe_from(cell):
+            unknown = [
+                (dx, dy) for dx, dy in CARDINAL_DIRECTIONS
+                if 0 <= cell[0] + dx < width
+                and 0 <= cell[1] + dy < height
+                and (cell[0] + dx, cell[1] + dy) not in cells
+                and (cell[0] + dx, cell[1] + dy) not in blocked
+            ]
+            if not unknown:
+                return None
+            if self.last_move_direction in unknown:
+                return self.last_move_direction
+            return next(
+                (direction for direction in CARDINAL_DIRECTIONS
+                 if direction in unknown),
+                None,
+            )
+
         target = self.exploration_target
-        if target not in frontiers or target in blocked:
+        if (
+            target not in frontiers or target in blocked
+            or target in self.failed_frontiers
+        ):
+            if target is not None:
+                self.navigator.forget_route(("exploration", target))
             self.exploration_target = None
             target = None
 
-        if target is None and frontiers:
-            def target_score(cell):
-                distance = self._distance(start, cell)
-                visits = self.position_visits[cell]
-                road_bonus = 3 if cells.get(cell) == 7 else 0
-                return distance + visits * 4 - road_bonus, cell
-            target = min(frontiers, key=target_score)
-            self.exploration_target = target
-            self._debug("exploration", f"target_selected={target} tile={cells.get(target)}")
-
-        if target is None:
-            return None
-
-        if start == target:
-            unknown = [
-                (dx, dy) for dx, dy in CARDINAL_DIRECTIONS
-                if 0 <= start[0] + dx < width
-                and 0 <= start[1] + dy < height
-                and (start[0] + dx, start[1] + dy) not in cells
-                and (start[0] + dx, start[1] + dy) not in blocked
-            ]
-            if unknown:
-                self.exploration_target = None
-                self.navigator.forget_route(("exploration", target))
-                return self.rng.choice(unknown)
+        if target == start:
+            step = probe_from(start)
             self.exploration_target = None
             self.navigator.forget_route(("exploration", target))
-            return None
+            if step is not None:
+                return step
+            target = None
 
-        step = self._path_step({target}, goal_key=("exploration", target))
-        if step is None:
+        if target is not None:
+            step = self._path_step({target}, goal_key=("exploration", target))
+            if step is not None:
+                return step
             self._debug("exploration", f"target_unreachable={target}")
+            self.failed_frontiers[target] = now + 12.0
+            self.navigator.forget_route(("exploration", target))
             self.exploration_target = None
-        return step
+
+        def target_score(cell):
+            distance = self._distance(start, cell)
+            visits = self.position_visits[cell]
+            road_bonus = 3 if cells.get(cell) == 7 else 0
+            return distance + visits * 4 - road_bonus, cell[1], cell[0]
+
+        candidates = sorted(
+            frontiers - blocked - set(self.failed_frontiers),
+            key=target_score,
+        )
+        for candidate in candidates:
+            if candidate == start:
+                step = probe_from(start)
+                if step is not None:
+                    self.exploration_target = None
+                    return step
+                continue
+            step = self._path_step(
+                {candidate}, goal_key=("exploration", candidate)
+            )
+            if step is not None:
+                self.exploration_target = candidate
+                self._debug(
+                    "exploration",
+                    f"target_selected={candidate} tile={cells.get(candidate)}",
+                )
+                return step
+            self.failed_frontiers[candidate] = now + 12.0
+            self.navigator.forget_route(("exploration", candidate))
+
+        self.exploration_target = None
+        return None
 
     def _fallback_step(self):
-        """Roam through known free cells without repeatedly pushing into blockers."""
+        """Follow a persistent waypoint; never choose a random adjacent cell."""
         me = self.state.get("me", {})
-        px, py = int(me.get("x", 0)), int(me.get("y", 0))
+        start = (int(me.get("x", 0)), int(me.get("y", 0)))
         cells, walkable = self._known_map()
         blocked = self._blocked_cells()
-        options = [
-            (dx, dy) for dx, dy in DIRECTIONS
-            if walkable.get(cells.get((px + dx, py + dy), -1), False)
-            and (px + dx, py + dy) not in blocked
-        ]
-        if not options:
-            return None
-        least_visited = min(
-            self.position_visits[(px + dx, py + dy)] for dx, dy in options
-        )
-        preferred = [
-            step for step in options
-            if self.position_visits[(px + step[0], py + step[1])] == least_visited
-        ]
-        return self.rng.choice(preferred)
+
+        if self.roam_target == start:
+            self.navigator.forget_route(("roam", self.roam_target))
+            self.roam_target = None
+        if self.roam_target is not None and (
+            self.roam_target in blocked
+            or not walkable.get(cells.get(self.roam_target, -1), False)
+        ):
+            self.navigator.forget_route(("roam", self.roam_target))
+            self.roam_target = None
+
+        candidates = []
+        if self.roam_target is not None:
+            candidates.append(self.roam_target)
+        candidates.extend(sorted(
+            (
+                cell for cell, tile in cells.items()
+                if cell != start and cell not in blocked
+                and walkable.get(tile, False)
+                and cell != self.roam_target
+            ),
+            key=lambda cell: (
+                self.position_visits[cell],
+                self._distance(start, cell),
+                cell[1], cell[0],
+            ),
+        ))
+
+        for target in candidates:
+            step = self._path_step({target}, goal_key=("roam", target))
+            if step is not None:
+                self.roam_target = target
+                self._debug("exploration", f"roam_waypoint={target}")
+                return step
+            self.navigator.forget_route(("roam", target))
+            if target == self.roam_target:
+                self.roam_target = None
+
+        return None
 
     @staticmethod
     def _best_heal(inventory, hp, maxhp):
