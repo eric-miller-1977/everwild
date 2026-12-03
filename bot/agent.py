@@ -921,6 +921,19 @@ class AutoPlayer:
         navigation = json.dumps(dict(self.navigator.stats), ensure_ascii=False,
                                 sort_keys=True)
         me = (self.state or {}).get("me", {})
+        map_status = ""
+        if self.exploration_map is not None:
+            walkable = {
+                int(tile["id"]): bool(tile.get("walkable"))
+                for tile in (self.welcome or {}).get("tiles", [])
+            }
+            known = len(self.exploration_map.cells)
+            total = self.exploration_map.width * self.exploration_map.height
+            visited = len(self.exploration_map.visited)
+            frontiers = len(self.exploration_map.frontier_cells(walkable))
+            map_status = (
+                f" map={known}/{total} visited={visited} frontiers={frontiers}"
+            )
         print(
             f"[bot] {elapsed:.1f}s actions={self.actions} "
             f"pos=({me.get('x', '?')},{me.get('y', '?')}) "
@@ -930,7 +943,7 @@ class AutoPlayer:
             f"goal={self.current_goal or '-'} "
             f"goal_scores={json.dumps(self.goal_scores, ensure_ascii=False)} "
             f"inventory={json.dumps(self._inventory(me), ensure_ascii=False)} "
-            f"navigation={navigation} {fields}",
+            f"navigation={navigation}{map_status} {fields}",
             flush=True,
         )
         self.stats.clear()
