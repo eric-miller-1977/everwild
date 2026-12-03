@@ -73,13 +73,13 @@ The agent consumes the same `welcome`, `state`, and event packets as a normal
 client, and sends ordinary player commands. Watch mode is a passive display
 layer over those same state packets; it does not control the bot or inspect the
 server directly. Bot sessions request the complete static terrain map once per level, then
-choose distant reachable destinations. Ordinary sessions keep viewport-based
-frontier exploration. Navigation plans only through known
-walkable cells, keeps independent routes for competing goals, and revalidates
+choose distant reachable destinations. Ordinary game clients keep viewport-based
+exploration and do not receive the full map. Navigation keeps independent routes
+for competing goals and revalidates
 the remaining path against current goals, map passability, and occupancy before
-reuse. Rejected movement invalidates only affected routes. Navigation avoids
-diagonal corner cutting and has a dedicated `escape_interior` behavior state
-for leaving generated houses. Status reports and JSONL run summaries include
+reuse. Rejected movement invalidates only affected routes. Diagonal movement
+follows the server rule: the destination must be open; corner cells do not block
+a move. A dedicated `escape_interior` behavior state handles generated houses. Status reports and JSONL run summaries include
 navigation cache, invalidation, and replan counters.
 ## Professions
 
