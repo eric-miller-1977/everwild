@@ -92,8 +92,8 @@ def can_step(start, destination, cells, walkable, blocked=()):
 def find_path(start, goals, cells, walkable, blocked=()):
     """Return coordinates from the first step through a reachable goal.
 
-    Only known walkable cells are traversed. Diagonal movement is allowed only
-    when both adjacent cardinal cells are also open.
+    Only known walkable cells are traversed. Diagonal movement follows the
+    server rule: only the destination cell must be open.
     """
     goals = set(goals)
     if start in goals:
