@@ -463,6 +463,64 @@ def test_visible_hostile_preempts_a_close_hunting_goal():
     assert agent.current_goal == "combat:snake"
 
 
+def test_bot_does_not_pause_to_heal_minor_damage_during_a_fight():
+    agent = make_agent(
+        {"hp": 10, "maxhp": 20, "weapon": "sword",
+         "inventory": [["sword", 1], ["bread", 1], ["potion", 1]]},
+        entities=[{
+            "name": "Змея", "x": 4, "y": 2, "hp": 3,
+            "att": "hostile", "kind": "enemy",
+        }],
+        rows=["aaaaa", "aaaaa", "aaaaa", "aaaaa"],
+    )
+
+    action = agent.decide()
+
+    assert action == {"t": "move", "dx": 1, "dy": 0}
+    assert agent.current_goal.startswith("combat:")
+
+
+def test_bot_attacks_instead_of_healing_when_a_hostile_is_in_reach():
+    agent = make_agent(
+        {"hp": 5, "maxhp": 20, "weapon": "sword",
+         "inventory": [["sword", 1], ["potion", 1]]},
+        entities=[{
+            "name": "Змея", "x": 3, "y": 2, "hp": 3,
+            "att": "hostile", "kind": "enemy",
+        }],
+        rows=["aaaaa", "aaaaa", "aaaaa", "aaaaa"],
+    )
+
+    assert agent.decide() == {"t": "attack", "angle": 0.0}
+    assert agent.current_goal.startswith("combat:")
+
+
+def test_bot_uses_healing_only_at_critical_health_when_hostile_is_visible():
+    agent = make_agent(
+        {"hp": 2, "maxhp": 20, "weapon": "sword",
+         "inventory": [["sword", 1], ["potion", 1]]},
+        entities=[{
+            "name": "Змея", "x": 4, "y": 2, "hp": 3,
+            "att": "hostile", "kind": "enemy",
+        }],
+        rows=["aaaaa", "aaaaa", "aaaaa", "aaaaa"],
+    )
+
+    assert agent.decide() == {"t": "use", "item": "potion"}
+    assert agent.current_goal == "survival"
+
+
+def test_escape_from_house_is_not_replaced_by_distant_combat_chase():
+    agent = make_house_agent(entities=[{
+        "name": "Змея", "x": 6, "y": 2, "hp": 3,
+        "att": "hostile", "kind": "enemy",
+    }])
+
+    agent.decide()
+
+    assert agent.current_goal == "escape:interior"
+
+
 def test_low_health_bot_still_approaches_a_hostile_snake_without_healing():
     agent = make_agent(
         {"hp": 3, "maxhp": 20, "weapon": "sword",
