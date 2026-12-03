@@ -280,8 +280,12 @@ def test_attack_miss_keeps_target_available_for_repositioning():
 
     agent._finish_combat_journal(agent.state)
 
+    token = agent.combat_target_token
     assert agent._nearest_hostile(agent.state["me"], [target]) is target
-    assert agent.combat_reposition_required is True
+    # The miss flag is consumed into a route/aim refresh, not a target blacklist.
+    assert agent.combat_target_anchor == (4, 2)
+    assert agent.combat_target_token == token
+    assert agent.combat_reposition_required is False
     assert agent.stats["attack_miss"] == 1
 
 
