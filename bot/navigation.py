@@ -13,6 +13,62 @@ DOOR_TILE = 6
 FLOOR_TILE = 8
 
 
+class ExplorationMap:
+    """Accumulate terrain knowledge and physical visits for one level."""
+
+    def __init__(self, width, height, visits=None):
+        self.width = max(0, int(width))
+        self.height = max(0, int(height))
+        self.cells = {}
+        self.visits = visits if visits is not None else Counter()
+
+    def observe_view(self, x0, y0, rows):
+        """Merge a server viewport into memory; blank cells stay unknown."""
+        added = 0
+        for row_index, row in enumerate(rows):
+            for col_index, char in enumerate(row):
+                if char == " ":
+                    continue
+                normalized = char.lower()
+                if not ("a" <= normalized <= "z"):
+                    continue
+                x, y = int(x0) + col_index, int(y0) + row_index
+                if not (0 <= x < self.width and 0 <= y < self.height):
+                    continue
+                tile = ord(normalized) - ord("a")
+                cell = (x, y)
+                if cell not in self.cells:
+                    added += 1
+                self.cells[cell] = tile
+        return added
+
+    def mark_visited(self, position):
+        """Record a physical visit, independently from merely seeing a tile."""
+        x, y = position
+        if 0 <= x < self.width and 0 <= y < self.height:
+            self.visits[(int(x), int(y))] += 1
+
+    def frontier_cells(self, walkable, blocked=()):
+        """Known walkable cells that border at least one in-bounds unknown tile."""
+        blocked = set(blocked)
+        frontiers = set()
+        for (x, y), tile in self.cells.items():
+            if (x, y) in blocked or not walkable.get(tile, False):
+                continue
+            if any(
+                0 <= x + dx < self.width
+                and 0 <= y + dy < self.height
+                and (x + dx, y + dy) not in self.cells
+                for dx, dy in CARDINAL_DIRECTIONS
+            ):
+                frontiers.add((x, y))
+        return frontiers
+
+    @property
+    def total_cells(self):
+        return self.width * self.height
+
+
 def _open(cell, cells, walkable, blocked):
     tile = cells.get(cell)
     return tile is not None and walkable.get(tile, False) and cell not in blocked
