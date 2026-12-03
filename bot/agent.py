@@ -13,7 +13,7 @@ import secrets
 import time
 from collections import Counter, deque
 
-from .navigation import FLOOR_TILE, Navigator, discover_room_exits
+from .navigation import ExplorationMap, FLOOR_TILE, Navigator, discover_room_exits
 from .roles import ROLES
 
 
@@ -115,6 +115,9 @@ class AutoPlayer:
         self.roam_target = None
         self.failed_frontiers = {}
         self.last_move_direction = None
+        self.exploration_maps = {}
+        self.exploration_map_key = None
+        self.exploration_map = None
 
     def _refresh_viewer(self):
         if self.viewer is not None:
@@ -174,6 +177,7 @@ class AutoPlayer:
                 self._emit(packet.get("text", ""))
             elif kind == "state":
                 self.state = packet
+                self._observe_state(packet)
                 if "role" in packet.get("me", {}):
                     server_role = packet["me"].get("role")
                     self.role = server_role if server_role in ROLES else "explorer"
@@ -263,22 +267,54 @@ class AutoPlayer:
                 if any(word in line.lower() for word in ("бьёт", "удар", "урон", "атак", "ранен")):
                     self._emit(f"[combat] server_log={line}")
 
+    @staticmethod
+    def _level_map_key(level):
+        """Identify one world/dungeon map using only public level metadata."""
+        return (
+            level.get("name"),
+            int(level.get("depth", 0)),
+            bool(level.get("dungeon", False)),
+            int(level.get("w", 0)),
+            int(level.get("h", 0)),
+        )
+
+    def _observe_state(self, state):
+        """Merge the latest server view into this level's cumulative map."""
+        if not state:
+            return
+        level = state.get("level", {})
+        key = self._level_map_key(level)
+        if key != self.exploration_map_key:
+            self.exploration_map_key = key
+            self.exploration_map = self.exploration_maps.setdefault(
+                key,
+                ExplorationMap(level.get("w", 0), level.get("h", 0)),
+            )
+            # Routes and frontier targets belong to the previous level.
+            self.navigator.clear()
+            self.exploration_target = None
+            self.roam_target = None
+            self.failed_frontiers.clear()
+            self.failed_cells.clear()
+            self.escape_room = None
+            self.behavior_state = "normal"
+            self.last_move_direction = None
+            self._debug(
+                "exploration",
+                f"map_level={key} restored_cells={len(self.exploration_map.cells)}",
+            )
+
+        me = state.get("me", {})
+        position = (int(me.get("x", 0)), int(me.get("y", 0)))
+        self.exploration_map.observe(state.get("view", {}), position)
+
     def _known_map(self):
         if not self.state or not self.welcome:
             return {}, {}
-        view = self.state.get("view", {})
-        x0, y0 = int(view.get("x0", 0)), int(view.get("y0", 0))
+        self._observe_state(self.state)
         walkable = {int(t["id"]): bool(t.get("walkable"))
                     for t in self.welcome.get("tiles", [])}
-        cells = {}
-        for row_index, row in enumerate(view.get("rows", [])):
-            for col_index, char in enumerate(row):
-                if char == " ":
-                    continue
-                tile_id = ord(char.lower()) - ord("a")
-                if tile_id >= 0:
-                    cells[(x0 + col_index, y0 + row_index)] = tile_id
-        return cells, walkable
+        return dict(self.exploration_map.cells), walkable
 
     def _blocked_cells(self):
         """Return occupied cells plus destinations that recently rejected movement."""
@@ -347,6 +383,8 @@ class AutoPlayer:
         if new_pos != old_pos:
             self.stats["move_succeeded"] += 1
             self.position_visits[new_pos] += 1
+            if self.exploration_map is not None:
+                self.exploration_map.visited.add(new_pos)
             self.last_move_direction = (
                 new_pos[0] - old_pos[0], new_pos[1] - old_pos[1]
             )
@@ -507,17 +545,12 @@ class AutoPlayer:
         me = self.state.get("me", {})
         start = (int(me.get("x", 0)), int(me.get("y", 0)))
         blocked = self._blocked_cells()
-        frontiers = set()
-
-        for (x, y), tile in cells.items():
-            if not walkable.get(tile, False):
-                continue
-            if any(
-                0 <= x + dx < width and 0 <= y + dy < height
-                and (x + dx, y + dy) not in cells
-                for dx, dy in CARDINAL_DIRECTIONS
-            ):
-                frontiers.add((x, y))
+        frontiers = self.exploration_map.frontier_cells(walkable)
+        self._debug(
+            "exploration",
+            f"map_cells={len(cells)} visited={len(self.exploration_map.visited)} "
+            f"frontiers={len(frontiers)}",
+        )
 
         def probe_from(cell):
             unknown = [
