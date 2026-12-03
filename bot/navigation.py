@@ -13,6 +13,59 @@ DOOR_TILE = 6
 FLOOR_TILE = 8
 
 
+class ExplorationMap:
+    """Accumulate the terrain and visited positions reported by the server.
+
+    The server sends lowercase tile letters for currently visible terrain,
+    uppercase letters for terrain seen earlier, and spaces for never-seen
+    terrain. Both letter cases are useful map data; spaces are not.
+    """
+
+    def __init__(self, width, height):
+        self.width = max(0, int(width))
+        self.height = max(0, int(height))
+        self.cells = {}
+        self.visited = set()
+
+    def observe(self, view, position=None):
+        """Merge one protocol view into the map without erasing old terrain."""
+        x0 = int(view.get("x0", 0))
+        y0 = int(view.get("y0", 0))
+        for row_index, row in enumerate(view.get("rows", [])):
+            y = y0 + row_index
+            if self.height and not 0 <= y < self.height:
+                continue
+            for col_index, char in enumerate(row):
+                if char == " ":
+                    continue
+                tile_id = ord(char.lower()) - ord("a")
+                if not 0 <= tile_id <= 25:
+                    continue
+                x = x0 + col_index
+                if self.width and not 0 <= x < self.width:
+                    continue
+                self.cells[(x, y)] = tile_id
+
+        if position is not None:
+            self.visited.add((int(position[0]), int(position[1])))
+
+    def frontier_cells(self, walkable):
+        """Known walkable cells that border at least one in-bounds unknown cell."""
+        frontiers = set()
+        for (x, y), tile in self.cells.items():
+            if not walkable.get(tile, False):
+                continue
+            for dx, dy in CARDINAL_DIRECTIONS:
+                nx, ny = x + dx, y + dy
+                if not (0 <= nx < self.width and 0 <= ny < self.height):
+                    continue
+                if (nx, ny) not in self.cells:
+                    frontiers.add((x, y))
+                    break
+        return frontiers
+
+
+
 def _open(cell, cells, walkable, blocked):
     tile = cells.get(cell)
     return tile is not None and walkable.get(tile, False) and cell not in blocked
