@@ -1,13 +1,14 @@
 """Unit tests for the standalone network-only bot agent."""
 import queue
 import sys
+import time
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT_DIR))
 
-from bot.agent import (AutoPlayer, BOT_NAMES, DIRECTIONS, parse_debug_categories,
-                       random_bot_name)  # noqa: E402
+from bot.agent import (AutoPlayer, BOT_NAMES, DIRECTIONS, action_delay_for,
+                       parse_debug_categories, random_bot_name)  # noqa: E402
 
 
 class DummyNet:
@@ -370,9 +371,21 @@ def test_attack_miss_temporarily_excludes_same_target():
     agent._finish_combat_journal(agent.state)
 
     assert agent._nearest_hostile(agent.state["me"], [target]) is None
+    key = ("Goblin", 4, 2)
+    assert 0 < agent.missed_targets[key] - time.monotonic() <= 0.6
     assert agent.stats["attack_miss"] == 1
 
+    # A single bad shot must not make the bot ignore an attacking enemy for
+    # several world ticks.
+    agent.missed_targets[key] = time.monotonic() - 0.01
+    assert agent._nearest_hostile(agent.state["me"], [target]) is target
 
+
+def test_combat_action_pacing_uses_server_cooldowns_for_visible_hostiles():
+    assert action_delay_for("move", 0.5, hostile_visible=True) == 0.12
+    assert action_delay_for("attack", 0.5, hostile_visible=True) == 0.45
+    assert action_delay_for("move", 0.5, hostile_visible=False) == 0.5
+    assert action_delay_for("attack", 0.1, hostile_visible=False) == 0.45
 
 
 def test_fallback_keeps_a_waypoint_instead_of_randomizing_each_step():
@@ -432,6 +445,40 @@ def test_utility_ai_keeps_current_goal_when_scores_are_close():
     chosen = agent._choose_goal(close_scores)
 
     assert chosen["key"] == "combat:goblin"
+
+
+def test_visible_hostile_preempts_a_close_hunting_goal():
+    agent = make_agent({"inventory": [["sword", 1]]})
+    agent.current_goal = "hunt:Deer:4:2"
+    candidates = [
+        {"key": "combat:snake", "name": "combat", "score": 66,
+         "action": {"t": "move", "dx": 1, "dy": 0}},
+        {"key": "hunt:Deer:4:2", "name": "hunt", "score": 62,
+         "action": {"t": "move", "dx": 0, "dy": 1}},
+    ]
+
+    chosen = agent._choose_goal(candidates)
+
+    assert chosen["name"] == "combat"
+    assert agent.current_goal == "combat:snake"
+
+
+def test_low_health_bot_still_approaches_a_hostile_snake_without_healing():
+    agent = make_agent(
+        {"hp": 3, "maxhp": 20, "weapon": "sword",
+         "inventory": [["sword", 1]]},
+        entities=[{
+            "name": "Змея", "x": 4, "y": 2, "hp": 3,
+            "att": "hostile", "kind": "enemy",
+        }],
+        rows=["aaaaa", "aaaaa", "aaaaa", "aaaaa"],
+    )
+    agent.current_goal = "explore:frontier"
+
+    action = agent.decide()
+
+    assert action == {"t": "move", "dx": 1, "dy": 0}
+    assert agent.current_goal.startswith("combat:")
 
 
 def test_utility_ai_exposes_goal_scores_for_diagnostics():
