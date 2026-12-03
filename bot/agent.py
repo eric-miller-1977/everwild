@@ -233,6 +233,9 @@ class AutoPlayer:
         if pending:
             hit_line = next((line for line in logs if line.startswith("Ты бьёшь:")), None)
             miss_line = next((line for line in logs if line == "В той стороне никого."), None)
+            kills_now = int(state.get("me", {}).get("kills", 0))
+            if kills_now > int(pending.get("player_kills", kills_now)):
+                self._clear_combat_target()
             target = None
             if pending.get("target_name"):
                 target = next((
@@ -1090,6 +1093,7 @@ class AutoPlayer:
                             "weapon": me.get("weapon"),
                             "angle": float(action.get("angle", 0.0)),
                             "player_hp": me.get("hp"),
+                            "player_kills": me.get("kills", 0),
                             "req_id": req_id,
                         }
                         if self.combat_debug:
