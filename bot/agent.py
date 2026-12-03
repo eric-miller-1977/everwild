@@ -70,7 +70,7 @@ CARDINAL_DIRECTIONS = ((1, 0), (0, 1), (-1, 0), (0, -1))
 
 
 class AutoPlayer:
-    """Small reactive agent that plays through the public TCP client protocol."""
+    """Neural-policy agent using only the public TCP client protocol."""
 
     def __init__(self, net, name, max_actions=0, report_interval=30.0,
                  action_delay=0.5, combat_debug=False, debug_categories=None,
@@ -429,7 +429,6 @@ class AutoPlayer:
         terminal = bool(after.get("dead") or new_hp <= 0)
         if terminal:
             reward -= 2.0
-            self.stats["deaths"] += 1
 
         if self.last_decision is not None:
             state_features, intent, _ = self.last_decision
