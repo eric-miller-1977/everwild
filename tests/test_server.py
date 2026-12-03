@@ -233,6 +233,7 @@ def test_update_villagers_records_population_and_roles(game):
 
 
 def test_server_sends_full_static_map_once_per_level(game, session):
+    session.full_map_access = True
     session.writer.messages.clear()
 
     game.flush(session)
@@ -260,6 +261,7 @@ def test_server_sends_full_static_map_once_per_level(game, session):
 
 
 def test_server_resends_full_static_map_after_level_change(game, session):
+    session.full_map_access = True
     session.writer.messages.clear()
     game.flush(session)
     first_key = session.map_key_sent
