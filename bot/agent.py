@@ -13,7 +13,8 @@ import secrets
 import time
 from collections import Counter, deque
 
-from .navigation import FLOOR_TILE, Navigator, discover_room_exits
+from .navigation import FLOOR_TILE, Navigator, can_step, discover_room_exits
+from .combat import best_attack_angle
 from .roles import ROLES
 
 
@@ -112,6 +113,14 @@ class AutoPlayer:
         self.goal_scores = {}
         self.packet_logs = []
         self.pending_attack = None
+        self.combat_target_signature = None
+        self.combat_target_position = None
+        self.combat_target_anchor = None
+        self.combat_target_token = 0
+        self.combat_reposition_required = False
+        self.roam_target = None
+        self.failed_frontiers = {}
+        self.last_move_direction = None
 
     def _refresh_viewer(self):
         if self.viewer is not None:
@@ -223,9 +232,9 @@ class AutoPlayer:
                 outcome = "hit" if target else "hit_or_target_killed_or_out_of_view"
             elif miss_line:
                 outcome = "miss"
-                key = (pending.get("target_name"), pending.get("target_x"),
-                       pending.get("target_y"))
-                self.missed_targets[key] = time.monotonic() + 4.0
+                # A miss is a tactical failure, not a reason to forget the
+                # enemy. Re-evaluate angle and position on the next decision.
+                self.combat_reposition_required = True
                 self.stats["attack_miss"] += 1
             else:
                 outcome = "no_confirming_server_log"
@@ -344,6 +353,9 @@ class AutoPlayer:
         if new_pos != old_pos:
             self.stats["move_succeeded"] += 1
             self.position_visits[new_pos] += 1
+            self.last_move_direction = (
+                new_pos[0] - old_pos[0], new_pos[1] - old_pos[1]
+            )
             self._debug("movement", f"moved {old_pos}->{new_pos}")
             self.failed_cells.pop(new_pos, None)
             return
@@ -373,11 +385,49 @@ class AutoPlayer:
             start, goal_cells, cells, walkable, blocked, goal_key=goal_key,
         )
 
-    def _target_step(self, target):
-        x, y = int(target["x"]), int(target["y"])
+    def _target_step(self, target, goal_key=None, anchor=None):
+        """Approach a stable target anchor; small target movements keep the route."""
+        x, y = (
+            (int(target["x"]), int(target["y"]))
+            if anchor is None else (int(anchor[0]), int(anchor[1]))
+        )
         goals = {(x + dx, y + dy) for dx, dy in DIRECTIONS}
-        goal_key = ("combat", target.get("name"), x, y)
+        if goal_key is None:
+            goal_key = ("combat", target.get("name"), x, y)
         return self._path_step(goals, goal_key=goal_key)
+
+    def _combat_reposition_step(self, target, reach, ranged):
+        """Path to a known cell from which the target can actually be hit."""
+        me = self.state.get("me", {})
+        start = (int(me.get("x", 0)), int(me.get("y", 0)))
+        cells, walkable = self._known_map()
+        blocked = self._blocked_cells()
+        tx, ty = int(target["x"]), int(target["y"])
+        firing_positions = set()
+
+        for cell, tile in cells.items():
+            if cell in blocked and cell != start:
+                continue
+            if not walkable.get(tile, False):
+                continue
+            if math.hypot(tx - cell[0], ty - cell[1]) > reach + 0.5:
+                continue
+            angle = best_attack_angle(
+                cell, target, self.state.get("entities", []),
+                cells, reach, ranged=ranged,
+            )
+            if angle is not None:
+                firing_positions.add(cell)
+
+        if start in firing_positions:
+            return None
+        if not firing_positions:
+            return None
+
+        return self._path_step(
+            firing_positions,
+            goal_key=("combat-position", self.combat_target_token, tx, ty),
+        )
 
     def _interior_escape_step(self):
         """Move from a generated house interior through its actual door."""
@@ -455,20 +505,78 @@ class AutoPlayer:
         return "sword" if inventory.get("sword", 0) else None
 
     def _nearest_hostile(self, me, entities):
+        """Track a visible hostile by its public signature while it moves."""
         px, py = int(me["x"]), int(me["y"])
-        now = time.monotonic()
-        self.missed_targets = {
-            key: expires for key, expires in self.missed_targets.items()
-            if expires > now
-        }
         targets = [
-            e for e in entities
-            if e.get("att") == "hostile" and int(e.get("hp", 0)) > 0
-            and e.get("kind") not in ("chest", "livestock")
-            and (e.get("name"), int(e["x"]), int(e["y"])) not in self.missed_targets
+            entity for entity in entities
+            if entity.get("att") == "hostile"
+            and int(entity.get("hp", 0)) > 0
+            and entity.get("kind") not in ("chest", "livestock")
         ]
-        return min(targets, key=lambda e: self._distance(
-            (px, py), (int(e["x"]), int(e["y"]))), default=None)
+
+        def signature(entity):
+            # The public protocol has no entity UUID. Signature plus previous
+            # position is the strongest identity available without server access.
+            return (entity.get("kind"), entity.get("ch"), entity.get("name"))
+
+        if self.combat_target_signature is not None:
+            matches = [
+                entity for entity in targets
+                if signature(entity) == self.combat_target_signature
+            ]
+            if matches:
+                previous = self.combat_target_position
+                tracked = min(
+                    matches,
+                    key=lambda entity: self._distance(
+                        previous or (px, py),
+                        (int(entity["x"]), int(entity["y"])),
+                    ),
+                )
+                position = (int(tracked["x"]), int(tracked["y"]))
+                movement = self._distance(previous or position, position)
+                if movement <= 4:
+                    anchor = self.combat_target_anchor or position
+                    weapon = me.get("weapon") or "sword"
+                    reach = RANGED_REACH.get(
+                        weapon, MELEE_REACH.get(weapon, 1)
+                    )
+                    bot_near_anchor = self._distance((px, py), anchor) <= 1
+                    target_out_of_reach = math.hypot(
+                        position[0] - px, position[1] - py
+                    ) > reach + 0.5
+                    if (
+                        movement >= 2
+                        or (bot_near_anchor and target_out_of_reach)
+                        or self.combat_reposition_required
+                    ):
+                        self.combat_target_anchor = position
+                        self.navigator.forget_route(
+                            ("combat", self.combat_target_token)
+                        )
+                    self.combat_target_position = position
+                    self.combat_reposition_required = False
+                    return tracked
+
+        self.combat_target_signature = None
+        self.combat_target_position = None
+        self.combat_target_anchor = None
+        self.combat_reposition_required = False
+        selected = min(
+            targets,
+            key=lambda entity: self._distance(
+                (px, py), (int(entity["x"]), int(entity["y"]))
+            ),
+            default=None,
+        )
+        if selected is not None:
+            self.combat_target_token += 1
+            self.combat_target_signature = signature(selected)
+            self.combat_target_position = (
+                int(selected["x"]), int(selected["y"])
+            )
+            self.combat_target_anchor = self.combat_target_position
+        return selected
 
     def _resource_target(self, me):
         cells, _ = self._known_map()
@@ -489,10 +597,12 @@ class AutoPlayer:
         return None
 
     def _frontier_step(self):
-        """Pursue one stable exploration target instead of choosing a new
-        frontier on every decision. Prefer road frontiers, then nearby and
-        less-visited ones; probe unknown cardinal cells when we reach it.
-        """
+        """Choose a reachable frontier and keep its route until it is explored."""
+        now = time.monotonic()
+        self.failed_frontiers = {
+            cell: expires for cell, expires in self.failed_frontiers.items()
+            if expires > now
+        }
         cells, walkable = self._known_map()
         level = self.state.get("level", {})
         width, height = int(level.get("w", 0)), int(level.get("h", 0))
@@ -500,6 +610,7 @@ class AutoPlayer:
         start = (int(me.get("x", 0)), int(me.get("y", 0)))
         blocked = self._blocked_cells()
         frontiers = set()
+
         for (x, y), tile in cells.items():
             if not walkable.get(tile, False):
                 continue
@@ -510,67 +621,129 @@ class AutoPlayer:
             ):
                 frontiers.add((x, y))
 
+        def probe_from(cell):
+            unknown = [
+                (dx, dy) for dx, dy in CARDINAL_DIRECTIONS
+                if 0 <= cell[0] + dx < width
+                and 0 <= cell[1] + dy < height
+                and (cell[0] + dx, cell[1] + dy) not in cells
+                and (cell[0] + dx, cell[1] + dy) not in blocked
+            ]
+            if not unknown:
+                return None
+            if self.last_move_direction in unknown:
+                return self.last_move_direction
+            return next(
+                (direction for direction in CARDINAL_DIRECTIONS
+                 if direction in unknown),
+                None,
+            )
+
         target = self.exploration_target
-        if target not in frontiers or target in blocked:
+        if (
+            target not in frontiers or target in blocked
+            or target in self.failed_frontiers
+        ):
+            if target is not None:
+                self.navigator.forget_route(("exploration", target))
             self.exploration_target = None
             target = None
 
-        if target is None and frontiers:
-            def target_score(cell):
-                distance = self._distance(start, cell)
-                visits = self.position_visits[cell]
-                road_bonus = 3 if cells.get(cell) == 7 else 0
-                return distance + visits * 4 - road_bonus, cell
-            target = min(frontiers, key=target_score)
-            self.exploration_target = target
-            self._debug("exploration", f"target_selected={target} tile={cells.get(target)}")
-
-        if target is None:
-            return None
-
-        if start == target:
-            unknown = [
-                (dx, dy) for dx, dy in CARDINAL_DIRECTIONS
-                if 0 <= start[0] + dx < width
-                and 0 <= start[1] + dy < height
-                and (start[0] + dx, start[1] + dy) not in cells
-                and (start[0] + dx, start[1] + dy) not in blocked
-            ]
-            if unknown:
-                self.exploration_target = None
-                self.navigator.forget_route(("exploration", target))
-                return self.rng.choice(unknown)
+        if target == start:
+            step = probe_from(start)
             self.exploration_target = None
             self.navigator.forget_route(("exploration", target))
-            return None
+            if step is not None:
+                return step
+            target = None
 
-        step = self._path_step({target}, goal_key=("exploration", target))
-        if step is None:
+        if target is not None:
+            step = self._path_step({target}, goal_key=("exploration", target))
+            if step is not None:
+                return step
             self._debug("exploration", f"target_unreachable={target}")
+            self.failed_frontiers[target] = now + 12.0
+            self.navigator.forget_route(("exploration", target))
             self.exploration_target = None
-        return step
+
+        def target_score(cell):
+            distance = self._distance(start, cell)
+            visits = self.position_visits[cell]
+            road_bonus = 3 if cells.get(cell) == 7 else 0
+            return distance + visits * 4 - road_bonus, cell[1], cell[0]
+
+        candidates = sorted(
+            frontiers - blocked - set(self.failed_frontiers),
+            key=target_score,
+        )
+        for candidate in candidates:
+            if candidate == start:
+                step = probe_from(start)
+                if step is not None:
+                    self.exploration_target = None
+                    return step
+                continue
+            step = self._path_step(
+                {candidate}, goal_key=("exploration", candidate)
+            )
+            if step is not None:
+                self.exploration_target = candidate
+                self._debug(
+                    "exploration",
+                    f"target_selected={candidate} tile={cells.get(candidate)}",
+                )
+                return step
+            self.failed_frontiers[candidate] = now + 12.0
+            self.navigator.forget_route(("exploration", candidate))
+
+        self.exploration_target = None
+        return None
 
     def _fallback_step(self):
-        """Roam through known free cells without repeatedly pushing into blockers."""
+        """Follow a persistent waypoint; never choose a random adjacent cell."""
         me = self.state.get("me", {})
-        px, py = int(me.get("x", 0)), int(me.get("y", 0))
+        start = (int(me.get("x", 0)), int(me.get("y", 0)))
         cells, walkable = self._known_map()
         blocked = self._blocked_cells()
-        options = [
-            (dx, dy) for dx, dy in DIRECTIONS
-            if walkable.get(cells.get((px + dx, py + dy), -1), False)
-            and (px + dx, py + dy) not in blocked
-        ]
-        if not options:
-            return None
-        least_visited = min(
-            self.position_visits[(px + dx, py + dy)] for dx, dy in options
-        )
-        preferred = [
-            step for step in options
-            if self.position_visits[(px + step[0], py + step[1])] == least_visited
-        ]
-        return self.rng.choice(preferred)
+
+        if self.roam_target == start:
+            self.navigator.forget_route(("roam", self.roam_target))
+            self.roam_target = None
+        if self.roam_target is not None and (
+            self.roam_target in blocked
+            or not walkable.get(cells.get(self.roam_target, -1), False)
+        ):
+            self.navigator.forget_route(("roam", self.roam_target))
+            self.roam_target = None
+
+        candidates = []
+        if self.roam_target is not None:
+            candidates.append(self.roam_target)
+        candidates.extend(sorted(
+            (
+                cell for cell, tile in cells.items()
+                if cell != start and cell not in blocked
+                and walkable.get(tile, False)
+                and cell != self.roam_target
+            ),
+            key=lambda cell: (
+                self.position_visits[cell],
+                self._distance(start, cell),
+                cell[1], cell[0],
+            ),
+        ))
+
+        for target in candidates:
+            step = self._path_step({target}, goal_key=("roam", target))
+            if step is not None:
+                self.roam_target = target
+                self._debug("exploration", f"roam_waypoint={target}")
+                return step
+            self.navigator.forget_route(("roam", target))
+            if target == self.roam_target:
+                self.roam_target = None
+
+        return None
 
     @staticmethod
     def _best_heal(inventory, hp, maxhp):
@@ -671,20 +844,48 @@ class AutoPlayer:
             weapon = me.get("weapon") or best_weapon or "sword"
             reach = RANGED_REACH.get(weapon, MELEE_REACH.get(weapon, 1))
             distance = math.hypot(dx, dy)
+            cells, _ = self._known_map()
+
             if distance <= reach + 0.5:
-                combat_action = {"t": "attack", "angle": self._angle(dx, dy)}
-                combat_score = 82.0
+                angle = best_attack_angle(
+                    (px, py), hostile, entities, cells, reach,
+                    ranged=weapon in RANGED_REACH,
+                )
+                if angle is not None:
+                    combat_action = {"t": "attack", "angle": angle}
+                    combat_score = 82.0
+                else:
+                    step = self._combat_reposition_step(
+                        hostile, reach, weapon in RANGED_REACH
+                    )
+                    combat_action = (
+                        {"t": "move", "dx": step[0], "dy": step[1]}
+                        if step else {"t": "wait"}
+                    )
+                    combat_score = 70.0
+                    self._debug(
+                        "combat",
+                        f"reposition target=({hostile['x']},{hostile['y']}) step={step}",
+                    )
             else:
-                step = self._target_step(hostile)
-                combat_action = ({"t": "move", "dx": step[0], "dy": step[1]}
-                                 if step else None)
+                step = self._target_step(
+                    hostile,
+                    goal_key=("combat", self.combat_target_token),
+                    anchor=self.combat_target_anchor,
+                )
+                combat_action = (
+                    {"t": "move", "dx": step[0], "dy": step[1]}
+                    if step else None
+                )
                 combat_score = 66.0
             if combat_action:
                 if best_weapon and me.get("weapon") != best_weapon:
                     combat_action = {"t": "equip", "item": best_weapon}
                 combat_score -= max(0.0, 0.65 - hp_ratio) * 58.0
-                target_key = (hostile.get("name") or hostile.get("kind") or "hostile",
-                              int(hostile["x"]), int(hostile["y"]))
+                target_key = (
+                    hostile.get("name") or hostile.get("kind") or "hostile",
+                    self.combat_target_token,
+                )
                 candidates.append({
                     "key": f"combat:{target_key}", "name": "combat",
                     "score": combat_score, "action": combat_action,
@@ -732,7 +933,21 @@ class AutoPlayer:
                 weapon = me.get("weapon") or best_weapon or "sword"
                 reach = RANGED_REACH.get(weapon, MELEE_REACH.get(weapon, 1))
                 if math.hypot(dx, dy) <= reach + 0.5:
-                    hunt_action = {"t": "attack", "angle": self._angle(dx, dy)}
+                    cells, _ = self._known_map()
+                    angle = best_attack_angle(
+                        (px, py), target, entities, cells, reach,
+                        ranged=weapon in RANGED_REACH,
+                    )
+                    if angle is not None:
+                        hunt_action = {"t": "attack", "angle": angle}
+                    else:
+                        step = self._combat_reposition_step(
+                            target, reach, weapon in RANGED_REACH
+                        )
+                        hunt_action = (
+                            {"t": "move", "dx": step[0], "dy": step[1]}
+                            if step else {"t": "wait"}
+                        )
                 else:
                     step = self._target_step(target)
                     hunt_action = (
