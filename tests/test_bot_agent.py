@@ -996,3 +996,109 @@ def test_agent_falls_back_to_explorer_for_unprofiled_character():
 
     assert agent._wait_for_state(timeout=0.2) is True
     assert agent.role == "explorer"
+
+
+
+def test_full_map_packet_completes_the_bot_terrain_map():
+    agent = make_agent({"inventory": [["sword", 1]]})
+    agent.state["level"] = {
+        "name": "World", "depth": 0, "dungeon": False, "w": 15, "h": 12,
+    }
+    agent.pending_full_map = {
+        "t": "map",
+        "level": {
+            "name": "World", "depth": 0, "dungeon": False, "w": 15, "h": 12,
+        },
+        "x0": 0, "y0": 0, "rows": ["a" * 15 for _ in range(12)],
+    }
+
+    cells, walkable = agent._known_map()
+
+    assert len(cells) == 15 * 12
+    assert agent.exploration_map.complete is True
+    assert walkable[0] is True
+    assert agent.pending_full_map is None
+
+
+def test_bot_travels_toward_a_distant_target_using_the_full_map():
+    agent = make_agent({"inventory": [["sword", 1]]})
+    agent.state["level"] = {
+        "name": "World", "depth": 0, "dungeon": False, "w": 30, "h": 20,
+    }
+    agent.pending_full_map = {
+        "t": "map",
+        "level": {
+            "name": "World", "depth": 0, "dungeon": False, "w": 30, "h": 20,
+        },
+        "x0": 0, "y0": 0, "rows": ["a" * 30 for _ in range(20)],
+    }
+
+    first_step = agent._frontier_step()
+    target = agent.long_trip_target
+
+    assert agent.exploration_map.complete is True
+    assert first_step in DIRECTIONS
+    assert target is not None
+    assert agent._distance((2, 2), target) >= 12
+
+    agent.state["me"]["x"] += first_step[0]
+    agent.state["me"]["y"] += first_step[1]
+    second_step = agent._frontier_step()
+
+    assert second_step in DIRECTIONS
+    assert agent.long_trip_target == target
+    assert ("long_trip", target) in agent.navigator.routes
+
+
+def test_bot_selects_a_new_distant_region_after_reaching_a_waypoint():
+    agent = make_agent({"inventory": [["sword", 1]]})
+    agent.state["level"] = {
+        "name": "World", "depth": 0, "dungeon": False, "w": 40, "h": 24,
+    }
+    agent.pending_full_map = {
+        "t": "map",
+        "level": {
+            "name": "World", "depth": 0, "dungeon": False, "w": 40, "h": 24,
+        },
+        "x0": 0, "y0": 0, "rows": ["a" * 40 for _ in range(24)],
+    }
+
+    agent._frontier_step()
+    first_target = agent.long_trip_target
+    agent.state["me"]["x"], agent.state["me"]["y"] = first_target
+
+    next_step = agent._frontier_step()
+    second_target = agent.long_trip_target
+
+    assert next_step in DIRECTIONS
+    assert second_target != first_target
+    assert agent._distance(first_target, second_target) > 12
+
+
+def test_agent_receives_full_map_event_before_initial_state():
+    agent = AutoPlayer(DummyNet(), "Bot", action_delay=0)
+    agent.welcome = {
+        "tiles": [{"id": 0, "walkable": True}],
+    }
+    map_event = {
+        "t": "map",
+        "level": {
+            "name": "World", "depth": 0, "dungeon": False, "w": 5, "h": 4,
+        },
+        "x0": 0, "y0": 0, "rows": ["aaaaa"] * 4,
+    }
+    state = {
+        "t": "state",
+        "level": {
+            "name": "World", "depth": 0, "dungeon": False, "w": 5, "h": 4,
+        },
+        "me": {"x": 2, "y": 2, "hp": 20, "maxhp": 20},
+        "view": {"x0": 0, "y0": 0, "rows": ["aaaaa"] * 4},
+        "entities": [],
+    }
+    agent.net.inbox.put(map_event)
+    agent.net.inbox.put(state)
+
+    assert agent._wait_for_state(timeout=0.2) is True
+    assert agent.exploration_map.complete is True
+    assert len(agent.exploration_map.cells) == 20
