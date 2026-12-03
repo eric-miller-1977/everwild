@@ -13,8 +13,8 @@ import secrets
 import time
 from collections import Counter, deque
 
-from .brain import INPUT_SIZE, NeuralBrain
 from .navigation import ExplorationMap, FLOOR_TILE, Navigator, discover_room_exits
+from .roles import ROLES
 
 
 # Stable tile IDs from server/game/config.py and the v1 welcome tile table.
@@ -70,18 +70,20 @@ CARDINAL_DIRECTIONS = ((1, 0), (0, 1), (-1, 0), (0, -1))
 
 
 class AutoPlayer:
-    """Neural-policy agent using only the public TCP client protocol."""
+    """Small reactive agent that plays through the public TCP client protocol."""
 
     def __init__(self, net, name, max_actions=0, report_interval=30.0,
                  action_delay=0.5, combat_debug=False, debug_categories=None,
-                 event_recorder=None, viewer=None, brain=None):
+                 event_recorder=None, viewer=None, role='explorer'):
         self.net = net
         self.event_recorder = event_recorder
         self.viewer = viewer
         self.stop_requested = False
         self.recent_logs = deque(maxlen=40)
+        if role not in ROLES:
+            raise ValueError(f'unknown bot role: {role}')
         self.name = name
-        self.brain = brain or NeuralBrain()
+        self.role = role
         self.max_actions = max(0, int(max_actions))
         self.report_interval = max(1.0, float(report_interval))
         self.action_delay = max(0.0, float(action_delay))
@@ -116,8 +118,6 @@ class AutoPlayer:
         self.roam_target = None
         self.failed_frontiers = {}
         self.last_move_direction = None
-        self.last_decision = None
-        self.pending_transition = None
 
     def _refresh_viewer(self):
         if self.viewer is not None:
@@ -178,6 +178,9 @@ class AutoPlayer:
             elif kind == "state":
                 self.state = packet
                 self._known_map()
+                if "role" in packet.get("me", {}):
+                    server_role = packet["me"].get("role")
+                    self.role = server_role if server_role in ROLES else "explorer"
                 if packet.get("ack") is not None:
                     self.last_action_ack = packet["ack"]
                 self.stats["state_packets"] += 1
@@ -374,87 +377,34 @@ class AutoPlayer:
         return "other"
 
     def _record_action_result(self, action, before, after):
-        """Turn authoritative state changes into a small learning reward."""
-        if not before or not after:
+        """Learn from the authoritative state instead of assuming a command worked."""
+        if action.get("t") != "move" or not before or not after:
             return
         old_me, new_me = before.get("me", {}), after.get("me", {})
         old_pos = (int(old_me.get("x", 0)), int(old_me.get("y", 0)))
         new_pos = (int(new_me.get("x", 0)), int(new_me.get("y", 0)))
-        old_hp = int(old_me.get("hp", 0))
-        new_hp = int(new_me.get("hp", 0))
-        reward = -0.01
-        reward += (new_hp - old_hp) * 0.08
-        reward += max(0, int(new_me.get("kills", 0)) - int(old_me.get("kills", 0))) * 0.75
-
-        old_inventory = self._inventory(old_me)
-        new_inventory = self._inventory(new_me)
-        item_delta = sum(new_inventory.values()) - sum(old_inventory.values())
-        reward += max(-0.2, min(0.2, item_delta * 0.025))
-
-        known_now = len(self.exploration_map.cells) if self.exploration_map else 0
-        known_before = self.last_decision[2] if self.last_decision else known_now
-        newly_known = max(0, known_now - known_before)
-        reward += min(0.35, newly_known * 0.025)
-
-        if action.get("t") == "move":
-            if new_pos != old_pos:
-                self.stats["move_succeeded"] += 1
-                previous_map_key = self.map_key
-                self._known_map()
-                if previous_map_key is None or previous_map_key == self.map_key:
-                    was_visited = self.position_visits[new_pos] > 0
-                    self.position_visits[new_pos] += 1
-                    reward += 0.05 if was_visited else 0.30
-                self.last_move_direction = (
-                    new_pos[0] - old_pos[0], new_pos[1] - old_pos[1]
-                )
-                self._debug("movement", f"moved {old_pos}->{new_pos}")
-                self.failed_cells.pop(new_pos, None)
-            elif not after.get("dead") and new_hp > 0:
-                destination = (
-                    old_pos[0] + int(action.get("dx", 0)),
-                    old_pos[1] + int(action.get("dy", 0)),
-                )
-                reason = self._move_destination_kind(before, destination)
-                self._debug(
-                    "movement",
-                    f"blocked destination={destination} reason={reason}",
-                )
-                self.failed_cells[destination] = time.monotonic() + 8.0
-                self.navigator.invalidate_cell(destination)
-                self.stats["move_blocked"] += 1
-                self.stats[f"move_blocked_{reason}"] += 1
-                reward -= 0.40
-
-        terminal = bool(after.get("dead") or new_hp <= 0)
-        if terminal:
-            reward -= 2.0
-
-        if self.last_decision is not None:
-            state_features, intent, _ = self.last_decision
-            if terminal:
-                self.brain.learn_transition(
-                    state_features, intent, reward,
-                    [0.0] * INPUT_SIZE, (), done=True,
-                )
-                self.pending_transition = None
-            else:
-                self.pending_transition = (state_features, intent, reward)
-            self.last_decision = None
-        self.stats["learning_reward"] += round(reward, 3)
-
-    def _finish_pending_learning(self, next_state=None, next_intents=(), done=False):
-        """Complete the previous Q-learning transition when its next state exists."""
-        if self.pending_transition is None:
+        if new_pos != old_pos:
+            self.stats["move_succeeded"] += 1
+            previous_map_key = self.map_key
+            self._known_map()
+            if previous_map_key is None or previous_map_key == self.map_key:
+                self.position_visits[new_pos] += 1
+            self.last_move_direction = (
+                new_pos[0] - old_pos[0], new_pos[1] - old_pos[1]
+            )
+            self._debug("movement", f"moved {old_pos}->{new_pos}")
+            self.failed_cells.pop(new_pos, None)
             return
-        state_features, intent, reward = self.pending_transition
-        self.brain.learn_transition(
-            state_features, intent, reward,
-            next_state if next_state is not None else [0.0] * INPUT_SIZE,
-            next_intents,
-            done=done,
-        )
-        self.pending_transition = None
+        if after.get("dead") or int(new_me.get("hp", 0)) <= 0:
+            return
+        destination = (old_pos[0] + int(action.get("dx", 0)),
+                       old_pos[1] + int(action.get("dy", 0)))
+        reason = self._move_destination_kind(before, destination)
+        self._debug("movement", f"blocked destination={destination} reason={reason}")
+        self.failed_cells[destination] = time.monotonic() + 8.0
+        self.navigator.invalidate_cell(destination)
+        self.stats["move_blocked"] += 1
+        self.stats[f"move_blocked_{reason}"] += 1
 
     def _path_step(self, goal_cells, goal_key=None):
         """Return the next route step, preserving a valid plan between turns."""
@@ -776,119 +726,32 @@ class AutoPlayer:
                   if amount >= min(missing, 5)]
         return min(enough or available)[1]
 
-    def _state_features(self):
-        """Encode the public game state as 16 bounded inputs for the network."""
-        me = self.state.get("me", {})
-        level = self.state.get("level", {})
-        inventory = self._inventory(me)
-        hp = max(0, int(me.get("hp", 0)))
-        max_hp = max(1, int(me.get("maxhp", 1)))
-        hp_ratio = min(1.0, hp / max_hp)
-        cells, walkable = self._known_map()
-        blocked = self._blocked_cells()
-        frontiers = (
-            self.exploration_map.frontier_cells(walkable, blocked)
-            if self.exploration_map is not None else set()
-        )
-        px, py = int(me.get("x", 0)), int(me.get("y", 0))
-        entities = self.state.get("entities", [])
-
-        hostiles = [
-            entity for entity in entities
-            if entity.get("att") == "hostile"
-            and int(entity.get("hp", 0)) > 0
-            and entity.get("kind") not in ("chest", "livestock")
-        ]
-        prey = [
-            entity for entity in entities
-            if entity.get("kind") == "animal"
-            and entity.get("ch") in ("k", "d", "e")
-            and entity.get("owner") is None
-            and int(entity.get("village", -1)) == -1
-            and int(entity.get("hp", 0)) > 0
-        ]
-        resource_cells = [
-            (x, y) for (x, y), tile in cells.items()
-            if tile in TOOLS_FOR_TILE
-            and inventory.get(TOOLS_FOR_TILE[tile], 0) > 0
-            and (x, y) not in blocked
-        ]
-        position = (px, py)
-
-        def nearest_distance(points):
-            return min(
-                (self._distance(position, point) for point in points),
-                default=100,
-            )
-
-        hostile_distance = nearest_distance([
-            (int(entity["x"]), int(entity["y"])) for entity in hostiles
-        ])
-        resource_distance = nearest_distance(resource_cells)
-        frontier_distance = nearest_distance(frontiers)
-
-        total_cells = max(1, int(level.get("w", 0)) * int(level.get("h", 0)))
-        known_ratio = min(1.0, len(cells) / total_cells)
-        visited_count = sum(1 for count in self.position_visits.values() if count > 0)
-        visited_ratio = min(1.0, visited_count / total_cells)
-        food_count = sum(
-            inventory.get(item, 0)
-            for item in ("egg", "milk", "meat", "bread", "vegetable_stew")
-        )
-        healing_count = food_count + inventory.get("potion", 0)
-        tool_count = inventory.get("hatchet", 0) + inventory.get("pickaxe", 0)
-        has_weapon = self._best_weapon(inventory) is not None
-
-        return [
-            hp_ratio,
-            1.0 - hp_ratio,
-            min(1.0, food_count / 10.0),
-            min(1.0, healing_count / 8.0),
-            min(1.0, len(hostiles) / 8.0),
-            min(1.0, hostile_distance / 40.0),
-            min(1.0, len(prey) / 8.0),
-            min(1.0, len(resource_cells) / 20.0),
-            min(1.0, resource_distance / 50.0),
-            min(1.0, len(frontiers) / 100.0),
-            min(1.0, frontier_distance / 100.0),
-            known_ratio,
-            visited_ratio,
-            1.0 if has_weapon else 0.0,
-            min(1.0, tool_count / 2.0),
-            min(1.0, int(me.get("level", 1)) / 20.0),
-        ]
-
     def _choose_goal(self, candidates):
-        """Let the neural policy choose among actions that are currently valid."""
+        """Select the highest-utility goal, with a small hysteresis margin."""
         if not candidates:
-            candidates = [{
-                "key": "wait", "name": "wait", "intent": "wait",
-                "action": {"t": "wait"},
-            }]
-        features = self._state_features()
-        intents = [item["intent"] for item in candidates]
-        self._finish_pending_learning(features, intents, done=False)
-
-        q_values = self.brain.predict(features)
-        chosen_intent = self.brain.choose(features, intents)
-        chosen = next(item for item in candidates
-                      if item["intent"] == chosen_intent)
-        self.goal_scores = {
-            item["intent"]: round(q_values[item["intent"]], 3)
-            for item in candidates
-        }
-        if chosen["key"] != self.current_goal:
-            self.stats["goal_switches"] += 1
+            self.current_goal = None
+            self.goal_scores = {}
+            return None
+        self.goal_scores = {item["key"]: round(item["score"], 1)
+                            for item in candidates}
+        best = max(candidates, key=lambda item: item["score"])
+        current = next((item for item in candidates
+                        if item["key"] == self.current_goal), None)
+        if current and current["score"] >= best["score"] - 9.0:
+            chosen = current
+        else:
+            chosen = best
+            if chosen["key"] != self.current_goal:
+                self.stats["goal_switches"] += 1
         self.current_goal = chosen["key"]
-        self.stats[f"goal_{chosen_intent}"] += 1
-        known_cells = len(self.exploration_map.cells) if self.exploration_map else 0
-        self.last_decision = (features, chosen_intent, known_cells)
+        self.stats[f"goal_{chosen['name']}"] += 1
         self._debug(
             "goal",
-            f"neural_intent={chosen_intent} "
-            f"q={q_values[chosen_intent]:.3f} epsilon={self.brain.epsilon:.3f} "
-            f"available={json.dumps(self.goal_scores, ensure_ascii=False)}",
+            f"selected={chosen['key']} score={chosen['score']:.1f} "
+            f"candidates={json.dumps(self.goal_scores, ensure_ascii=False)}",
         )
+        if chosen["name"] == "survival":
+            self._debug("survival", f"selected={chosen['key']} score={chosen['score']:.1f}")
         return chosen
 
     def decide(self):
@@ -899,18 +762,18 @@ class AutoPlayer:
         inventory = self._inventory(me)
         px, py = int(me.get("x", 0)), int(me.get("y", 0))
         if packet.get("dead") or int(me.get("hp", 0)) <= 0:
-            self._finish_pending_learning(done=True)
             self.current_goal = None
             self.stats["deaths"] += 1
             return {"t": "respawn"}
 
         hp = int(me.get("hp", 0))
         maxhp = max(1, int(me.get("maxhp", 1)))
+        hp_ratio = max(0.0, min(1.0, hp / maxhp))
         best_weapon = self._best_weapon(inventory)
         entities = packet.get("entities", [])
         candidates = []
 
-        # Exiting a house is a valid intention, not a profession.
+        # Leaving a house is a persistent behavior, not another exploration probe.
         escape_step = self._interior_escape_step()
         if self.behavior_state == "escape_interior":
             escape_action = (
@@ -919,15 +782,22 @@ class AutoPlayer:
             )
             candidates.append({
                 "key": "escape:interior", "name": "escape",
-                "intent": "escape", "action": escape_action,
+                "score": 76.0, "action": escape_action,
             })
 
-        # The network learns when spending food or a potion is worthwhile.
+        # Survival competes with combat instead of being a hard-coded threshold.
         heal_item = self._best_heal(inventory, hp, maxhp)
-        if heal_item and hp < maxhp:
+        if heal_item and hp_ratio < 0.82:
+            heal_values = {
+                "egg": 2, "milk": 4, "meat": 5, "bread": 8,
+                "potion": 12, "vegetable_stew": 12,
+            }
+            heal_amount = heal_values[heal_item]
+            heal_score = 43.0 + (1.0 - hp_ratio) * 68.0
+            if heal_amount < maxhp - hp:
+                heal_score -= 4.0
             candidates.append({
-                "key": "survival", "name": "survival",
-                "intent": "survival",
+                "key": "survival", "name": "survival", "score": heal_score,
                 "action": {"t": "use", "item": heal_item},
             })
 
@@ -939,105 +809,101 @@ class AutoPlayer:
             distance = math.hypot(dx, dy)
             if distance <= reach + 0.5:
                 combat_action = {"t": "attack", "angle": self._angle(dx, dy)}
+                combat_score = 82.0
             else:
                 step = self._target_step(hostile)
-                combat_action = (
-                    {"t": "move", "dx": step[0], "dy": step[1]}
-                    if step else None
-                )
+                combat_action = ({"t": "move", "dx": step[0], "dy": step[1]}
+                                 if step else None)
+                combat_score = 66.0
             if combat_action:
                 if best_weapon and me.get("weapon") != best_weapon:
                     combat_action = {"t": "equip", "item": best_weapon}
-                target_key = (
-                    hostile.get("name") or hostile.get("kind") or "hostile",
-                    int(hostile["x"]), int(hostile["y"]),
-                )
+                combat_score -= max(0.0, 0.65 - hp_ratio) * 58.0
+                target_key = (hostile.get("name") or hostile.get("kind") or "hostile",
+                              int(hostile["x"]), int(hostile["y"]))
                 candidates.append({
                     "key": f"combat:{target_key}", "name": "combat",
-                    "intent": "combat", "action": combat_action,
+                    "score": combat_score, "action": combat_action,
                 })
 
-        # Resource work is available to every bot that owns the required tool.
-        resource = self._resource_target(me)
-        if resource:
-            dx, dy = resource["x"] - px, resource["y"] - py
-            if max(abs(dx), abs(dy)) == 1:
-                work_action = {"t": "tool", "dx": dx, "dy": dy}
-            elif resource["step"]:
-                work_action = {
-                    "t": "move", "dx": resource["step"][0],
-                    "dy": resource["step"][1],
-                }
-            else:
-                work_action = None
-            if work_action:
-                if me.get("tool") != resource["tool"]:
-                    work_action = {"t": "equip", "item": resource["tool"]}
-                candidates.append({
-                    "key": f"gather:{resource['x']}:{resource['y']}",
-                    "name": "gather", "intent": "gather",
-                    "action": work_action,
-                })
+        # Gatherers pursue their profession's resource when one is visible.
+        # Exploration remains their fallback when no suitable resource is known.
+        if self.role in ("lumberjack", "miner"):
+            resource = self._resource_target(me)
+            if resource:
+                dx, dy = resource["x"] - px, resource["y"] - py
+                if max(abs(dx), abs(dy)) == 1:
+                    work_action = {"t": "tool", "dx": dx, "dy": dy}
+                elif resource["step"]:
+                    work_action = {
+                        "t": "move", "dx": resource["step"][0],
+                        "dy": resource["step"][1],
+                    }
+                else:
+                    work_action = None
+                if work_action:
+                    if me.get("tool") != resource["tool"]:
+                        work_action = {"t": "equip", "item": resource["tool"]}
+                    candidates.append({
+                        "key": f"profession:{self.role}:{resource['x']}:{resource['y']}",
+                        "name": self.role, "score": 58.0, "action": work_action,
+                    })
 
-        # Wild prey is another possible activity for every bot.
-        prey = [
-            entity for entity in entities
-            if entity.get("ch") in ("k", "d", "e")
-            and entity.get("kind") == "animal"
-            and entity.get("owner") is None
-            and int(entity.get("village", -1)) == -1
-            and int(entity.get("hp", 0)) > 0
-        ]
-        if prey:
-            target = min(prey, key=lambda entity: self._distance(
-                (px, py), (int(entity["x"]), int(entity["y"]))
-            ))
-            dx, dy = int(target["x"]) - px, int(target["y"]) - py
-            weapon = me.get("weapon") or best_weapon or "sword"
-            reach = RANGED_REACH.get(weapon, MELEE_REACH.get(weapon, 1))
-            if math.hypot(dx, dy) <= reach + 0.5:
-                hunt_action = {"t": "attack", "angle": self._angle(dx, dy)}
-            else:
-                step = self._target_step(target)
-                hunt_action = (
-                    {"t": "move", "dx": step[0], "dy": step[1]}
-                    if step else None
-                )
-            if hunt_action:
-                if best_weapon and me.get("weapon") != best_weapon:
-                    hunt_action = {"t": "equip", "item": best_weapon}
-                candidates.append({
-                    "key": f"hunt:{target.get('name', 'prey')}:{target['x']}:{target['y']}",
-                    "name": "hunt", "intent": "hunt", "action": hunt_action,
-                })
+        # Hunters pursue wild prey; ordinary hostile combat remains shared by
+        # all professions and has higher priority.
+        if self.role == "hunter":
+            prey = [
+                entity for entity in entities
+                if entity.get("ch") in ("k", "d", "e")
+                and entity.get("kind") == "animal"
+                and entity.get("owner") is None
+                and int(entity.get("village", -1)) == -1
+                and int(entity.get("hp", 0)) > 0
+            ]
+            if prey:
+                target = min(prey, key=lambda entity: self._distance(
+                    (px, py), (int(entity["x"]), int(entity["y"]))
+                ))
+                dx, dy = int(target["x"]) - px, int(target["y"]) - py
+                weapon = me.get("weapon") or best_weapon or "sword"
+                reach = RANGED_REACH.get(weapon, MELEE_REACH.get(weapon, 1))
+                if math.hypot(dx, dy) <= reach + 0.5:
+                    hunt_action = {"t": "attack", "angle": self._angle(dx, dy)}
+                else:
+                    step = self._target_step(target)
+                    hunt_action = (
+                        {"t": "move", "dx": step[0], "dy": step[1]}
+                        if step else None
+                    )
+                if hunt_action:
+                    if best_weapon and me.get("weapon") != best_weapon:
+                        hunt_action = {"t": "equip", "item": best_weapon}
+                    candidates.append({
+                        "key": f"hunt:{target.get('name', 'prey')}:{target['x']}:{target['y']}",
+                        "name": "hunt", "score": 62.0, "action": hunt_action,
+                    })
 
         frontier_step = self._frontier_step()
         if frontier_step:
-            self._debug(
-                "exploration",
-                f"frontier_step={frontier_step} from=({px},{py})",
-            )
+            self._debug("exploration", f"frontier_step={frontier_step} from=({px},{py})")
+        if frontier_step:
             candidates.append({
                 "key": "explore:frontier", "name": "explore",
-                "intent": "explore",
-                "action": {
-                    "t": "move", "dx": frontier_step[0], "dy": frontier_step[1],
-                },
+                "score": 31.0,
+                "action": {"t": "move", "dx": frontier_step[0],
+                           "dy": frontier_step[1]},
             })
 
+        # Equipping a better weapon is a low-priority preparation task. It must
+        # not interrupt healing or a more valuable immediate objective.
         if best_weapon and me.get("weapon") != best_weapon:
             candidates.append({
-                "key": "prepare:weapon", "name": "prepare",
-                "intent": "prepare",
+                "key": "prepare:weapon", "name": "prepare", "score": 40.0,
                 "action": {"t": "equip", "item": best_weapon},
             })
 
-        candidates.append({
-            "key": "wait", "name": "wait", "intent": "wait",
-            "action": {"t": "wait"},
-        })
         chosen = self._choose_goal(candidates)
-        return chosen["action"]
+        return chosen["action"] if chosen else {"t": "wait"}
 
     def _report(self, force=False):
         now = time.monotonic()
@@ -1066,9 +932,7 @@ class AutoPlayer:
             f"hp={me.get('hp', '?')}/{me.get('maxhp', '?')} "
             f"level={me.get('level', '?')} kills={me.get('kills', '?')} "
             f"map={map_summary} "
-            f"state={self.behavior_state} "
-            f"brain_steps={self.brain.training_steps} "
-            f"epsilon={self.brain.epsilon:.3f} "
+            f"role={self.role} state={self.behavior_state} "
             f"goal={self.current_goal or '-'} "
             f"goal_scores={json.dumps(self.goal_scores, ensure_ascii=False)} "
             f"inventory={json.dumps(self._inventory(me), ensure_ascii=False)} "
@@ -1095,13 +959,13 @@ class AutoPlayer:
                 close()
             return 2
         self._emit(
-            f"[bot] connected as {self.name}; neural learning mode started"
+            f"[bot] connected as {self.name}; role={self.role}; "
+            "autonomous mode started"
         )
         if self.event_recorder:
-            self.event_recorder.record(
-                "run_start", name=self.name,
-                protocol_version=self.welcome.get("version"),
-            )
+            self.event_recorder.record("run_start", name=self.name,
+                                       role=self.role,
+                                       protocol_version=self.welcome.get("version"))
         self._known_map()
         me = self.state.get("me", {})
         self.position_visits[(int(me.get("x", 0)), int(me.get("y", 0)))] += 1
@@ -1176,11 +1040,6 @@ class AutoPlayer:
         except KeyboardInterrupt:
             self._emit("[bot] stopped by user")
         finally:
-            self._finish_pending_learning(done=True)
-            try:
-                self.brain.save()
-            except OSError as exc:
-                self._emit(f"[brain] could not save model: {exc}")
             self._report(force=True)
             if self.event_recorder:
                 self.event_recorder.record(
