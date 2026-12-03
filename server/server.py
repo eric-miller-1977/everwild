@@ -239,6 +239,7 @@ class Session:
         self.dialogue_node = None
         self.dialogue_npc = None
         self.profiler = None
+        self.map_key_sent = None
 
     @property
     def player(self):
@@ -486,6 +487,23 @@ class GameServer:
             s.send({'t': 'log', 'lines': lines[:]})
             lines.clear()
         if s.dirty:
+            map_key = self.level_key(s.level)
+            if s.map_key_sent != map_key:
+                lvl = s.level
+                s.send({
+                    't': 'map',
+                    'level': {
+                        'name': lvl.name, 'depth': lvl.depth,
+                        'dungeon': bool(lvl.is_dungeon),
+                        'w': lvl.w, 'h': lvl.h,
+                    },
+                    'x0': 0, 'y0': 0,
+                    'rows': [
+                        ''.join(chr(97 + int(tile)) for tile in row)
+                        for row in lvl.grid
+                    ],
+                })
+                s.map_key_sent = map_key
             if s.profiler:
                 started = time.perf_counter()
                 try:
