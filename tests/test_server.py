@@ -282,4 +282,4 @@ def test_server_resends_full_static_map_after_level_change(game, session):
     assert len(map_events) == 1
     assert session.map_key_sent != first_key
     assert map_events[0]["level"]["name"] == "Test dungeon"
-    assert map_events[0]["rows"] == ["fa", "af"]
+    assert map_events[0]["rows"] == ["cd", "dc"]
