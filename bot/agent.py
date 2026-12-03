@@ -13,7 +13,7 @@ import secrets
 import time
 from collections import Counter, deque
 
-from .navigation import FLOOR_TILE, Navigator, discover_room_exits
+from .navigation import ExplorationMap, FLOOR_TILE, Navigator, discover_room_exits
 from .roles import ROLES
 
 
@@ -106,6 +106,9 @@ class AutoPlayer:
         self.escape_room = None
         self.behavior_state = "normal"
         self.position_visits = Counter()
+        self.exploration_maps = {}
+        self.exploration_map = None
+        self.map_key = None
         self.exploration_target = None
         self.missed_targets = {}
         self.current_goal = None
@@ -174,6 +177,7 @@ class AutoPlayer:
                 self._emit(packet.get("text", ""))
             elif kind == "state":
                 self.state = packet
+                self._known_map()
                 if "role" in packet.get("me", {}):
                     server_role = packet["me"].get("role")
                     self.role = server_role if server_role in ROLES else "explorer"
@@ -264,21 +268,56 @@ class AutoPlayer:
                     self._emit(f"[combat] server_log={line}")
 
     def _known_map(self):
+        """Return the accumulated map, merging the latest server viewport."""
         if not self.state or not self.welcome:
             return {}, {}
+
+        level = self.state.get("level", {})
+        width = int(level.get("w", 0))
+        height = int(level.get("h", 0))
+        key = (
+            level.get("name"), int(level.get("depth", 0)),
+            bool(level.get("dungeon", False)), width, height,
+        )
+        if key != self.map_key:
+            previous_key = self.map_key
+            if key not in self.exploration_maps:
+                visits = self.position_visits if previous_key is None else None
+                self.exploration_maps[key] = ExplorationMap(
+                    width, height, visits=visits,
+                )
+            self.exploration_map = self.exploration_maps[key]
+            self.position_visits = self.exploration_map.visits
+            self.map_key = key
+
+            # Routes and temporary failures belong to the old level. Terrain
+            # memory and visit counts remain stored in exploration_maps.
+            self.navigator.clear()
+            self.failed_cells.clear()
+            self.failed_frontiers.clear()
+            self.exploration_target = None
+            self.roam_target = None
+            self.escape_room = None
+            self.behavior_state = "normal"
+            self.last_move_direction = None
+            self.current_goal = None
+            if previous_key is not None:
+                me = self.state.get("me", {})
+                self.exploration_map.mark_visited((
+                    int(me.get("x", 0)), int(me.get("y", 0)),
+                ))
+
         view = self.state.get("view", {})
-        x0, y0 = int(view.get("x0", 0)), int(view.get("y0", 0))
-        walkable = {int(t["id"]): bool(t.get("walkable"))
-                    for t in self.welcome.get("tiles", [])}
-        cells = {}
-        for row_index, row in enumerate(view.get("rows", [])):
-            for col_index, char in enumerate(row):
-                if char == " ":
-                    continue
-                tile_id = ord(char.lower()) - ord("a")
-                if tile_id >= 0:
-                    cells[(x0 + col_index, y0 + row_index)] = tile_id
-        return cells, walkable
+        self.exploration_map.observe_view(
+            int(view.get("x0", 0)),
+            int(view.get("y0", 0)),
+            view.get("rows", []),
+        )
+        walkable = {
+            int(tile["id"]): bool(tile.get("walkable"))
+            for tile in self.welcome.get("tiles", [])
+        }
+        return self.exploration_map.cells, walkable
 
     def _blocked_cells(self):
         """Return occupied cells plus destinations that recently rejected movement."""
@@ -346,7 +385,10 @@ class AutoPlayer:
         new_pos = (int(new_me.get("x", 0)), int(new_me.get("y", 0)))
         if new_pos != old_pos:
             self.stats["move_succeeded"] += 1
-            self.position_visits[new_pos] += 1
+            previous_map_key = self.map_key
+            self._known_map()
+            if previous_map_key is None or previous_map_key == self.map_key:
+                self.position_visits[new_pos] += 1
             self.last_move_direction = (
                 new_pos[0] - old_pos[0], new_pos[1] - old_pos[1]
             )
@@ -507,17 +549,15 @@ class AutoPlayer:
         me = self.state.get("me", {})
         start = (int(me.get("x", 0)), int(me.get("y", 0)))
         blocked = self._blocked_cells()
-        frontiers = set()
-
-        for (x, y), tile in cells.items():
-            if not walkable.get(tile, False):
-                continue
-            if any(
-                0 <= x + dx < width and 0 <= y + dy < height
-                and (x + dx, y + dy) not in cells
-                for dx, dy in CARDINAL_DIRECTIONS
-            ):
-                frontiers.add((x, y))
+        frontiers = self.exploration_map.frontier_cells(
+            walkable, blocked,
+        )
+        self._debug(
+            "exploration",
+            f"map={len(cells)}/{width * height} "
+            f"visited={sum(1 for count in self.position_visits.values() if count)} "
+            f"frontiers={len(frontiers)}",
+        )
 
         def probe_from(cell):
             unknown = [
@@ -853,15 +893,6 @@ class AutoPlayer:
                 "action": {"t": "move", "dx": frontier_step[0],
                            "dy": frontier_step[1]},
             })
-        else:
-            fallback_step = self._fallback_step()
-            if fallback_step:
-                candidates.append({
-                    "key": "explore:roam", "name": "explore",
-                    "score": 22.0,
-                    "action": {"t": "move", "dx": fallback_step[0],
-                               "dy": fallback_step[1]},
-                })
 
         # Equipping a better weapon is a low-priority preparation task. It must
         # not interrupt healing or a more valuable immediate objective.
@@ -888,11 +919,19 @@ class AutoPlayer:
         navigation = json.dumps(dict(self.navigator.stats), ensure_ascii=False,
                                 sort_keys=True)
         me = (self.state or {}).get("me", {})
+        map_summary = "-"
+        if self.exploration_map is not None:
+            visited = sum(1 for count in self.position_visits.values() if count)
+            map_summary = (
+                f"{len(self.exploration_map.cells)}/{self.exploration_map.total_cells} "
+                f"visited={visited}"
+            )
         print(
             f"[bot] {elapsed:.1f}s actions={self.actions} "
             f"pos=({me.get('x', '?')},{me.get('y', '?')}) "
             f"hp={me.get('hp', '?')}/{me.get('maxhp', '?')} "
             f"level={me.get('level', '?')} kills={me.get('kills', '?')} "
+            f"map={map_summary} "
             f"role={self.role} state={self.behavior_state} "
             f"goal={self.current_goal or '-'} "
             f"goal_scores={json.dumps(self.goal_scores, ensure_ascii=False)} "
@@ -927,6 +966,7 @@ class AutoPlayer:
             self.event_recorder.record("run_start", name=self.name,
                                        role=self.role,
                                        protocol_version=self.welcome.get("version"))
+        self._known_map()
         me = self.state.get("me", {})
         self.position_visits[(int(me.get("x", 0)), int(me.get("y", 0)))] += 1
         try:

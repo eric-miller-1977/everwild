@@ -106,6 +106,96 @@ def test_agent_probes_unknown_cell_when_it_reaches_exploration_frontier():
     assert step in DIRECTIONS
 
 
+def test_known_map_accumulates_cells_from_successive_viewports():
+    agent = make_agent(
+        {"inventory": [["sword", 1]]},
+        rows=["aaaaa"] * 4,
+    )
+    agent.state["level"] = {"name": "world", "w": 10, "h": 8}
+    agent.state["view"] = {"x0": 0, "y0": 0, "rows": ["aaaaa"] * 4}
+
+    first_cells, _ = agent._known_map()
+    assert (0, 0) in first_cells
+    assert (4, 3) in first_cells
+    assert (9, 7) not in first_cells
+
+    # The next server packet contains only the new viewport. Uppercase rows
+    # represent terrain seen earlier but outside current visibility.
+    agent.state["view"] = {"x0": 5, "y0": 4, "rows": ["AAAAA"] * 4}
+    merged_cells, _ = agent._known_map()
+
+    assert (0, 0) in merged_cells
+    assert (4, 3) in merged_cells
+    assert (9, 7) in merged_cells
+    assert merged_cells[(9, 7)] == 0
+    assert (5, 3) not in merged_cells
+
+
+def test_known_maps_are_kept_separately_for_different_levels():
+    agent = make_agent(
+        {"inventory": [["sword", 1]]},
+        rows=["aaaaa"] * 4,
+    )
+    agent.state["level"] = {
+        "name": "world", "depth": 0, "dungeon": False, "w": 5, "h": 4,
+    }
+    agent.state["view"] = {"x0": 0, "y0": 0, "rows": ["aaaaa"] * 4}
+    world_cells, _ = agent._known_map()
+    assert (0, 0) in world_cells
+    world_key = agent.map_key
+
+    agent.state["level"] = {
+        "name": "dungeon", "depth": 1, "dungeon": True, "w": 5, "h": 4,
+    }
+    agent.state["view"] = {"x0": 2, "y0": 2, "rows": ["f"]}
+    dungeon_cells, _ = agent._known_map()
+    assert (0, 0) not in dungeon_cells
+    assert dungeon_cells[(2, 2)] == 5
+
+    agent.state["level"] = {
+        "name": "world", "depth": 0, "dungeon": False, "w": 5, "h": 4,
+    }
+    agent.state["view"] = {"x0": 0, "y0": 0, "rows": ["aaaaa"] * 4}
+    restored_cells, _ = agent._known_map()
+    assert agent.map_key == world_key
+    assert (0, 0) in restored_cells
+    assert restored_cells[(2, 2)] == 0
+
+
+def test_visible_tiles_are_not_counted_as_visited_until_entered():
+    agent = make_agent(
+        {"inventory": [["sword", 1]]},
+        rows=["aaaaa"] * 4,
+    )
+    agent._known_map()
+
+    assert (0, 0) in agent.exploration_map.cells
+    assert not agent.position_visits
+
+    before = agent.state
+    after = {
+        **before,
+        "me": {**before["me"], "x": 3, "y": 2},
+    }
+    agent._record_action_result(
+        {"t": "move", "dx": 1, "dy": 0}, before, after,
+    )
+
+    assert agent.position_visits[(3, 2)] == 1
+    assert agent.position_visits[(0, 0)] == 0
+
+
+def test_fully_mapped_level_does_not_fall_back_to_wandering():
+    agent = make_agent(
+        {"inventory": [["sword", 1]]},
+        rows=["aaaaa"] * 4,
+    )
+    action = agent.decide()
+
+    assert action == {"t": "wait"}
+    assert agent.current_goal is None
+
+
 
 def test_frontier_does_not_probe_diagonally_behind_house_wall():
     agent = make_agent(
