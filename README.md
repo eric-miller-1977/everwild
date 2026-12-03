@@ -111,7 +111,7 @@ python3 client.py HOST [PORT] --name NAME
 После запуска сервера можно начать с одного тестового игрока:
 
 ~~~bash
-python -m testlab --agents 1 --duration 120 --seed 67890 --world-seed 12345
+./testlab.py --agents 1 --duration 120 --seed 67890 --world-seed 12345
 ~~~
 
 Test Lab по умолчанию пишет журнал в testlab.jsonl. Начинай с одного агента и увеличивай нагрузку постепенно.
