@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import time
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from .agent import RandomAgent
@@ -12,10 +15,60 @@ from .protocol import GameConnection
 from .report import AgentMetrics, format_report
 
 
+class JsonlRecorder:
+    """Append structured run events to one JSONL file."""
 
-async def run_agent(index: int, args: argparse.Namespace) -> dict[str, Any]:
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._file = self.path.open("w", encoding="utf-8")
+        self._lock = asyncio.Lock()
+
+    async def write(self, event: str, **payload: Any) -> None:
+        record = {
+            "time": datetime.now(timezone.utc).isoformat(),
+            "event": event,
+            **payload,
+        }
+        line = json.dumps(record, ensure_ascii=False, separators=(",", ":"), default=str)
+        async with self._lock:
+            self._file.write(line + "\n")
+            self._file.flush()
+
+    def close(self) -> None:
+        self._file.close()
+
+
+def _new_log_path() -> Path:
+    timestamp = datetime.now().astimezone().strftime("%Y%m%d-%H%M%S-%f")
+    return Path("testlab-results") / f"run-{timestamp}.jsonl"
+
+
+def _state_summary(state: dict[str, Any]) -> dict[str, Any]:
+    me = state.get("me") or {}
+    level = state.get("level") or {}
+    return {
+        "tick": state.get("tick"),
+        "level": level.get("name"),
+        "depth": level.get("depth"),
+        "x": me.get("x"),
+        "y": me.get("y"),
+        "hp": me.get("hp"),
+        "maxhp": me.get("maxhp"),
+        "gold": me.get("gold"),
+        "kills": me.get("kills"),
+        "entities": len(state.get("entities") or []),
+    }
+
+
+async def run_agent(
+    index: int,
+    args: argparse.Namespace,
+    recorder: JsonlRecorder,
+) -> dict[str, Any]:
     name = f"{args.name_prefix}{index:03d}"
-    agent = RandomAgent(args.seed + index)
+    agent_seed = args.seed + index
+    agent = RandomAgent(agent_seed)
     connection = GameConnection(args.host, args.port, name)
     metrics = AgentMetrics()
     result: dict[str, Any] = {
@@ -30,9 +83,18 @@ async def run_agent(index: int, args: argparse.Namespace) -> dict[str, Any]:
     try:
         await connection.connect()
         result["connected"] = True
-        metrics.observe_state(connection.state or {})
-        for _violation in check_state(connection.state or {}):
+        initial_state = connection.state or {}
+        metrics.observe_state(initial_state)
+        await recorder.write(
+            "agent_connected",
+            agent=name,
+            protocol=connection.welcome.get("version") if connection.welcome else None,
+            agent_seed=agent_seed,
+            initial_state=_state_summary(initial_state),
+        )
+        for violation in check_state(initial_state):
             result["violations"] += 1
+            await recorder.write("violation", agent=name, action=0, message=violation)
 
         deadline = time.monotonic() + args.duration
         while time.monotonic() < deadline:
@@ -41,13 +103,25 @@ async def run_agent(index: int, args: argparse.Namespace) -> dict[str, Any]:
             action = agent.choose_action(connection.state, connection.welcome)
             metrics.observe_action(action)
             req_id = connection.next_request_id()
+            await recorder.write(
+                "action",
+                agent=name,
+                req_id=req_id,
+                payload=action,
+            )
 
             try:
                 started = time.perf_counter()
                 messages = await connection.perform(action, req_id)
                 metrics.observe_response((time.perf_counter() - started) * 1000)
-            except (OSError, ConnectionError, TimeoutError, RuntimeError):
+            except (OSError, ConnectionError, TimeoutError, RuntimeError) as exc:
                 result["errors"] += 1
+                await recorder.write(
+                    "agent_error",
+                    agent=name,
+                    req_id=req_id,
+                    message=f"{type(exc).__name__}: {exc}",
+                )
                 break
 
             result["actions"] += 1
@@ -62,31 +136,78 @@ async def run_agent(index: int, args: argparse.Namespace) -> dict[str, Any]:
                     code = message.get("code")
                     if code not in ("cooldown", "player_dead"):
                         result["errors"] += 1
+                        await recorder.write(
+                            "server_error",
+                            agent=name,
+                            req_id=message.get("req_id"),
+                            code=code,
+                            message=message.get("text"),
+                        )
                 elif kind == "state":
                     result["states"] += 1
                     metrics.observe_state(message)
-                    result["violations"] += len(check_state(message))
+                    violations = check_state(message)
+                    for violation in violations:
+                        result["violations"] += 1
+                        await recorder.write(
+                            "violation",
+                            agent=name,
+                            req_id=req_id,
+                            message=violation,
+                            state=_state_summary(message),
+                        )
+                    await recorder.write(
+                        "state",
+                        agent=name,
+                        req_id=req_id,
+                        snapshot=_state_summary(message),
+                        violations=violations,
+                    )
 
             await asyncio.sleep(args.interval)
-    except Exception:
+    except Exception as exc:
         result["errors"] += 1
+        await recorder.write(
+            "agent_error",
+            agent=name,
+            message=f"{type(exc).__name__}: {exc}",
+        )
     finally:
         result["metrics"] = metrics.summary()
         await connection.close()
+        await recorder.write("agent_summary", **result)
 
     return result
 
 
 async def run_testlab(args: argparse.Namespace) -> int:
-    results = await asyncio.gather(
-        *(run_agent(index, args) for index in range(1, args.agents + 1))
-    )
-    totals = {
-        key: sum(result[key] for result in results)
-        for key in ("actions", "states", "errors", "violations")
-    }
+    log_path = _new_log_path()
+    recorder = JsonlRecorder(log_path)
+    try:
+        await recorder.write(
+            "run_start",
+            host=args.host,
+            port=args.port,
+            agents=args.agents,
+            duration=args.duration,
+            interval=args.interval,
+            agent_seed=args.seed,
+            world_seed=args.world_seed,
+            name_prefix=args.name_prefix,
+        )
+        results = await asyncio.gather(
+            *(run_agent(index, args, recorder) for index in range(1, args.agents + 1))
+        )
+        totals = {
+            key: sum(result[key] for result in results)
+            for key in ("actions", "states", "errors", "violations")
+        }
+        await recorder.write("run_summary", agents=results, totals=totals)
+    finally:
+        recorder.close()
 
     print(format_report(results, args.duration))
+    print(f"\nLog: {log_path}")
     return 1 if totals["errors"] or totals["violations"] else 0
 
 
@@ -103,7 +224,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--world-seed",
         default=None,
-        help="optional server world seed, accepted for compatibility only; configure the world seed on the server",
+        help="optional server world seed, recorded as run metadata; configure the world seed on the server",
     )
     parser.add_argument("--name-prefix", default="Lab", help="prefix for virtual player names")
     return parser
