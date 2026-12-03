@@ -754,7 +754,7 @@ class AutoPlayer:
         # Healing may keep its place when it is already the active goal.
         if (current and current["name"] == "escape"
                 and not (best["name"] == "combat"
-                         and best["action"].get("t") == "attack"):
+                         and best["action"].get("t") == "attack")):
             chosen = current
         elif best["name"] == "combat":
             # Once a hostile is visible, pursue it immediately instead of
