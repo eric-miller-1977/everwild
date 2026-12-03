@@ -147,10 +147,10 @@ def test_known_maps_are_kept_separately_for_different_levels():
     agent.state["level"] = {
         "name": "dungeon", "depth": 1, "dungeon": True, "w": 5, "h": 4,
     }
-    agent.state["view"] = {"x0": 2, "y0": 2, "rows": ["a"]}
+    agent.state["view"] = {"x0": 2, "y0": 2, "rows": ["f"]}
     dungeon_cells, _ = agent._known_map()
     assert (0, 0) not in dungeon_cells
-    assert (2, 2) in dungeon_cells
+    assert dungeon_cells[(2, 2)] == 5
 
     agent.state["level"] = {
         "name": "world", "depth": 0, "dungeon": False, "w": 5, "h": 4,
@@ -158,7 +158,30 @@ def test_known_maps_are_kept_separately_for_different_levels():
     restored_cells, _ = agent._known_map()
     assert agent.map_key == world_key
     assert (0, 0) in restored_cells
-    assert (2, 2) in restored_cells
+    assert restored_cells[(2, 2)] == 0
+
+
+def test_visible_tiles_are_not_counted_as_visited_until_entered():
+    agent = make_agent(
+        {"inventory": [["sword", 1]]},
+        rows=["aaaaa"] * 4,
+    )
+    agent._known_map()
+
+    assert (0, 0) in agent.exploration_map.cells
+    assert not agent.position_visits
+
+    before = agent.state
+    after = {
+        **before,
+        "me": {**before["me"], "x": 3, "y": 2},
+    }
+    agent._record_action_result(
+        {"t": "move", "dx": 1, "dy": 0}, before, after,
+    )
+
+    assert agent.position_visits[(3, 2)] == 1
+    assert agent.position_visits[(0, 0)] == 0
 
 
 def test_fully_mapped_level_does_not_fall_back_to_wandering():
