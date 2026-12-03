@@ -446,6 +446,26 @@ def test_utility_ai_prefers_healing_when_health_is_critical_even_near_hostile():
     assert agent.current_goal == "survival"
 
 
+def test_agent_trains_on_authoritative_action_feedback():
+    agent = make_agent({"inventory": [["sword", 1]]})
+    force_intent(agent, "wait")
+    action = agent.decide()
+    before = agent.state
+    after = {
+        **before,
+        "me": {**before["me"], "hp": 19},
+    }
+
+    agent.state = after
+    agent._record_action_result(action, before, after)
+
+    assert agent.pending_transition is not None
+    agent.decide()
+
+    assert agent.brain.transitions
+    assert agent.pending_transition is None
+
+
 def test_neural_policy_selects_only_an_available_intent():
     agent = make_agent({"inventory": [["sword", 1]]})
     force_intent(agent, "wait")
@@ -610,7 +630,7 @@ def test_agent_does_not_consume_healing_item_when_health_is_high():
     assert agent.current_goal != "survival"
 
 
-def test_agent_prefers_combat_over_exploration_when_hostile_is_visible():
+def test_neural_policy_can_choose_combat_when_hostile_is_visible():
     agent = make_agent(
         {"weapon": "sword", "inventory": [["sword", 1]]},
         entities=[{"name": "Goblin", "x": 3, "y": 2, "hp": 8,
