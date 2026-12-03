@@ -106,9 +106,9 @@ def test_agent_equips_best_available_weapon():
     assert agent.decide() == {"t": "equip", "item": "king_blade"}
 
 
-def test_explorer_does_not_interrupt_travel_to_gather_resources():
-    # The explorer starts with a complete debug inventory. Trees and rocks
-    # are terrain to navigate around, not resource-gathering objectives.
+def test_neural_policy_can_prefer_exploration_over_gathering():
+    # Both intentions are available. The policy can choose exploration even
+    # when the character also has a tool for a nearby resource.
     agent = make_agent(
         {"inventory": [["sword", 1], ["hatchet", 1], ["pickaxe", 1]]},
         rows=["     ", "     ", "aaab ", "     "],
@@ -434,7 +434,7 @@ def test_fallback_keeps_a_waypoint_instead_of_randomizing_each_step():
     assert ("roam", waypoint) in agent.navigator.routes
 
 
-def test_utility_ai_prefers_healing_when_health_is_critical_even_near_hostile():
+def test_neural_policy_can_choose_healing_near_a_hostile():
     agent = make_agent(
         {"hp": 5, "inventory": [["sword", 1], ["bread", 1], ["potion", 1]]},
         entities=[{"name": "Goblin", "x": 3, "y": 2, "hp": 8,
@@ -482,7 +482,7 @@ def test_neural_policy_selects_only_an_available_intent():
     assert set(agent.goal_scores) == {"explore", "wait"}
 
 
-def test_utility_ai_exposes_goal_scores_for_diagnostics():
+def test_neural_policy_exposes_q_values_for_diagnostics():
     agent = make_agent({"inventory": [["sword", 1]]})
 
     agent.decide()
@@ -502,7 +502,7 @@ def test_stone_weapon_is_only_selected_when_ammunition_exists():
     assert agent._best_weapon(agent._inventory(agent.state["me"])) == "stone_weapon"
 
 
-def test_utility_ai_does_not_prioritize_gathering_when_resource_stack_is_full():
+def test_neural_policy_can_ignore_a_resource_when_its_stack_is_full():
     agent = make_agent(
         {"tool": "hatchet", "inventory": [["sword", 1], ["hatchet", 1],
                                            ["wood", 30]]},
