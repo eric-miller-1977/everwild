@@ -131,6 +131,72 @@ def test_frontier_does_not_probe_diagonally_behind_house_wall():
 
 
 
+def test_exploration_map_remembers_terrain_outside_the_current_view():
+    agent = make_agent(
+        {"inventory": [["sword", 1]]},
+        rows=["aaaaa"] * 4,
+    )
+    agent.state["level"] = {
+        "name": "World", "depth": 0, "dungeon": False, "w": 10, "h": 4,
+    }
+
+    first_cells, _ = agent._known_map()
+    assert first_cells[(0, 0)] == 0
+    assert (2, 2) in agent.exploration_map.visited
+
+    # The new view no longer contains x=0..4. Those old cells must remain.
+    agent.state = {
+        **agent.state,
+        "me": {**agent.state["me"], "x": 7, "y": 2},
+        "view": {"x0": 5, "y0": 0, "rows": ["bbbbb"] * 4},
+    }
+    merged_cells, _ = agent._known_map()
+
+    assert merged_cells[(0, 0)] == 0
+    assert merged_cells[(4, 3)] == 0
+    assert merged_cells[(5, 0)] == 1
+    assert (7, 2) in agent.exploration_map.visited
+
+
+def test_exploration_map_restores_memory_per_level():
+    agent = make_agent(
+        {"inventory": [["sword", 1]]},
+        rows=["aaaaa"] * 4,
+    )
+    agent.state["level"] = {
+        "name": "World", "depth": 0, "dungeon": False, "w": 10, "h": 4,
+    }
+    world_cells, _ = agent._known_map()
+    world_map = agent.exploration_map
+    world_key = agent.exploration_map_key
+
+    agent.state = {
+        **agent.state,
+        "level": {
+            "name": "Cave", "depth": 1, "dungeon": True, "w": 10, "h": 4,
+        },
+        "view": {"x0": 0, "y0": 0, "rows": ["bbbbb"] * 4},
+    }
+    cave_cells, _ = agent._known_map()
+
+    assert cave_cells[(0, 0)] == 1
+    assert agent.exploration_map is not world_map
+
+    agent.state = {
+        **agent.state,
+        "level": {
+            "name": "World", "depth": 0, "dungeon": False, "w": 10, "h": 4,
+        },
+        "view": {"x0": 5, "y0": 0, "rows": ["ccccc"] * 4},
+    }
+    restored_cells, _ = agent._known_map()
+
+    assert agent.exploration_map is world_map
+    assert agent.exploration_map_key == world_key
+    assert restored_cells[(0, 0)] == 0
+    assert restored_cells[(5, 0)] == 2
+
+
 def test_exploration_keeps_the_same_frontier_target_between_decisions():
     agent = make_agent(
         {"inventory": [["sword", 1]]},
