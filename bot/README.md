@@ -11,8 +11,8 @@ From the repository root:
 
 ```bash
 python bot.py
-python bot.py --host 127.0.0.1 --port 7777 --name Bot01 --role explorer
-python bot.py --role miner --watch
+python bot.py --host 127.0.0.1 --port 7777 --name Bot01
+python bot.py --watch --brain ~/.local/state/everwild/experiment.json
 python bot.py --max-actions 500 --report-interval 15
 python bot.py --debug combat,movement,goal
 python bot.py --watch
@@ -46,10 +46,9 @@ duplicated into the event log, keeping long runs manageable.
 
 - `--host HOST`, `--port PORT`: server endpoint.
 - `--name NAME`: character name; random by default.
-- `--role ROLE`: profession; one of `explorer`, `hunter`,
-  `lumberjack`, or `miner`. Randomly selected when omitted. The server
-  stores the profession with the character, so reconnecting by the same name
-  restores the original role and inventory.
+- `--brain PATH`: persistent neural model (default:
+  `~/.local/state/everwild/bot-brain.json`). The model is loaded at startup
+  and saved as it learns; use a different path to start an independent brain.
 - `--max-actions N`: stop after N actions; zero means unlimited.
 - `--report-interval SEC`: status report interval (default 30).
 - `--action-delay SEC`: delay between actions (default 0.5).
@@ -60,9 +59,12 @@ duplicated into the event log, keeping long runs manageable.
 
 ## Architecture
 
-- `agent.py`: utility-based decisions, behavior state, and action journal.
-- `navigation.py`: known-map pathfinding, a bounded LRU cache of independent
-  goal routes, route validation, and house exits.
+- `agent.py`: public-state features, feasible action candidates, reward
+  calculation, behavior state, and action journal.
+- `brain.py`: small pure-Python neural network, epsilon-greedy intent selection,
+  online Q-learning, replay samples, and atomic model persistence.
+- `navigation.py`: accumulated world maps, known-map pathfinding, a bounded
+  LRU cache of independent goal routes, route validation, and house exits.
 - `connection.py`: TCP JSON-lines transport.
 - `telemetry.py`: compact JSONL event recorder.
 - `cli.py`: command-line interface.
@@ -79,19 +81,28 @@ reuse. Rejected movement invalidates only affected routes. Navigation avoids
 diagonal corner cutting and has a dedicated `escape_interior` behavior state
 for leaving generated houses. Status reports and JSONL run summaries include
 navigation cache, invalidation, and replan counters.
-## Professions
+## Learning model
 
-New bot characters receive profession-specific starter kits:
-- Explorer: sword, bow, arrows, and healing potions; prioritizes map frontiers.
-- Hunter: bow, a larger arrow supply, and healing potions; pursues wild
-  rabbits, deer, and foxes. Hostile combat is shared with every profession.
-- Lumberjack: hatchet, sword, and healing potions; seeks visible trees and
-  chops them, exploring when no known tree is available.
-- Miner: pickaxe, sword, and healing potions; seeks visible rocks and mines
-  them, exploring when no known rock is available.
+The bot has no profession or fixed activity profile. Every character uses the
+same normal server starter inventory. At each decision the network ranks the
+intentions that are currently possible: escape, survive, combat, gather, hunt,
+explore, prepare, and wait. Deterministic helpers still validate actions and
+plan routes; the network chooses between those available intentions.
 
-Ordinary game clients that do not send a `role` in their initial `hello`
-message keep the normal starter kit.
+The model is a small 16-16-8 multilayer perceptron written with the Python
+standard library. It is updated online with Q-learning and a short replay
+buffer. Feedback is based on observed outcomes such as newly mapped cells,
+first-time movement into a cell, health changes, acquired items, failed moves,
+and deaths. Exploration is controlled by an epsilon value that gradually
+decreases but never reaches zero.
 
-The bot is intentionally a black-box test participant, not a privileged
-server-side test harness.
+Weights and the exploration rate are persisted to the brain file. Training is
+therefore incremental across runs, but it is not instant: early behavior can
+be inconsistent, and the reward design and learning rate will need tuning
+from real gameplay telemetry. At this stage the network chooses high-level
+intentions; route planning and the concrete action for a chosen intention are
+still handled by the existing deterministic code.
+
+The bot no longer sends a profession in its initial `hello` message. Older
+server-side role support is left in place for compatibility with existing
+saved characters and older clients.
