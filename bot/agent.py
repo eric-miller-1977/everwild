@@ -641,6 +641,31 @@ class AutoPlayer:
             if target == self.roam_target:
                 self.roam_target = None
 
+        # The server permits a one-cell diagonal move when its destination is
+        # free, even if both side cells are occupied. Navigator deliberately
+        # avoids corner cutting for planned routes, so use this exact server
+        # rule only as a final escape from a locally boxed-in position.
+        escape_options = []
+        for index, (dx, dy) in enumerate(DIRECTIONS):
+            destination = (start[0] + dx, start[1] + dy)
+            if destination in blocked:
+                continue
+            tile = cells.get(destination)
+            if tile is None or not walkable.get(tile, False):
+                continue
+            escape_options.append((
+                self.position_visits[destination], index, dx, dy, destination
+            ))
+
+        if escape_options:
+            _, _, dx, dy, destination = min(escape_options)
+            self.roam_target = destination
+            self._debug(
+                "movement",
+                f"emergency_escape_step={(dx, dy)} waypoint={destination}",
+            )
+            return dx, dy
+
         return None
 
     @staticmethod
