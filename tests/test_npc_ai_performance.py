@@ -132,3 +132,25 @@ def test_npc_invalidates_cached_route_when_next_cell_becomes_blocked():
         npc, grid, (1, 0), (3, 0), {(2, 0)}, walkable=can_walk,
     ) is None
     assert len(calls) == 2
+
+
+def test_failed_route_is_retried_after_world_conditions_can_change():
+    calls = []
+
+    def bfs_path(grid, start, goal, blocked, max_dist=12):
+        calls.append((start, goal))
+        return [] if len(calls) == 1 else [(1, 0), (2, 0)]
+
+    npc = Actor(0, 0)
+    grid = [[0] * 4 for _ in range(2)]
+    budget = PathfindingBudget(lambda *args, **kwargs: None,
+                               max_requests=3, bfs_path=bfs_path)
+    can_walk = lambda _grid, x, y: 0 <= x < 4 and 0 <= y < 2
+
+    assert budget.step_for_npc(
+        npc, grid, (0, 0), (2, 0), set(), walkable=can_walk,
+    ) is None
+    assert budget.step_for_npc(
+        npc, grid, (0, 0), (2, 0), set(), walkable=can_walk,
+    ) == (1, 0)
+    assert len(calls) == 2
