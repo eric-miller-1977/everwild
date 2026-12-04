@@ -131,6 +131,38 @@ class PathfindingBudget:
             return None
         return (next_cell[0] - start[0], next_cell[1] - start[1])
 
+    def cached_step(self, npc, grid, start, blocked, walkable=None):
+        """Advance along a previously chosen route without rerunning Utility AI."""
+        start = tuple(start)
+        path = getattr(npc, "ai_cached_path", None)
+        next_cell = path[0] if path else None
+        if (
+            getattr(npc, "ai_cached_path_grid", None) != id(grid)
+            or getattr(npc, "ai_cached_path_from", None) != start
+            or next_cell is None
+        ):
+            return None
+        adjacent = (
+            abs(next_cell[0] - start[0]) + abs(next_cell[1] - start[1]) == 1
+        )
+        goal = getattr(npc, "ai_cached_path_goal", None)
+        valid = adjacent and (
+            next_cell == goal
+            or (
+                next_cell not in blocked
+                and (walkable is None or walkable(grid, *next_cell))
+            )
+        )
+        if not valid:
+            npc.ai_cached_path = None
+            npc.ai_cached_path_goal = None
+            npc.ai_cached_path_from = None
+            return None
+        self.route_reuses += 1
+        npc.ai_cached_path = path[1:]
+        npc.ai_cached_path_from = next_cell
+        return (next_cell[0] - start[0], next_cell[1] - start[1])
+
     def for_npc(self, npc, walkable=None):
         return lambda grid, start, goal, blocked, max_dist=12: self.step_for_npc(
             npc, grid, start, goal, blocked, max_dist=max_dist, walkable=walkable,
