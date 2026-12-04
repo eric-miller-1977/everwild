@@ -1,0 +1,134 @@
+"""Tests for the NPC utility selector, blackboard and transition graph."""
+from pathlib import Path
+import sys
+
+SERVER_DIR = Path(__file__).resolve().parents[1] / "server"
+GAME_DIR = SERVER_DIR / "game"
+sys.path.insert(0, str(SERVER_DIR))
+sys.path.insert(0, str(GAME_DIR))
+
+from ai.blackboard import build_blackboard  # noqa: E402
+from config import GRASS  # noqa: E402
+from entities import Level, Player, spawn  # noqa: E402
+from logic import world_tick  # noqa: E402
+from ai.states import ATTACK, CHASE, INVESTIGATE, PATROL, RETURN  # noqa: E402
+from ai.transitions import transition  # noqa: E402
+from ai.utility import Goal, choose_goal, choose_hostile_goal  # noqa: E402
+
+
+class Actor:
+    def __init__(self, x=2, y=3):
+        self.x, self.y = x, y
+        self.home_pos = (x, y)
+        self.ai_state = "idle"
+        self.ai_last_seen_position = None
+        self.ai_last_seen_tick = None
+        self.ai_memory_confidence = 0.0
+
+
+def test_utility_selector_prefers_immediate_attack_over_all_lower_goals():
+    goal = choose_hostile_goal(
+        visible_target=True, can_attack=True, memory_valid=True,
+        returning_home=True, outside_leash=True,
+    )
+    assert goal.state == ATTACK
+    assert goal.score == 100.0
+
+
+def test_utility_selector_orders_chase_investigate_return_and_patrol():
+    assert choose_hostile_goal(
+        visible_target=True, can_attack=False, memory_valid=True,
+        returning_home=True, outside_leash=True,
+    ).state == CHASE
+    assert choose_hostile_goal(
+        visible_target=False, can_attack=False, memory_valid=True,
+        returning_home=True, outside_leash=True,
+    ).state == INVESTIGATE
+    assert choose_hostile_goal(
+        visible_target=False, can_attack=False, memory_valid=False,
+        returning_home=True, outside_leash=False,
+    ).state == RETURN
+    assert choose_hostile_goal(
+        visible_target=False, can_attack=False, memory_valid=False,
+        returning_home=False, outside_leash=False,
+    ).state == PATROL
+
+
+def test_utility_selector_uses_score_then_stable_order_for_ties():
+    first = Goal(PATROL, 10, "first")
+    second = Goal(RETURN, 10, "second")
+    assert choose_goal((first, second)) is first
+
+
+def test_blackboard_updates_and_decays_last_known_target_memory():
+    npc = Actor()
+    target = Actor(8, 3)
+    visible = build_blackboard(npc, target, 10, 5)
+    assert visible.visible_target_position == (8, 3)
+    assert visible.memory_valid
+    assert visible.memory_confidence == 1.0
+
+    remembered = build_blackboard(npc, None, 12, 5)
+    assert remembered.last_known_position == (8, 3)
+    assert remembered.memory_age == 2
+    assert remembered.memory_valid
+    assert 0 < remembered.memory_confidence < 1
+
+    expired = build_blackboard(npc, None, 16, 5)
+    assert not expired.memory_valid
+    assert expired.memory_confidence == 0.0
+
+
+def test_blackboard_handles_missing_home_position():
+    npc = Actor()
+    npc.home_pos = None
+    npc.home = (1, 1)
+    board = build_blackboard(npc, None, 0, 5)
+    assert board.home == (1, 1)
+
+
+def test_transition_records_state_reason_and_counter():
+    npc = Actor()
+    transition(npc, PATROL, "guard route", tick=4)
+    assert npc.ai_state == PATROL
+    assert npc.ai_state_reason == "guard route"
+    assert npc.ai_state_since == 4
+    assert npc.ai_transition_count == 1
+    assert npc.ai_last_transition == ("idle", PATROL)
+
+
+def test_transition_rejects_unknown_or_impossible_transition():
+    npc = Actor()
+    try:
+        transition(npc, "teleport", "invalid")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("unknown state should be rejected")
+    transition(npc, PATROL, "start patrol")
+    try:
+        transition(npc, "graze", "hostile NPC cannot graze")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid transition should be rejected")
+
+
+def test_single_player_world_tick_uses_shared_hostile_decision_core():
+    grid = [[GRASS for _ in range(16)] for _ in range(8)]
+    level = Level("AI world tick", grid)
+    player = Player(8, 1)
+    wolf = spawn(1, 1, "s")
+    level.entities.append(wolf)
+    state = {
+        "world": level, "dungeons": {}, "current": level,
+        "player": player, "log": [], "clock": 0,
+        "day_number": 1, "day_tick": 0, "day_phase": "dawn",
+        "mode": "explore",
+    }
+
+    world_tick(state)
+
+    assert wolf.ai_state == CHASE
+    assert (wolf.x, wolf.y) == (2, 1)
+    assert state["mode"] == "combat"

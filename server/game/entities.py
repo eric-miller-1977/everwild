@@ -20,8 +20,13 @@ class Entity:
 
         # Память и текущее состояние ИИ. Значения сохраняются вместе с сущностью.
         self.ai_state = 'idle'
+        self.ai_state_since = 0
+        self.ai_state_reason = 'spawned'
+        self.ai_transition_count = 0
+        self.ai_last_transition = None
         self.ai_last_seen_position = None
         self.ai_last_seen_tick = None
+        self.ai_memory_confidence = 0.0
         self.ai_patrol_index = 0
         self.ai_returning_home = False
         self.ai_flee_from = None

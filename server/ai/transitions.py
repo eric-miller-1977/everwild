@@ -1,0 +1,36 @@
+"""Validated and observable NPC finite-state transitions."""
+from .states import (
+    ATTACK, CHASE, FLEE, GRAZE, IDLE, INVESTIGATE, PATROL,
+    RETURN, SEEK_FOOD, WANDER,
+)
+
+# The graph allows interrupts (for example, a visible threat while patrolling)
+# but prevents wildlife-only states from leaking into hostile combat states.
+_ALLOWED = {
+    IDLE: {IDLE, PATROL, CHASE, INVESTIGATE, ATTACK, FLEE, RETURN,
+           GRAZE, SEEK_FOOD, WANDER},
+    PATROL: {PATROL, CHASE, INVESTIGATE, ATTACK, FLEE, RETURN, IDLE},
+    CHASE: {CHASE, ATTACK, INVESTIGATE, RETURN, FLEE, PATROL},
+    INVESTIGATE: {INVESTIGATE, CHASE, ATTACK, RETURN, FLEE, PATROL},
+    ATTACK: {ATTACK, CHASE, INVESTIGATE, RETURN, FLEE, PATROL},
+    RETURN: {RETURN, PATROL, CHASE, INVESTIGATE, ATTACK, FLEE},
+    FLEE: {FLEE, GRAZE, WANDER, SEEK_FOOD, IDLE},
+    GRAZE: {GRAZE, WANDER, SEEK_FOOD, FLEE, IDLE},
+    WANDER: {WANDER, GRAZE, SEEK_FOOD, FLEE, IDLE},
+    SEEK_FOOD: {SEEK_FOOD, GRAZE, WANDER, FLEE, IDLE},
+}
+
+
+def transition(npc, next_state, reason, tick=None):
+    """Set state and retain compact transition diagnostics on the entity."""
+    previous = getattr(npc, "ai_state", IDLE)
+    if previous not in _ALLOWED or next_state not in _ALLOWED[previous]:
+        raise ValueError(f"Invalid NPC state transition: {previous!r} -> {next_state!r}")
+    if previous != next_state:
+        npc.ai_transition_count = getattr(npc, "ai_transition_count", 0) + 1
+        if tick is not None:
+            npc.ai_state_since = tick
+        npc.ai_last_transition = (previous, next_state)
+    npc.ai_state = next_state
+    npc.ai_state_reason = reason
+    return next_state

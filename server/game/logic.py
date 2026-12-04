@@ -755,12 +755,33 @@ def world_tick(state):
         if getattr(m, 'profession', None):
             continue
 
+        hostile = m.kind == 'enemy' or (m.kind == 'peaceful' and m.angry)
+        profile = WILDLIFE_PROFILES.get(getattr(m, 'wildlife_profile', None))
+        visible, distance = perceive_target(m, (player,), grid, SIGHT, has_los)
+        uses_shared_ai = (
+            hostile or profile is not None
+            or (getattr(m, 'skittish', False) and visible is not None and distance <= 4)
+            or (m.kind == 'animal' and m.angry and visible is not None)
+        )
+
         if m.kind == 'livestock':
             near_player = max(abs(m.x - player.x), abs(m.y - player.y)) <= 1
             # Старые животные, окружившие игрока, отходят без случайной задержки.
             if not near_player and RNG.random() > LIVESTOCK_WANDER_CHANCE:
                 continue
             step = _livestock_step(m, lvl, occupied, player)
+        elif uses_shared_ai:
+            decision = decide_npc_action(
+                m, visible, grid, occupied, state['clock'],
+                hostile=hostile, wildlife_profile=profile,
+                forage_tiles=(GRASS,), walkable=walkable,
+                bfs_step=bfs_step, has_los=has_los, in_reach=in_reach,
+                sight=SIGHT, memory_ticks=5,
+                flee_radius=SIGHT if m.kind == 'animal' and m.angry else 4,
+            )
+            # Вне пошагового боя NPC только занимают позицию; check_threats()
+            # переводит игру в бой, если решение уже требует атаки.
+            step = None if decision.should_attack else decision.step
         elif m.kind == 'animal' and getattr(m, 'pen_bounds', None):
             if RNG.random() > LIVESTOCK_WANDER_CHANCE:
                 continue
