@@ -66,7 +66,7 @@ from ai.controller import decide_npc_action, perceive_target
 from ai.performance import PathfindingBudget, rotated_entities, should_update_npc
 from data import LIVESTOCK, MAX_LIVESTOCK, WILDLIFE_PROFILES
 from husbandry import advance_livestock, livestock_status
-from mechanics import angle_of, bfs_step, entity_at, has_los, hit, in_reach, \
+from mechanics import angle_of, bfs_path, bfs_step, entity_at, has_los, hit, in_reach, \
     compute_visible, provoke, walkable
 from skills import spend_skill_point
 from trading import (buy_potion, craft_food, quest_action, sell_item,
@@ -1071,6 +1071,7 @@ class GameServer:
         path_budget = PathfindingBudget(
             bfs_step,
             max_requests=max(16, min(64, 8 + len(lvl.entities) // 8 + len(alive) * 4)),
+            bfs_path=bfs_path,
         )
         actor = lambda session: session.player
 
@@ -1117,7 +1118,7 @@ class GameServer:
                     m, visible_player, grid, occupied, tick,
                     hostile=hostile, wildlife_profile=profile,
                     forage_tiles=(GRASS,), walkable=walkable,
-                    bfs_step=path_budget.step, has_los=has_los, in_reach=in_reach,
+                    bfs_step=path_budget.for_npc(m, walkable), has_los=has_los, in_reach=in_reach,
                     sight=SIGHT, memory_ticks=5,
                     flee_radius=SIGHT if m.kind == 'animal' and m.angry else 4,
                 )
