@@ -31,21 +31,18 @@ EMOJI_ELDER = '🧙'
 EMOJI_PLAYER = '🤺'
 EMOJI_DEAD = '💀'
 _EIGHTHS = (' ', '▏', '▎', '▍', '▌', '▋', '▊', '▉')
-_tick = 0
-
-
 def wide(ch):
     """Один символ → ровно CELL_W колонок."""
     return ch.ljust(CELL_W)
 
 
-def tile_glyph(pal, t, x, y):
+def tile_glyph(pal, t, x, y, tick=0):
     if EMOJI_TILES and t in WIDE_EMOJI:
         return WIDE_EMOJI[t]
     table = GLYPH_PIXEL if pal.mode == 'pixel' else GLYPH_CLASSIC
     g = table.get(t, '  ')
     if t == WATER and WATER_ANIM:
-        g = '≈≈' if (x + y + _tick) % 2 else '~~'
+        g = '≈≈' if (x + y + tick) % 2 else '~~'
     elif t == GRASS and GRASS_TEXTURE and pal.mode == 'pixel':
         if (x * 7 + y * 13) % 11 == 0:
             g = ', '
@@ -107,7 +104,7 @@ def crop_glyph(value):
     return '🌱'
 
 
-def _draw_map(scr, lvl, player, visible, camx, camy, vw, vh, pal, ov, ambient_tint='bright', y_offset=1):
+def _draw_map(scr, lvl, player, visible, camx, camy, vw, vh, pal, ov, ambient_tint='bright', y_offset=1, tick=0):
     grid = lvl.grid
     radius = lvl.view_radius
     dungeon = lvl.is_dungeon
@@ -125,7 +122,7 @@ def _draw_map(scr, lvl, player, visible, camx, camy, vw, vh, pal, ov, ambient_ti
                     light = min(LIGHT_MEMORY, light + 1)
                 elif ambient_tint == 'dim' and light >= LIGHT_FAR:
                     light = LIGHT_MEMORY
-                base = tile_glyph(pal, t, wx, wy)
+                base = tile_glyph(pal, t, wx, wy, tick=tick)
                 if pos in lvl.crops:
                     base = crop_glyph(lvl.crops[pos])
                 if pos in ov.aim_cells:
@@ -137,7 +134,7 @@ def _draw_map(scr, lvl, player, visible, camx, camy, vw, vh, pal, ov, ambient_ti
                 else:
                     put(scr, sy + y_offset, px, base, pal.tile_attr(t, light))
             elif pos in lvl.seen:
-                memory_glyph = tile_glyph(pal, t, wx, wy)
+                memory_glyph = tile_glyph(pal, t, wx, wy, tick=tick)
                 if pos in lvl.crops:
                     memory_glyph = crop_glyph(lvl.crops[pos])
                 put(scr, sy + y_offset, px, memory_glyph, pal.tile_attr(t, LIGHT_MEMORY))
@@ -249,8 +246,7 @@ def _draw_hud(scr, state, pal):
 
 def draw_frame(scr, state, pal, overlay):
     """Рисует кадр целиком: карту, существ, панели и журнал."""
-    global _tick
-    _tick = state.get('clock', 0)
+    tick = state.get('clock', 0)
     maxy, maxx = scr.getmaxyx()
     lvl, player = state['current'], state['player']
     visible = compute_visible(lvl.grid, player.x, player.y, lvl.view_radius)
@@ -265,7 +261,7 @@ def draw_frame(scr, state, pal, overlay):
     tint = phase_tint(state.get('day_phase', 'day')) if not lvl.is_dungeon else 'bright'
     ambient_attr = curses.A_DIM if tint in ('dim', 'dark') else 0
     _draw_map(scr, lvl, player, visible, camx, camy, vw, vh,
-              pal, overlay, tint, y_offset=1)
+              pal, overlay, tint, y_offset=1, tick=tick)
     _draw_entities(scr, lvl, player, visible, camx, camy, vw, vh,
                    pal, overlay, ambient_attr, y_offset=1)
 
