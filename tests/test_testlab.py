@@ -9,7 +9,7 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from testlab.agent import RandomAgent
+from testlab.agent import CombatAgent, RandomAgent
 from testlab.checks import check_state
 from testlab.report import AgentMetrics, format_report
 from testlab.runner import JsonlRecorder, build_parser, _state_summary
@@ -307,3 +307,160 @@ def test_state_summary_caps_large_visible_entity_lists():
     assert summary["entities"] == 105
     assert len(summary["visible_entities"]) == 100
     assert summary["visible_entities_truncated"] == 5
+
+
+
+def test_combat_agent_attacks_a_visible_adjacent_hostile():
+    agent = CombatAgent(seed=1)
+    state = make_state()
+    state["entities"] = [
+        {"name": "Wolf", "kind": "enemy", "x": 11, "y": 10, "hp": 5, "maxhp": 5}
+    ]
+
+    action = agent.choose_action(state, make_welcome())
+
+    assert action["t"] == "attack"
+    assert action["angle"] == 0.0
+
+
+def test_combat_agent_moves_toward_a_visible_hostile_out_of_reach():
+    agent = CombatAgent(seed=1)
+    state = make_state()
+    state["entities"] = [
+        {"name": "Wolf", "kind": "enemy", "x": 14, "y": 10, "hp": 5, "maxhp": 5}
+    ]
+
+    action = agent.choose_action(state, make_welcome())
+
+    assert action["t"] == "move"
+    assert max(
+        abs(14 - (state["me"]["x"] + action["dx"])),
+        abs(10 - (state["me"]["y"] + action["dy"])),
+    ) < 4
+
+
+def test_combat_agent_uses_a_potion_when_health_is_low():
+    agent = CombatAgent(seed=1)
+    state = make_state()
+    state["me"]["hp"] = 5
+
+    assert agent.choose_action(state, make_welcome()) == {
+        "t": "use",
+        "item": "potion",
+    }
+
+
+def test_combat_metrics_measure_visible_damage_and_first_contact():
+    metrics = AgentMetrics()
+    before = make_state()
+    before["entities"] = [
+        {"name": "Wolf", "kind": "enemy", "x": 11, "y": 10, "hp": 5, "maxhp": 5}
+    ]
+    metrics.observe_state(before, elapsed_seconds=0.5)
+    metrics.observe_action({"t": "attack"})
+
+    after = make_state()
+    after["entities"] = [
+        {"name": "Wolf", "kind": "enemy", "x": 11, "y": 10, "hp": 2, "maxhp": 5}
+    ]
+    metrics.observe_state(after, elapsed_seconds=1.5)
+
+    summary = metrics.summary()
+    assert summary["attacks_hit"] == 1
+    assert summary["attacks_missed"] == 0
+    assert summary["damage_dealt"] == 3
+    assert summary["first_hostile_after_seconds"] == 0.5
+
+
+def test_combat_metrics_count_an_attack_without_observed_damage_as_missed():
+    metrics = AgentMetrics()
+    before = make_state()
+    before["entities"] = [
+        {"name": "Wolf", "kind": "enemy", "x": 11, "y": 10, "hp": 5, "maxhp": 5}
+    ]
+    metrics.observe_state(before, elapsed_seconds=0.0)
+    metrics.observe_action({"t": "attack"})
+    metrics.observe_state(before, elapsed_seconds=0.5)
+
+    summary = metrics.summary()
+    assert summary["attacks_hit"] == 0
+    assert summary["attacks_missed"] == 1
+    assert summary["damage_dealt"] == 0
+
+
+def test_combat_metrics_can_mark_server_rejected_attack():
+    metrics = AgentMetrics()
+    metrics.observe_state(make_state())
+    metrics.observe_action({"t": "attack"})
+    metrics.reject_pending_attack()
+
+    summary = metrics.summary()
+    assert summary["attacks_rejected"] == 1
+    assert summary["attacks_missed"] == 0
+
+
+def test_testlab_parser_keeps_random_scenario_as_default():
+    assert build_parser().parse_args([]).scenario == "random"
+    assert build_parser().parse_args(["--scenario", "combat"]).scenario == "combat"
+
+
+
+def test_combat_metrics_count_kills_and_account_for_last_visible_hp():
+    metrics = AgentMetrics()
+    before = make_state()
+    before["entities"] = [
+        {"name": "Wolf", "kind": "enemy", "x": 11, "y": 10, "hp": 2, "maxhp": 5}
+    ]
+    metrics.observe_state(before, elapsed_seconds=0.0)
+    metrics.observe_action({"t": "attack"})
+
+    after = make_state()
+    after["me"]["kills"] = 1
+    after["entities"] = []
+    metrics.observe_state(after, elapsed_seconds=0.5)
+
+    summary = metrics.summary()
+    assert summary["attacks_hit"] == 1
+    assert summary["damage_dealt"] == 2
+
+
+def test_combat_report_includes_separate_outcome_metrics():
+    metrics = AgentMetrics()
+    metrics.observe_state(make_state())
+    result = {
+        "name": "Lab001",
+        "connected": True,
+        "actions": 1,
+        "states": 1,
+        "errors": 0,
+        "violations": 0,
+        "metrics": metrics.summary(),
+    }
+
+    report = format_report([result], 60.0, scenario="combat")
+
+    assert "COMBAT OBSERVATIONS" in report
+    assert "Attacks hit:" in report
+    assert "No HP loss seen:" in report
+    assert "Damage observed:" in report
+
+
+
+def test_random_report_does_not_show_combat_only_metrics():
+    metrics = AgentMetrics()
+    metrics.observe_state(make_state())
+    result = {
+        "name": "Lab001",
+        "connected": True,
+        "actions": 0,
+        "states": 1,
+        "errors": 0,
+        "violations": 0,
+        "metrics": metrics.summary(),
+    }
+
+    report = format_report([result], 60.0)
+
+    assert "COMBAT OBSERVATIONS" not in report
+    assert "No HP loss seen:" not in report
+    assert "Combat hit/no-damage" not in report
