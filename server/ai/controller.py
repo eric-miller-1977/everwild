@@ -362,5 +362,5 @@ def decide_npc_action(
             npc, visible_target, grid, occupied,
             flee_radius=flee_radius, walkable=walkable, tick=tick,
         )
-    transition(npc, IDLE, "no valid behavior available")
+    transition(npc, IDLE, "no valid behavior available", tick=tick)
     return Decision(IDLE)
