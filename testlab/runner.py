@@ -123,7 +123,7 @@ async def run_agent(
             if connection.state is None or connection.welcome is None:
                 raise RuntimeError("connection has no initial state")
             action = agent.choose_action(connection.state, connection.welcome)
-            metrics.observe_action(action, connection.state)
+            metrics.observe_action(action)
             req_id = connection.next_request_id()
             await recorder.write(
                 "action",
@@ -158,7 +158,6 @@ async def run_agent(
                     code = message.get("code")
                     if (
                         action.get("t") == "attack"
-                        and code in ("cooldown", "player_dead")
                         and message.get("req_id") == req_id
                     ):
                         metrics.reject_pending_attack()
