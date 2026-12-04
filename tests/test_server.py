@@ -196,8 +196,11 @@ def test_resize_updates_session_viewport_and_clamps_values(game, session):
 
     assert session.half_w == server_module.MAX_HALF_W
     assert session.half_h == 5
-    assert any(message.get("t") == "state"
-               for message in session.writer.messages)
+    state = next(message for message in session.writer.messages
+                 if message.get("t") == "state")
+    rows = state["view"]["rows"]
+    assert len(rows) <= 2 * session.half_h + 1
+    assert all(len(row) <= 2 * session.half_w + 1 for row in rows)
 
 
 def test_resize_is_allowed_for_dead_players_and_not_rate_limited(game, session):
