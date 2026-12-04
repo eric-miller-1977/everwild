@@ -95,3 +95,32 @@ def test_villager_can_select_its_current_cell_as_fallback_destination(monkeypatc
     assert profiler.counters["villager_path_same_position"] == 1
     assert profiler.counters["villager_path_failures"] == 1
     assert (villager.x, villager.y) == (2, 2)
+
+
+
+def test_angry_villager_is_not_also_moved_by_schedule(monkeypatch):
+    monkeypatch.setattr(village_sim, "MOVE_CHANCE", 2.0)
+    profiler = Profiler()
+    villager = SimpleNamespace(
+        x=2, y=2, hp=10, profession="resident", angry=True,
+        home=(2, 2), home_pos=(2, 2), work_pos=(3, 2),
+    )
+    world = SimpleNamespace(
+        grid=[[GRASS] * 6 for _ in range(5)],
+        w=6, h=5, entities=[villager],
+    )
+
+    village_sim.update_villagers(
+        {
+            "world": world,
+            "current": world,
+            "player": SimpleNamespace(x=0, y=0),
+            "day_phase": "day",
+            "day_tick": 60,
+        },
+        profiler=profiler,
+    )
+
+    assert (villager.x, villager.y) == (2, 2)
+    assert profiler.counters["villager_population_sum"] == 0
+    assert profiler.counters["villager_path_searches"] == 0

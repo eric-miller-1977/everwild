@@ -62,7 +62,7 @@ from logic import (MODE_EXPLORE, _advance_crops, _ambient_step,
                    PATROL_CHANCE, LIVESTOCK_WANDER_CHANCE)
 import husbandry
 import dialogue_engine
-from ai.controller import decide_hostile_action, decide_wildlife_action
+from ai.controller import decide_npc_action, perceive_target
 from data import LIVESTOCK, MAX_LIVESTOCK, WILDLIFE_PROFILES
 from husbandry import advance_livestock, livestock_status
 from mechanics import angle_of, bfs_step, entity_at, has_los, hit, in_reach, \
@@ -1075,15 +1075,13 @@ class GameServer:
                 m.stunned -= 1
                 continue
 
-            # Ближайший игрок, которого существо видит.
-            target, best = None, None
-            for s in alive:
-                dx, dy = s.player.x - m.x, s.player.y - m.y
-                dist = max(abs(dx), abs(dy))
-                if dist <= SIGHT and has_los(grid, m.x, m.y, s.player.x, s.player.y):
-                    if best is None or dist < best:
-                        target, best = s, dist
+            # Perception is shared with the single-player simulation.
+            target, _best = perceive_target(
+                m, alive, grid, SIGHT, has_los, actor=lambda session: session.player,
+            )
+            visible_player = target.player if target else None
             hostile = m.kind == 'enemy' or (m.kind == 'peaceful' and m.angry)
+            profile = WILDLIFE_PROFILES.get(getattr(m, 'wildlife_profile', None))
 
             if m.kind == 'livestock':
                 if RNG.random() > LIVESTOCK_WANDER_CHANCE:
@@ -1093,47 +1091,23 @@ class GameServer:
                            default=None)
                 step = _livestock_step(m, lvl, occupied,
                                        near.player if near else self.ghost)
-            elif hostile:
-                decision = decide_hostile_action(
-                    m, target.player if target else None, grid, occupied,
-                    self.shared.get('clock', 0), sight=SIGHT, memory_ticks=5,
-                    has_los=has_los, bfs_step=bfs_step, in_reach=in_reach,
+            elif (hostile or profile is not None
+                  or (getattr(m, 'skittish', False) and visible_player is not None and _best <= 4)
+                  or (m.kind == 'animal' and m.angry and visible_player is not None)):
+                decision = decide_npc_action(
+                    m, visible_player, grid, occupied,
+                    self.shared.get('clock', 0),
+                    hostile=hostile, wildlife_profile=profile,
+                    forage_tiles=(GRASS,), walkable=walkable,
+                    bfs_step=bfs_step, has_los=has_los, in_reach=in_reach,
+                    sight=SIGHT, memory_ticks=5,
+                    flee_radius=SIGHT if m.kind == 'animal' and m.angry else 4,
                 )
                 if decision.should_attack:
                     dmg = hit(m, decision.target)
                     target.say(f'{m.name} {m.verb} тебя: -{dmg}')
                     continue
                 step = decision.step
-            elif getattr(m, 'wildlife_profile', None):
-                profile = WILDLIFE_PROFILES[m.wildlife_profile]
-                decision = decide_wildlife_action(
-                    m, target.player if target else None, grid, occupied,
-                    self.shared.get('clock', 0),
-                    **profile, forage_tiles=(GRASS,), walkable=walkable, bfs_step=bfs_step,
-                )
-                step = decision.step
-            elif getattr(m, 'skittish', False) and target and best <= 4:
-                if RNG.random() > 0.7:
-                    continue
-                dx, dy = target.player.x - m.x, target.player.y - m.y
-                step = None
-                options = [(1, 0), (-1, 0), (0, 1), (0, -1)]
-                options.sort(key=lambda d: -(abs(dx - d[0]) + abs(dy - d[1])))
-                for d in options:
-                    if walkable(grid, m.x + d[0], m.y + d[1]) \
-                            and (m.x + d[0], m.y + d[1]) not in occupied:
-                        step = d
-                        break
-            elif m.kind == 'animal' and m.angry and target:
-                dx, dy = target.player.x - m.x, target.player.y - m.y
-                step = None
-                options = [(1, 0), (-1, 0), (0, 1), (0, -1)]
-                options.sort(key=lambda d: -(abs(dx - d[0]) + abs(dy - d[1])))
-                for d in options:
-                    if walkable(grid, m.x + d[0], m.y + d[1]) \
-                            and (m.x + d[0], m.y + d[1]) not in occupied:
-                        step = d
-                        break
             elif m.kind == 'animal' and getattr(m, 'pen_bounds', None):
                 if RNG.random() > LIVESTOCK_WANDER_CHANCE:
                     continue

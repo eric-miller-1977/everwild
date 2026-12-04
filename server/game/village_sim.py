@@ -676,7 +676,8 @@ def update_villagers(state, profiler=None):
 
     villagers = [
         entity for entity in world.entities
-        if entity.hp > 0 and getattr(entity, 'profession', None)
+        if (entity.hp > 0 and getattr(entity, 'profession', None)
+            and not getattr(entity, 'angry', False))
     ]
     occupied = {(entity.x, entity.y) for entity in world.entities if entity.hp > 0}
     occupied.update(state.get('player_cells', ()))
