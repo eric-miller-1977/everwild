@@ -441,5 +441,26 @@ def test_combat_report_includes_separate_outcome_metrics():
 
     assert "COMBAT OBSERVATIONS" in report
     assert "Attacks hit:" in report
-    assert "Attacks missed:" in report
+    assert "No HP loss seen:" in report
     assert "Damage observed:" in report
+
+
+
+def test_random_report_does_not_show_combat_only_metrics():
+    metrics = AgentMetrics()
+    metrics.observe_state(make_state())
+    result = {
+        "name": "Lab001",
+        "connected": True,
+        "actions": 0,
+        "states": 1,
+        "errors": 0,
+        "violations": 0,
+        "metrics": metrics.summary(),
+    }
+
+    report = format_report([result], 60.0)
+
+    assert "COMBAT OBSERVATIONS" not in report
+    assert "No HP loss seen:" not in report
+    assert "Combat hit/no-damage" not in report
