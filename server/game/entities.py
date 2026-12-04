@@ -35,7 +35,6 @@ class Entity:
         self.ai_cached_path = None
         self.ai_cached_path_goal = None
         self.ai_cached_path_from = None
-        self.ai_cached_path_blocked = None
         self.ai_cached_path_max_dist = None
         self.ai_cached_path_grid = None
         self.ai_returning_home = False
