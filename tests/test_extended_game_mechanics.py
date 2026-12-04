@@ -6,7 +6,15 @@ from types import SimpleNamespace
 GAME_DIR = Path(__file__).resolve().parents[1] / "server" / "game"
 sys.path.insert(0, str(GAME_DIR))
 
-from config import GRASS, OPAQUE  # noqa: E402
+from config import FARMLAND, GRASS, OPAQUE  # noqa: E402
+from data import CROPS, FERTILIZER_YIELD_BONUS  # noqa: E402
+from entities import Level, Player  # noqa: E402
+from inventory import Inventory  # noqa: E402
+import logic as game_logic  # noqa: E402
+from logic import (  # noqa: E402
+    MODE_COMBAT, MODE_EXPLORE, _advance_crops, farm_plot, fertilize_plot,
+    leave_combat, start_combat, use_item,
+)
 from mechanics import (  # noqa: E402
     angle_diff,
     angle_of,
@@ -281,3 +289,145 @@ def test_ray_path_does_not_hit_dead_entities():
 
     assert target is None
     assert (4, 3) in cells
+
+
+def farming_state():
+    player = Player(2, 2)
+    player.inventory = Inventory()
+    grid = open_grid(7, 7)
+    grid[2][3] = FARMLAND
+    world = Level("Farm test", grid)
+    return {
+        "player": player,
+        "world": world,
+        "current": world,
+        "dungeons": {},
+        "log": [],
+    }
+
+
+def test_use_item_heals_without_exceeding_max_hp():
+    state = farming_state()
+    player = state["player"]
+    player.hp = 15
+    player.inventory.add("potion", 2)
+
+    assert use_item(state, "potion") is True
+    assert player.hp == player.maxhp
+    assert player.inventory.count("potion") == 1
+
+
+def test_use_item_at_full_health_preserves_consumable():
+    state = farming_state()
+    player = state["player"]
+    player.hp = player.maxhp
+    player.inventory.add("potion", 1)
+
+    assert use_item(state, "potion") is False
+    assert player.inventory.count("potion") == 1
+
+
+def test_use_item_without_required_item_does_not_consume_turn():
+    state = farming_state()
+
+    assert use_item(state, "potion") is False
+    assert state["player"].hp == state["player"].maxhp
+    assert state["log"]
+
+
+def test_farm_plot_planting_consumes_one_selected_seed():
+    state = farming_state()
+    player = state["player"]
+    player.selected_crop = "wheat"
+    player.inventory.add("wheat_seed", 2)
+
+    assert farm_plot(state, 1, 0) is True
+    assert player.inventory.count("wheat_seed") == 1
+    assert state["current"].crops[(3, 2)] == {
+        "crop_id": "wheat", "growth": 0, "moisture": 0, "fertilized": False
+    }
+
+
+def test_farm_plot_without_seeds_leaves_plot_empty():
+    state = farming_state()
+
+    assert farm_plot(state, 1, 0) is False
+    assert (3, 2) not in state["current"].crops
+
+
+def test_fertilize_plot_consumes_fertilizer_once():
+    state = farming_state()
+    player = state["player"]
+    player.inventory.add("fertilizer", 1)
+    state["current"].crops[(3, 2)] = {
+        "crop_id": "wheat", "growth": 2, "moisture": 0, "fertilized": False
+    }
+
+    assert fertilize_plot(state, 1, 0) is True
+    assert player.inventory.count("fertilizer") == 0
+    assert state["current"].crops[(3, 2)]["fertilized"] is True
+    assert fertilize_plot(state, 1, 0) is False
+
+
+def test_fertilize_plot_without_fertilizer_preserves_crop_state():
+    state = farming_state()
+    crop = {
+        "crop_id": "wheat", "growth": 2, "moisture": 1, "fertilized": False
+    }
+    state["current"].crops[(3, 2)] = dict(crop)
+
+    assert fertilize_plot(state, 1, 0) is False
+    assert state["current"].crops[(3, 2)] == crop
+
+
+def test_wet_crops_grow_twice_as_fast_and_lose_one_moisture_tick():
+    state = farming_state()
+    state["current"].crops[(3, 2)] = {
+        "crop_id": "wheat", "growth": 4, "moisture": 1, "fertilized": False
+    }
+
+    _advance_crops(state)
+
+    crop = state["current"].crops[(3, 2)]
+    assert crop["growth"] == 6
+    assert crop["moisture"] == 0
+
+
+def test_harvesting_mature_fertilized_crop_grants_bonus_and_seeds(monkeypatch):
+    state = farming_state()
+    player = state["player"]
+    crop_config = CROPS["wheat"]
+    state["current"].crops[(3, 2)] = {
+        "crop_id": "wheat",
+        "growth": crop_config["grow_ticks"],
+        "moisture": 0,
+        "fertilized": True,
+    }
+    monkeypatch.setattr(game_logic.RNG, "randint", lambda low, _high: low)
+
+    assert farm_plot(state, 1, 0) is True
+    assert player.inventory.count("wheat") == (
+        crop_config["yield_range"][0] + FERTILIZER_YIELD_BONUS
+    )
+    assert player.inventory.count("wheat_seed") == 2
+    assert (3, 2) not in state["current"].crops
+
+
+def test_combat_mode_transitions_are_idempotent():
+    state = farming_state()
+
+    assert start_combat(state, "test threat") is True
+    assert state["mode"] == MODE_COMBAT
+    assert state["combat_turn"] == 0
+    assert start_combat(state) is False
+    assert leave_combat(state) is True
+    assert state["mode"] == MODE_EXPLORE
+    assert leave_combat(state) is False
+
+
+def test_dead_player_cannot_start_combat():
+    state = farming_state()
+    state["player"].hp = 0
+
+    assert start_combat(state) is False
+    assert state.get("mode") != MODE_COMBAT
