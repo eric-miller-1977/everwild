@@ -53,6 +53,7 @@ def ui_modules(monkeypatch):
             data=importlib.import_module("data"),
             entities=importlib.import_module("entities"),
             inventory=importlib.import_module("inventory"),
+            render=importlib.import_module("render"),
         )
         yield modules
     finally:
@@ -327,3 +328,82 @@ def test_network_screen_run_refreshes_snapshot_for_modal_lifetime(ui_modules):
     assert refreshed_while_active == [True, True]
     assert entered_while_active == [True]
     assert screens.active is False
+
+
+
+def test_water_animation_uses_explicit_tick_without_global_state(ui_modules):
+    renderer = ui_modules.render
+    palette = SimpleNamespace(mode="classic")
+    water = ui_modules.config.WATER
+
+    assert renderer.tile_glyph(palette, water, 0, 0, tick=0) == "~~"
+    assert renderer.tile_glyph(palette, water, 0, 0, tick=1) == "≈≈"
+    assert not hasattr(renderer, "_tick")
+
+
+def test_single_player_renderer_passes_world_clock_to_map(ui_modules, monkeypatch):
+    renderer = ui_modules.render
+    ticks = []
+    monkeypatch.setattr(renderer, "compute_visible", lambda *_args: {(0, 0)})
+    monkeypatch.setattr(renderer, "phase_tint", lambda _phase: "bright")
+    monkeypatch.setattr(
+        renderer, "_draw_map",
+        lambda *_args, **kwargs: ticks.append(kwargs["tick"]),
+    )
+    monkeypatch.setattr(renderer, "_draw_entities", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(renderer, "_draw_time", lambda *_args: None)
+    monkeypatch.setattr(renderer, "_draw_hud", lambda *_args: None)
+    monkeypatch.setattr(renderer, "put", lambda *_args: None)
+
+    level = SimpleNamespace(
+        grid=[[ui_modules.config.GRASS]],
+        view_radius=2, w=1, h=1, is_dungeon=False,
+        seen=set(), entities=[], crops={},
+    )
+    player = SimpleNamespace(x=0, y=0, hp=5)
+    palette = SimpleNamespace(player_attr=lambda _dead: 0)
+    screen = SimpleNamespace(
+        getmaxyx=lambda: (10, 20), erase=lambda: None, refresh=lambda: None,
+    )
+
+    renderer.draw_frame(
+        screen, {"current": level, "player": player, "clock": 37,
+                "day_phase": "day"},
+        palette, renderer.Overlay(),
+    )
+
+    assert ticks == [37]
+
+
+def test_network_renderer_passes_world_clock_without_mutating_renderer(ui_modules, monkeypatch):
+    renderer = ui_modules.render
+    network = ui_modules.network_render
+    ticks = []
+    monkeypatch.setattr(renderer, "phase_tint", lambda _phase: "bright")
+    monkeypatch.setattr(
+        renderer, "_draw_map",
+        lambda *_args, **kwargs: ticks.append(kwargs["tick"]),
+    )
+    monkeypatch.setattr(renderer, "_draw_entities", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(renderer, "_draw_time", lambda *_args: None)
+    monkeypatch.setattr(renderer, "_draw_hud", lambda *_args: None)
+    monkeypatch.setattr(renderer, "put", lambda *_args: None)
+
+    level = SimpleNamespace(
+        network_visible={(0, 0)}, w=1, h=1, is_dungeon=False,
+    )
+    player = SimpleNamespace(x=0, y=0, hp=5)
+    palette = SimpleNamespace(player_attr=lambda _dead: 0)
+    screen = SimpleNamespace(
+        getmaxyx=lambda: (10, 20), erase=lambda: None, refresh=lambda: None,
+    )
+
+    network.draw_network_frame(
+        screen,
+        {"current": level, "player": player, "clock": 83,
+         "day_phase": "day"},
+        palette,
+    )
+
+    assert ticks == [83]
+    assert not hasattr(renderer, "_tick")
