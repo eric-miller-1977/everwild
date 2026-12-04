@@ -445,6 +445,8 @@ class GameServer:
         return {
             't': 'state',
             'tick': self.shared.get('clock', 0),
+            'mode': s.view['mode'],
+            'combat_turn': s.view['combat_turn'],
             'day': {'number': self.shared['day_number'],
                     'tick': self.shared['day_tick'],
                     'phase': self.shared['day_phase']},
