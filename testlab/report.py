@@ -299,7 +299,6 @@ def format_report(
         f"  Average:          {avg_ack:.2f} ms" if avg_ack is not None else "  Average:          n/a",
         f"  Maximum:          {max_ack:.2f} ms" if max_ack is not None else "  Maximum:          n/a",
         "",
-        "PER AGENT",
     ]
     if scenario == "combat":
         combat_totals = {
@@ -315,7 +314,7 @@ def format_report(
             "",
             "COMBAT OBSERVATIONS (visible state deltas)",
             f"  Attacks hit:      {combat_totals['attacks_hit']}",
-            f"  Attacks missed:   {combat_totals['attacks_missed']}",
+            f"  No HP loss seen:  {combat_totals['attacks_missed']}",
             f"  Attacks rejected: {combat_totals['attacks_rejected']}",
             f"  Damage observed:  {combat_totals['damage_dealt']}",
             (
@@ -325,6 +324,7 @@ def format_report(
             ),
         ])
 
+    lines.extend(["", "PER AGENT"])
     for result in results:
         metrics = result.get("metrics", {})
         depths = ",".join(map(str, metrics.get("depths_visited", []))) or "-"
@@ -345,5 +345,6 @@ def format_report(
         "",
         "Note: interactions, attacks and respawns are attempts, not proof of success.",
         "Only visible client state is measured; hidden server state is not inspected.",
+        "Combat hit/no-damage counts are inferred from state snapshots, not server-side hit events.",
     ])
     return "\n".join(lines)
