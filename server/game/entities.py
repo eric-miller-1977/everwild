@@ -20,6 +20,10 @@ class Entity:
 
         # Память и текущее состояние ИИ. Значения сохраняются вместе с сущностью.
         self.ai_state = 'idle'
+        identity = str(char) + str(kind)
+        identity_score = sum((index + 1) * ord(value)
+                             for index, value in enumerate(identity))
+        self.ai_schedule_seed = int(x) * 31 + int(y) * 17 + identity_score
         self.ai_state_since = 0
         self.ai_state_reason = 'spawned'
         self.ai_transition_count = 0
@@ -28,6 +32,11 @@ class Entity:
         self.ai_last_seen_tick = None
         self.ai_memory_confidence = 0.0
         self.ai_patrol_index = 0
+        self.ai_cached_path = None
+        self.ai_cached_path_goal = None
+        self.ai_cached_path_from = None
+        self.ai_cached_path_max_dist = None
+        self.ai_cached_path_grid = None
         self.ai_returning_home = False
         self.ai_flee_from = None
         self.ai_flee_until = -1

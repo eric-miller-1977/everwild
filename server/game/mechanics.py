@@ -67,21 +67,22 @@ def compute_visible(grid, px, py, radius):
     return vis
 
 
-def bfs_step(grid, start, goal, blocked, max_dist=12):
+def bfs_path(grid, start, goal, blocked, max_dist=12):
+    """Return a shortest cardinal path as cells after start, or an empty list."""
     if max(abs(goal[0] - start[0]), abs(goal[1] - start[1])) > max_dist:
-        return None
+        return []
     q = deque([(start, 0)])
     parent = {start: None}
     while q:
         cur, d = q.popleft()
         if cur == goal:
             path = []
-            c = cur
-            while parent[c] is not None:
-                path.append(c)
-                c = parent[c]
+            cell = cur
+            while parent[cell] is not None:
+                path.append(cell)
+                cell = parent[cell]
             path.reverse()
-            return (path[0][0] - start[0], path[0][1] - start[1]) if path else None
+            return path
         if d >= max_dist:
             continue
         for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
@@ -94,7 +95,12 @@ def bfs_step(grid, start, goal, blocked, max_dist=12):
                 continue
             parent[(nx, ny)] = cur
             q.append(((nx, ny), d + 1))
-    return None
+    return []
+
+
+def bfs_step(grid, start, goal, blocked, max_dist=12):
+    path = bfs_path(grid, start, goal, blocked, max_dist=max_dist)
+    return (path[0][0] - start[0], path[0][1] - start[1]) if path else None
 
 
 def provoke(entities, victim):
