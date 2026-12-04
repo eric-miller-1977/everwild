@@ -154,15 +154,20 @@ class PathfindingBudget:
 
 
 def _stable_phase(npc, interval):
-    home = getattr(npc, "home_pos", None)
-    if home is None:
-        home = getattr(npc, "home", None)
-    if home is None:
-        home = (npc.x, npc.y)
-    x, y = home
-    identity = str(getattr(npc, "char", "")) + str(getattr(npc, "kind", ""))
-    identity_score = sum((index + 1) * ord(char) for index, char in enumerate(identity))
-    return (int(x) * 31 + int(y) * 17 + identity_score) % interval
+    seed = getattr(npc, "ai_schedule_seed", None)
+    if seed is None:
+        home = getattr(npc, "home_pos", None)
+        if home is None:
+            home = getattr(npc, "home", None)
+        if home is None:
+            home = (npc.x, npc.y)
+        x, y = home
+        identity = str(getattr(npc, "char", "")) + str(getattr(npc, "kind", ""))
+        identity_score = sum(
+            (index + 1) * ord(char) for index, char in enumerate(identity)
+        )
+        seed = int(x) * 31 + int(y) * 17 + identity_score
+    return int(seed) % interval
 
 
 def decision_interval(npc, distance, sight):
