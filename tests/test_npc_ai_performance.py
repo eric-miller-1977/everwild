@@ -158,3 +158,16 @@ def test_failed_route_is_retried_after_world_conditions_can_change():
         npc, grid, (0, 0), (2, 0), set(), walkable=can_walk,
     ) == (1, 0)
     assert len(calls) == 2
+
+
+def test_stagger_phase_is_stable_and_spreads_distinct_spawn_positions():
+    first = Actor(1, 1)
+    second = Actor(2, 1)
+    first_phases = {
+        tick for tick in range(4) if should_update_npc(first, tick, 40, 8)
+    }
+    second_phases = {
+        tick for tick in range(4) if should_update_npc(second, tick, 40, 8)
+    }
+    assert len(first_phases) == len(second_phases) == 1
+    assert first_phases != second_phases
