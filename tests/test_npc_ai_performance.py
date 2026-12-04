@@ -84,3 +84,51 @@ def test_rotated_processing_order_visits_every_entity_without_starvation():
     seen = [rotated_entities(entities, tick)[0] for tick in range(5)]
     assert len({id(entity) for entity in seen}) == 5
     assert rotated_entities(entities, 0) == entities
+
+
+def test_npc_reuses_route_tail_after_successful_movement():
+    calls = []
+
+    def bfs_path(grid, start, goal, blocked, max_dist=12):
+        calls.append((start, goal))
+        return [(1, 0), (2, 0), (3, 0)]
+
+    npc = Actor(0, 0)
+    grid = [[0] * 5 for _ in range(2)]
+    budget = PathfindingBudget(lambda *args, **kwargs: None,
+                               max_requests=2, bfs_path=bfs_path)
+    can_walk = lambda _grid, x, y: 0 <= x < 5 and 0 <= y < 2
+
+    assert budget.step_for_npc(
+        npc, grid, (0, 0), (3, 0), set(), walkable=can_walk,
+    ) == (1, 0)
+    npc.x = 1
+    assert budget.step_for_npc(
+        npc, grid, (1, 0), (3, 0), set(), walkable=can_walk,
+    ) == (1, 0)
+
+    assert len(calls) == 1
+    assert budget.requests == 1
+    assert budget.route_reuses == 1
+
+
+def test_npc_invalidates_cached_route_when_next_cell_becomes_blocked():
+    calls = []
+
+    def bfs_path(grid, start, goal, blocked, max_dist=12):
+        calls.append((start, goal, frozenset(blocked)))
+        return [(start[0] + 1, start[1]), goal]
+
+    npc = Actor(0, 0)
+    grid = [[0] * 5 for _ in range(2)]
+    budget = PathfindingBudget(lambda *args, **kwargs: None,
+                               max_requests=3, bfs_path=bfs_path)
+    can_walk = lambda _grid, x, y: 0 <= x < 5 and 0 <= y < 2
+    assert budget.step_for_npc(
+        npc, grid, (0, 0), (3, 0), set(), walkable=can_walk,
+    ) == (1, 0)
+    npc.x = 1
+    assert budget.step_for_npc(
+        npc, grid, (1, 0), (3, 0), {(2, 0)}, walkable=can_walk,
+    ) is None
+    assert len(calls) == 2
