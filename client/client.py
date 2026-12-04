@@ -21,6 +21,7 @@ os.environ.setdefault('ESCDELAY', '25')
 MIN_H, MIN_W = 18, 60
 LOG_KEEP = 80
 PROTOCOL_VERSION = 1
+MAX_CHAT_LENGTH = 200
 
 MOVES = {
     curses.KEY_UP: (0, -1), ord('w'): (0, -1), ord('k'): (0, -1),
@@ -260,9 +261,9 @@ class Client:
                 self.chat = None
             elif key in (curses.KEY_BACKSPACE, 127, 8, '\b', '\x7f'):
                 self.chat = self.chat[:-1]
-            elif isinstance(key, str) and len(key) == 1 and key.isprintable() and len(self.chat) < 150:
+            elif isinstance(key, str) and len(key) == 1 and key.isprintable() and len(self.chat) < MAX_CHAT_LENGTH:
                 self.chat += key
-            elif isinstance(key, int) and 32 <= key < 0x110000 and len(self.chat) < 150:
+            elif isinstance(key, int) and 32 <= key < 127 and len(self.chat) < MAX_CHAT_LENGTH:
                 try:
                     self.chat += chr(key)
                 except ValueError:

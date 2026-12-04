@@ -1,0 +1,269 @@
+"""Regression tests for the terminal network client and UI adapters."""
+import curses
+import importlib
+import importlib.util
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+CLIENT_DIR = ROOT / "client"
+UI_DIR = CLIENT_DIR / "client_ui"
+
+# client.py only imports the UI bridge when Client is instantiated. Loading it
+# under a private module name lets keyboard handling be tested without curses UI.
+_CLIENT_SPEC = importlib.util.spec_from_file_location(
+    "everwild_test_network_client", CLIENT_DIR / "client.py"
+)
+CLIENT_MODULE = importlib.util.module_from_spec(_CLIENT_SPEC)
+_CLIENT_SPEC.loader.exec_module(CLIENT_MODULE)
+
+_UI_MODULE_NAMES = (
+    "config", "data", "entities", "inventory", "leveling", "logic",
+    "mechanics", "render", "screens", "theme", "ui", "village_sim",
+    "network_render", "network_screens",
+)
+
+
+@pytest.fixture
+def ui_modules(monkeypatch):
+    """Load the bundled client UI without reusing server/game module aliases.
+
+    The game tests import similarly named top-level modules (config, data,
+    logic, etc.). Save and restore those aliases so these tests remain isolated
+    regardless of pytest collection order.
+    """
+    previous = {name: sys.modules.get(name) for name in _UI_MODULE_NAMES}
+    for name in _UI_MODULE_NAMES:
+        sys.modules.pop(name, None)
+    monkeypatch.syspath_prepend(str(UI_DIR))
+    try:
+        network_render = importlib.import_module("network_render")
+        network_screens = importlib.import_module("network_screens")
+        modules = SimpleNamespace(
+            network_render=network_render,
+            network_screens=network_screens,
+            config=importlib.import_module("config"),
+            data=importlib.import_module("data"),
+            entities=importlib.import_module("entities"),
+            inventory=importlib.import_module("inventory"),
+        )
+        yield modules
+    finally:
+        for name in _UI_MODULE_NAMES:
+            sys.modules.pop(name, None)
+        for name, module in previous.items():
+            if module is not None:
+                sys.modules[name] = module
+
+
+def make_chat_client():
+    sent = []
+    client = CLIENT_MODULE.Client.__new__(CLIENT_MODULE.Client)
+    client.net = SimpleNamespace(send=lambda **message: sent.append(message))
+    client.chat = ""
+    return client, sent
+
+
+@pytest.mark.parametrize(
+    "key",
+    [curses.KEY_UP, curses.KEY_DOWN, curses.KEY_LEFT, curses.KEY_RIGHT],
+)
+def test_chat_ignores_arrow_key_codes(key):
+    client, sent = make_chat_client()
+    client.chat = "hello"
+
+    client.key(key)
+
+    assert client.chat == "hello"
+    assert sent == []
+
+
+def test_chat_accepts_ascii_and_unicode_text():
+    client, _sent = make_chat_client()
+
+    client.key(ord("A"))
+    client.key("я")
+
+    assert client.chat == "Aя"
+
+
+def test_chat_ignores_non_printable_integer_key_codes():
+    client, _sent = make_chat_client()
+    client.chat = "hello"
+
+    client.key(0x00E9)  # Wide characters arrive from get_wch() as strings.
+
+    assert client.chat == "hello"
+
+
+def test_chat_limit_matches_server_limit():
+    client, _sent = make_chat_client()
+    client.chat = "x" * 199
+
+    client.key("я")
+    client.key("z")
+
+    assert len(client.chat) == 200
+    assert client.chat.endswith("я")
+
+
+def test_network_inventory_parser_drops_unknown_item_ids(ui_modules):
+    inventory = ui_modules.network_render._inventory_from_wire([
+        ("potion", 2),
+        ("future_item_from_new_server", 7),
+        ("sword", 1),
+        ("meat", -3),
+        ("gold", True),
+    ])
+
+    assert inventory.count("potion") == 2
+    assert inventory.count("sword") == 1
+    assert inventory.count("future_item_from_new_server") == 0
+    assert inventory.count("meat") == 0
+    assert inventory.stacks()
+
+
+def test_network_screen_inventory_update_drops_unknown_item_ids(ui_modules):
+    screens = ui_modules.network_screens.NetworkScreens.__new__(
+        ui_modules.network_screens.NetworkScreens
+    )
+    screens.data = ui_modules.data
+    player = ui_modules.entities.Player(0, 0)
+
+    screens._update_player(player, {
+        "inventory": [
+            ["potion", 3],
+            ["unknown_modded_item", 5],
+            ["sword", 1],
+            ["meat", True],
+        ],
+        "gold": 17,
+        "x": 4,
+        "y": 5,
+        "hp": 12,
+        "maxhp": 20,
+    })
+
+    assert player.inventory.count("potion") == 3
+    assert player.inventory.count("sword") == 1
+    assert player.inventory.count("unknown_modded_item") == 0
+    assert player.inventory.count("meat") == 0
+    assert player.gold == 17
+    assert player.inventory.stacks()
+
+
+def test_network_attack_range_is_visible_in_explore_state(ui_modules):
+    player = SimpleNamespace(
+        x=4, y=4, hp=10, equipped_weapon="sword",
+    )
+    level = SimpleNamespace(
+        grid=[[ui_modules.config.GRASS for _ in range(9)] for _ in range(9)],
+        entities=[],
+    )
+    state = {"player": player, "current": level, "mode": "explore"}
+
+    overlay = ui_modules.network_render.make_overlay(state, show_range=True)
+
+    assert overlay.ring
+
+
+def test_network_attack_range_respects_toggle_and_dead_player(ui_modules):
+    player = SimpleNamespace(
+        x=4, y=4, hp=10, equipped_weapon="sword",
+    )
+    level = SimpleNamespace(
+        grid=[[ui_modules.config.GRASS for _ in range(9)] for _ in range(9)],
+        entities=[],
+    )
+    state = {"player": player, "current": level, "mode": "explore"}
+
+    assert not ui_modules.network_render.make_overlay(
+        state, show_range=False
+    ).ring
+
+    player.hp = 0
+    assert not ui_modules.network_render.make_overlay(
+        state, show_range=True
+    ).ring
+
+
+def make_skill_screen_harness(ui_modules, mutate_player, log_message):
+    screens = ui_modules.network_screens.NetworkScreens.__new__(
+        ui_modules.network_screens.NetworkScreens
+    )
+    player = SimpleNamespace(skill_points=1, skills={})
+    client = SimpleNamespace(log=[], name="Tester")
+    screens.client = client
+    screens.data = ui_modules.data
+    screens.screens = SimpleNamespace()
+    screens.perform = lambda kind, **payload: (
+        mutate_player(player, kind, payload),
+        client.log.append(log_message),
+    )
+    screens._install_hooks()
+    return screens, player
+
+
+def test_skill_upgrade_success_uses_state_change_not_message_text(ui_modules):
+    def spend(player, kind, payload):
+        assert kind == "skill"
+        assert payload == {"id": "power_strike"}
+        player.skill_points -= 1
+        player.skills["power_strike"] = 1
+
+    screens, player = make_skill_screen_harness(
+        ui_modules, spend, "Skill improvement accepted."
+    )
+
+    success, message = screens.screens.spend_skill_point(
+        {"player": player}, "power_strike"
+    )
+
+    assert success is True
+    assert player.skill_points == 0
+    assert player.skills["power_strike"] == 1
+    assert message == "Skill improvement accepted."
+
+
+def test_skill_upgrade_failure_is_not_inferred_from_word_rank(ui_modules):
+    screens, player = make_skill_screen_harness(
+        ui_modules,
+        lambda _player, _kind, _payload: None,
+        "Следующий ранг сейчас недоступен.",
+    )
+
+    success, message = screens.screens.spend_skill_point(
+        {"player": player}, "power_strike"
+    )
+
+    assert success is False
+    assert "ранг" in message
+    assert player.skill_points == 1
+    assert player.skills == {}
+
+
+def test_village_screen_clears_stale_snapshot_and_reports_missing_data(ui_modules):
+    logs = []
+    client = SimpleNamespace(
+        active_village_id=0,
+        village_data={"t": "village", "name": "Старая деревня"},
+        add_log=logs.append,
+    )
+    screens = ui_modules.network_screens.NetworkScreens.__new__(
+        ui_modules.network_screens.NetworkScreens
+    )
+    screens.client = client
+    screens.perform = lambda _kind: None
+    screens._orig_village_screen = lambda *_args: pytest.fail(
+        "The original screen must not open without a fresh village response"
+    )
+
+    screens.village_overview_screen(
+        None, {}, SimpleNamespace(settlement_id=0)
+    )
+
+    assert client.village_data is None
+    assert logs == ["! Данные деревни не получены от сервера."]
