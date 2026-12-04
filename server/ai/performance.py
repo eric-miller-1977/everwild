@@ -46,7 +46,9 @@ class PathfindingBudget:
         self._cache[key] = result
         return result
 
-    def step_for_npc(self, npc, grid, start, goal, blocked, max_dist=12, walkable=None):
+    def step_for_npc(
+        self, npc, grid, start, goal, blocked, max_dist=12, walkable=None,
+    ):
         """Reuse an NPC's remaining route while its next cell stays valid."""
         start, goal = tuple(start), tuple(goal)
         blocked_now = frozenset(blocked)
@@ -56,8 +58,10 @@ class PathfindingBudget:
         cached_grid = getattr(npc, "ai_cached_path_grid", None)
         cached_path = getattr(npc, "ai_cached_path", None)
 
-        if (cached_goal == goal and cached_from == start and cached_limit == max_dist
-                and cached_grid == id(grid)):
+        if (
+            cached_goal == goal and cached_from == start
+            and cached_limit == max_dist and cached_grid == id(grid)
+        ):
             if cached_path:
                 next_cell = cached_path[0]
                 adjacent = (
@@ -80,7 +84,6 @@ class PathfindingBudget:
         npc.ai_cached_path = None
         npc.ai_cached_path_goal = None
         npc.ai_cached_path_from = None
-        npc.ai_cached_path_blocked = None
         npc.ai_cached_path_grid = id(grid)
         if start == goal:
             npc.ai_cached_path = []
@@ -113,7 +116,6 @@ class PathfindingBudget:
         npc.ai_cached_path_grid = id(grid)
         if not path:
             npc.ai_cached_path = []
-            npc.ai_cached_path_blocked = blocked_now
             return None
         next_cell = path[0]
         npc.ai_cached_path = path[1:]
