@@ -26,12 +26,13 @@ def _valid_walkable(grid, position, walkable):
 
 def _ensure_patrol_route(npc, grid, walkable, radius):
     """Keep an NPC-specific route, generating a small loop around its home once."""
-    route = list(getattr(npc, "patrol_route", ()) or ())
-    if route:
-        route = [tuple(point) for point in route
-                 if isinstance(point, (tuple, list)) and len(point) == 2
-                 and _valid_walkable(grid, tuple(point), walkable)]
-    else:
+    configured_route = list(getattr(npc, "patrol_route", ()) or ())
+    route = [
+        tuple(point) for point in configured_route
+        if isinstance(point, (tuple, list)) and len(point) == 2
+        and _valid_walkable(grid, tuple(point), walkable)
+    ]
+    if not route:
         home_x, home_y = _home_position(npc)
         offsets = (
             (-radius, -radius), (0, -radius), (radius, -radius),
