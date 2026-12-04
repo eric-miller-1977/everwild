@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .agent import RandomAgent
+from .agent import CombatAgent, RandomAgent
 from .checks import check_state
 from .protocol import GameConnection
 from .report import AgentMetrics, format_report
@@ -85,7 +85,9 @@ async def run_agent(
 ) -> dict[str, Any]:
     name = f"{args.name_prefix}{index:03d}"
     agent_seed = args.seed + index
-    agent = RandomAgent(agent_seed)
+    agent_class = CombatAgent if args.scenario == "combat" else RandomAgent
+    agent = agent_class(agent_seed)
+    agent_started_at = time.monotonic()
     connection = GameConnection(args.host, args.port, name)
     metrics = AgentMetrics()
     result: dict[str, Any] = {
@@ -101,7 +103,10 @@ async def run_agent(
         await connection.connect()
         result["connected"] = True
         initial_state = connection.state or {}
-        metrics.observe_state(initial_state)
+        metrics.observe_state(
+            initial_state,
+            elapsed_seconds=time.monotonic() - agent_started_at,
+        )
         await recorder.write(
             "agent_connected",
             agent=name,
@@ -118,7 +123,7 @@ async def run_agent(
             if connection.state is None or connection.welcome is None:
                 raise RuntimeError("connection has no initial state")
             action = agent.choose_action(connection.state, connection.welcome)
-            metrics.observe_action(action)
+            metrics.observe_action(action, connection.state)
             req_id = connection.next_request_id()
             await recorder.write(
                 "action",
@@ -151,6 +156,12 @@ async def run_agent(
                     agent.dialogue = None
                 elif kind == "error":
                     code = message.get("code")
+                    if (
+                        action.get("t") == "attack"
+                        and code in ("cooldown", "player_dead")
+                        and message.get("req_id") == req_id
+                    ):
+                        metrics.reject_pending_attack()
                     if code not in ("cooldown", "player_dead"):
                         result["errors"] += 1
                         await recorder.write(
@@ -162,7 +173,10 @@ async def run_agent(
                         )
                 elif kind == "state":
                     result["states"] += 1
-                    metrics.observe_state(message)
+                    metrics.observe_state(
+                        message,
+                        elapsed_seconds=time.monotonic() - agent_started_at,
+                    )
                     violations = check_state(message)
                     for violation in violations:
                         result["violations"] += 1
@@ -205,6 +219,7 @@ async def run_testlab(args: argparse.Namespace) -> int:
             "run_start",
             host=args.host,
             port=args.port,
+            scenario=args.scenario,
             agents=args.agents,
             duration=args.duration,
             interval=args.interval,
@@ -223,7 +238,7 @@ async def run_testlab(args: argparse.Namespace) -> int:
     finally:
         recorder.close()
 
-    print(format_report(results, args.duration))
+    print(format_report(results, args.duration, args.scenario))
     print(f"\nLog: {log_path}")
     return 1 if totals["errors"] or totals["violations"] else 0
 
@@ -235,6 +250,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--host", default="127.0.0.1", help="server address")
     parser.add_argument("--port", type=int, default=7777, help="server TCP port")
     parser.add_argument("--agents", type=int, default=1, help="number of virtual players (1..100)")
+    parser.add_argument(
+        "--scenario",
+        choices=("random", "combat"),
+        default="random",
+        help="agent workload: random exploration or target-driven combat",
+    )
     parser.add_argument("--duration", type=float, default=60.0, help="test duration per agent, seconds")
     parser.add_argument("--interval", type=float, default=0.5, help="delay between actions, seconds")
     parser.add_argument("--seed", type=int, default=12345, help="deterministic agent RNG seed")
