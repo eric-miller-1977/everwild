@@ -1,0 +1,242 @@
+"""Unit tests for the grid-based NPC finite-state controller."""
+from pathlib import Path
+import sys
+
+SERVER_DIR = Path(__file__).resolve().parents[1] / "server"
+GAME_DIR = SERVER_DIR / "game"
+sys.path.insert(0, str(SERVER_DIR))
+sys.path.insert(0, str(GAME_DIR))
+
+from ai.controller import decide_hostile_action, decide_wildlife_action  # noqa: E402
+from config import GRASS  # noqa: E402
+from mechanics import bfs_step, has_los, in_reach, walkable  # noqa: E402
+
+
+class Actor:
+    def __init__(self, x, y, reach=1):
+        self.x = x
+        self.y = y
+        self.reach = reach
+        self.ai_state = 'idle'
+        self.ai_flee_from = None
+        self.ai_flee_until = -1
+        self.ai_graze_until = 0
+
+
+def open_grid(width=12, height=8):
+    return [[GRASS for _ in range(width)] for _ in range(height)]
+
+
+def decide(npc, target, tick, occupied=(), grid=None):
+    return decide_hostile_action(
+        npc, target, grid or open_grid(), occupied, tick,
+        sight=8, memory_ticks=5, has_los=has_los,
+        bfs_step=bfs_step, in_reach=in_reach,
+    )
+
+
+def test_visible_target_enters_chase_and_remembers_position():
+    wolf = Actor(1, 1)
+    player = Actor(5, 1)
+
+    result = decide(wolf, player, 10)
+
+    assert result.state == "chase"
+    assert result.step == (1, 0)
+    assert wolf.ai_last_seen_position == (5, 1)
+    assert wolf.ai_last_seen_tick == 10
+
+
+def test_adjacent_visible_target_enters_attack_state():
+    wolf = Actor(1, 1)
+    player = Actor(2, 1)
+
+    result = decide(wolf, player, 10)
+
+    assert result.state == "attack"
+    assert result.should_attack is True
+    assert result.target is player
+
+
+def test_lost_target_is_investigated_at_last_known_position():
+    wolf = Actor(1, 1)
+    player = Actor(5, 1)
+    decide(wolf, player, 10)
+
+    result = decide(wolf, None, 12)
+
+    assert result.state == "investigate"
+    assert result.step == (1, 0)
+
+
+def test_memory_expires_and_npc_returns_to_patrol():
+    wolf = Actor(1, 1)
+    player = Actor(5, 1)
+    decide(wolf, player, 10)
+
+    result = decide(wolf, None, 16)
+
+    assert result.state == "patrol"
+    assert result.step is None
+    assert wolf.ai_last_seen_position is None
+
+
+def test_investigation_does_not_walk_into_occupied_last_position():
+    wolf = Actor(1, 1)
+    player = Actor(5, 1)
+    decide(wolf, player, 10)
+
+    result = decide(wolf, None, 11, occupied={(5, 1)})
+
+    assert result.state == "investigate"
+    assert result.step is None
+
+
+def test_chase_respects_walls_and_does_not_step_diagonally():
+    wolf = Actor(1, 1)
+    player = Actor(4, 1)
+    grid = open_grid()
+    # A vertical wall forces the path to go around its endpoint.
+    for y in range(0, 5):
+        grid[y][2] = 2  # ROCK: opaque and not walkable.
+
+    result = decide(wolf, player, 10, grid=grid)
+
+    assert result.state == "chase"
+    assert result.step in ((0, 1), (0, -1))
+    assert abs(result.step[0]) + abs(result.step[1]) == 1
+
+
+def wildlife_decide(npc, threat, tick, occupied=(), grid=None, **overrides):
+    profile = dict(flee_radius=6, flee_ticks=3, graze_ticks=4, forage_radius=5,
+                   forage_tiles=(GRASS,), walkable=walkable, bfs_step=bfs_step)
+    profile.update(overrides)
+    return decide_wildlife_action(npc, threat, grid or open_grid(), occupied, tick, **profile)
+
+
+def test_rabbit_flees_from_nearby_visible_player():
+    rabbit, player = Actor(4, 3), Actor(5, 3)
+    result = wildlife_decide(rabbit, player, 10)
+    assert result.state == "flee"
+    assert result.step == (-1, 0)
+    assert rabbit.ai_flee_from == (5, 3)
+
+
+def test_wildlife_continues_fleeing_briefly_after_losing_sight():
+    rabbit, player = Actor(4, 3), Actor(5, 3)
+    wildlife_decide(rabbit, player, 10)
+    result = wildlife_decide(rabbit, None, 11)
+    assert result.state == "flee"
+    assert result.step is not None
+
+
+def test_wildlife_starts_grazing_after_threat_passes():
+    rabbit, player = Actor(4, 3), Actor(5, 3)
+    wildlife_decide(rabbit, player, 10)
+    result = wildlife_decide(rabbit, None, 14)
+    assert result.state == "graze"
+    assert result.step is None
+
+
+def test_grazing_wildlife_wanders_after_graze_interval():
+    rabbit = Actor(4, 3)
+    first = wildlife_decide(rabbit, None, 10)
+    second = wildlife_decide(rabbit, None, 14)
+    assert first.state == "graze"
+    assert second.state == "wander"
+    assert second.step is not None
+    assert abs(second.step[0]) + abs(second.step[1]) == 1
+
+
+def test_wildlife_seeks_nearest_grass_when_off_forage_tile():
+    rabbit = Actor(1, 1)
+    grid = [[2 for _ in row] for row in open_grid()]
+    grid[1][2] = GRASS
+    result = wildlife_decide(rabbit, None, 10, grid=grid)
+    assert result.state == "seek_food"
+    assert result.step == (1, 0)
+
+
+def test_fleeing_wildlife_never_steps_into_occupied_cell():
+    rabbit, player = Actor(4, 3), Actor(5, 3)
+    result = wildlife_decide(rabbit, player, 10,
+                             occupied={(3, 3), (4, 2), (4, 4)})
+    assert result.state == "flee"
+    assert result.step is None
+
+def test_wolf_chases_player_across_ticks_then_attacks_in_reach():
+    wolf, player = Actor(1, 1), Actor(8, 1)
+
+    for tick in range(6):
+        result = decide(wolf, player, tick)
+        assert result.state == "chase"
+        assert result.step is not None
+        assert abs(result.step[0]) + abs(result.step[1]) == 1
+        wolf.x += result.step[0]
+        wolf.y += result.step[1]
+
+    assert (wolf.x, wolf.y) == (7, 1)
+    result = decide(wolf, player, 6)
+    assert result.state == "attack"
+    assert result.should_attack is True
+
+
+def test_wolf_investigates_for_full_memory_window_then_returns_to_patrol():
+    wolf, player = Actor(1, 1), Actor(5, 1)
+    decide(wolf, player, 20)
+
+    states = [
+        decide(wolf, None, tick).state
+        for tick in range(21, 27)
+    ]
+
+    assert states == ["investigate"] * 5 + ["patrol"]
+    assert wolf.ai_last_seen_position is None
+    assert wolf.ai_last_seen_tick is None
+
+
+def test_deer_uses_its_larger_flee_radius():
+    deer, player = Actor(4, 3), Actor(11, 3)
+    result = wildlife_decide(deer, player, 10, flee_radius=8, flee_ticks=5)
+
+    assert result.state == "flee"
+    assert result.step == (-1, 0)
+    assert deer.ai_flee_from == (11, 3)
+    assert deer.ai_flee_until == 15
+
+
+def test_rabbit_does_not_flee_from_threat_outside_its_radius():
+    rabbit, player = Actor(4, 3), Actor(11, 3)
+
+    result = wildlife_decide(rabbit, player, 10, flee_radius=6)
+
+    assert result.state == "graze"
+    assert result.step is None
+    assert rabbit.ai_flee_from is None
+
+
+def test_wildlife_leaves_flee_state_after_timer_expires():
+    rabbit, player = Actor(4, 3), Actor(5, 3)
+    first = wildlife_decide(rabbit, player, 10, flee_ticks=3)
+    at_deadline = wildlife_decide(rabbit, None, 13, flee_ticks=3)
+    after_deadline = wildlife_decide(rabbit, None, 14, flee_ticks=3)
+
+    assert first.state == "flee"
+    assert at_deadline.state == "flee"
+    assert after_deadline.state == "graze"
+    assert rabbit.ai_flee_from is None
+    assert rabbit.ai_flee_until == -1
+
+
+def test_wildlife_fsm_progresses_from_flee_to_graze_to_wander():
+    rabbit, player = Actor(4, 3), Actor(5, 3)
+
+    states = [
+        wildlife_decide(rabbit, player, 10).state,
+        wildlife_decide(rabbit, None, 14).state,
+        wildlife_decide(rabbit, None, 18).state,
+    ]
+
+    assert states == ["flee", "graze", "wander"]
+    assert all(state in {"flee", "graze", "wander", "seek_food"} for state in states)
+

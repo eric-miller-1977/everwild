@@ -1,0 +1,97 @@
+"""Regression tests for villager pathfinding diagnostics."""
+
+from collections import Counter
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+
+GAME_DIR = Path(__file__).resolve().parents[1] / "server" / "game"
+sys.path.insert(0, str(GAME_DIR))
+
+import village_sim  # noqa: E402
+from config import GRASS, ROCK  # noqa: E402
+
+
+class Profiler:
+    def __init__(self):
+        self.counters = Counter()
+
+    def increment(self, name, amount=1):
+        self.counters[name] += amount
+
+
+def test_path_failure_reports_distance_limit():
+    profiler = Profiler()
+    grid = [[GRASS] * 5]
+
+    step = village_sim._find_step(
+        grid, (0, 0), (4, 0), set(), max_dist=2, profiler=profiler,
+    )
+
+    assert step is None
+    assert profiler.counters["villager_path_limit_truncated"] == 1
+    assert profiler.counters["villager_path_exhausted_failures"] == 0
+
+
+def test_path_failure_reports_exhausted_search():
+    profiler = Profiler()
+    grid = [[GRASS, ROCK, ROCK],
+            [ROCK, ROCK, ROCK],
+            [ROCK, ROCK, GRASS]]
+
+    step = village_sim._find_step(
+        grid, (0, 0), (2, 2), set(), profiler=profiler,
+    )
+
+    assert step is None
+    assert profiler.counters["villager_path_exhausted_failures"] == 1
+    assert profiler.counters["villager_path_limit_truncated"] == 0
+
+
+def test_path_failure_reports_same_position_without_searching():
+    profiler = Profiler()
+    grid = [[GRASS] * 3 for _ in range(3)]
+
+    step = village_sim._find_step(
+        grid, (1, 1), (1, 1), set(), profiler=profiler,
+    )
+
+    assert step is None
+    assert profiler.counters["villager_path_same_position"] == 1
+    assert profiler.counters["villager_path_nodes"] == 0
+
+
+def test_villager_can_select_its_current_cell_as_fallback_destination(monkeypatch):
+    # The scheduled target and its adjacent cells are occupied. The only
+    # nearest free fallback within radius two is the villager's own cell.
+    monkeypatch.setattr(village_sim, "MOVE_CHANCE", 2.0)
+    profiler = Profiler()
+    villager = SimpleNamespace(
+        x=2, y=2, hp=10, profession="resident", home=(2, 2),
+        home_pos=(2, 2), work_pos=(3, 2),
+    )
+    blockers = [
+        SimpleNamespace(x=x, y=y, hp=10, profession=None)
+        for x, y in ((3, 2), (4, 2), (3, 1), (3, 3))
+    ]
+    world = SimpleNamespace(
+        grid=[[GRASS] * 6 for _ in range(5)],
+        w=6, h=5, entities=[villager, *blockers],
+    )
+    player = SimpleNamespace(x=0, y=0)
+
+    village_sim.update_villagers(
+        {
+            "world": world,
+            "current": world,
+            "player": player,
+            "day_phase": "day",
+            "day_tick": 60,
+        },
+        profiler=profiler,
+    )
+
+    assert profiler.counters["villager_path_searches"] == 1
+    assert profiler.counters["villager_path_same_position"] == 1
+    assert profiler.counters["villager_path_failures"] == 1
+    assert (villager.x, villager.y) == (2, 2)
