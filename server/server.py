@@ -514,7 +514,7 @@ class GameServer:
             if req_id is not None:
                 s.send({'t': 'ack', 'req_id': req_id})
             return
-        if s.player.hp <= 0 and kind not in ('chat', 'respawn', 'ping'):
+        if s.player.hp <= 0 and kind not in ('chat', 'respawn', 'ping', 'resize'):
             if req_id is not None:
                 s.send({'t': 'error', 'code': 'player_dead', 'req_id': req_id,
                         'text': 'Нельзя выполнить действие, пока персонаж погиб.'})
@@ -523,7 +523,7 @@ class GameServer:
         now = time.monotonic()
         wait = COOLDOWN.get(kind, DEFAULT_COOLDOWN)
         elapsed = now - s.last_action.get(kind, 0)
-        if kind not in ('chat', 'ping') and elapsed < wait:
+        if kind not in ('chat', 'ping', 'resize') and elapsed < wait:
             if req_id is not None:
                 retry_after = round(wait - elapsed, 2)
                 s.send({
@@ -549,6 +549,15 @@ class GameServer:
 
     def act_ping(self, s, msg):
         s.send({'t': 'pong'})
+
+    def act_resize(self, s, msg):
+        """Update the per-session map window after a terminal resize."""
+        half_w = msg.get('half_w')
+        half_h = msg.get('half_h')
+        if type(half_w) is int:
+            s.half_w = max(5, min(MAX_HALF_W, half_w))
+        if type(half_h) is int:
+            s.half_h = max(5, min(MAX_HALF_H, half_h))
 
     def act_chat(self, s, msg):
         text = str(msg.get('text', '')).strip()[:200]

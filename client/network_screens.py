@@ -27,6 +27,8 @@ class NetworkWindow:
         self._client.pump_messages()
         key = self._window.getch()
         self._client.pump_messages()
+        if key == curses.KEY_RESIZE:
+            self._client.resize_viewport(*self._window.getmaxyx())
         return key
 
 

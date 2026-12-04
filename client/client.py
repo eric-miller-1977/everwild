@@ -22,6 +22,16 @@ MIN_H, MIN_W = 18, 60
 LOG_KEEP = 80
 PROTOCOL_VERSION = 1
 MAX_CHAT_LENGTH = 200
+MIN_VIEW_HALF, MAX_VIEW_HALF = 5, 40
+
+
+def viewport_half_size(rows, cols):
+    """Return an odd server viewport that fits the client's rendered map area."""
+    map_width = max(1, (int(cols) - 1) // 2)
+    map_height = max(1, int(rows) - 2)
+    half_w = max(MIN_VIEW_HALF, min(MAX_VIEW_HALF, (map_width - 1) // 2))
+    half_h = max(MIN_VIEW_HALF, min(MAX_VIEW_HALF, (map_height - 1) // 2))
+    return half_w, half_h
 
 MOVES = {
     curses.KEY_UP: (0, -1), ord('w'): (0, -1), ord('k'): (0, -1),
@@ -60,6 +70,12 @@ def load_visual_runtime(ui_dir_arg=None):
         raise FileNotFoundError(
             'Не найден пакет client_ui с модулями интерфейса. '
             'Распакуй его рядом с client.py или укажи --ui-dir.')
+    # Keep adapter modules (client/) and their UI dependencies on sys.path in
+    # deterministic order, even when loaded by an external launcher.
+    client_dir_text = str(here)
+    if client_dir_text in sys.path:
+        sys.path.remove(client_dir_text)
+    sys.path.insert(0, client_dir_text)
     ui_dir_text = str(ui_dir)
     if ui_dir_text in sys.path:
         sys.path.remove(ui_dir_text)
@@ -67,7 +83,10 @@ def load_visual_runtime(ui_dir_arg=None):
     importlib.invalidate_caches()
     config = importlib.import_module('config')
     config.setup_locale()
-    return importlib.import_module('network_render')
+    visual = importlib.import_module('network_render')
+    # Validate modal UI dependencies during startup instead of Client.__init__.
+    importlib.import_module('network_screens')
+    return visual
 
 
 
@@ -251,6 +270,11 @@ class Client:
     def item_name(self, item_id):
         return self.welcome['items'].get(item_id, {}).get('name', item_id)
 
+    def resize_viewport(self, rows, cols):
+        """Ask the server for a map window matching the current terminal size."""
+        half_w, half_h = viewport_half_size(rows, cols)
+        self.net.send(t='resize', half_w=half_w, half_h=half_h)
+
     # ---------- Ввод ----------
     def key(self, key, scr=None):
         send = self.net.send
@@ -346,13 +370,14 @@ class Client:
                 pass
 
     def draw(self, scr):
-        scr.erase()
         h, w = scr.getmaxyx()
         if h < MIN_H or w < MIN_W:
+            scr.erase()
             self.put(scr, 0, 0, f'Увеличь окно терминала (минимум {MIN_W}x{MIN_H}).')
             scr.refresh()
             return
         if not self.state or not self.welcome:
+            scr.erase()
             self.put(scr, 0, 0, 'Подключение к игровому серверу...')
             for i, line in enumerate(self.log[-4:], 2):
                 self.put(scr, i, 0, line)
@@ -366,7 +391,9 @@ class Client:
             farm_mode=self.pending == 'farm',
             fertilize_mode=self.pending == 'fertilize',
         )
-        self.visual.draw_network_frame(scr, state, self.palette, overlay)
+        self.visual.draw_network_frame(
+            scr, state, self.palette, overlay, refresh=False,
+        )
 
         # Чат и сетевые меню остаются поверх оригинального игрового экрана.
         if self.chat is not None:
@@ -390,6 +417,7 @@ class Client:
             except curses.error:
                 key = -1
             if key == curses.KEY_RESIZE:
+                self.resize_viewport(*scr.getmaxyx())
                 continue
             if (key in (ord('q'), 'q') and self.chat is None
                     and not self.pending and self.aim_angle is None):
@@ -414,6 +442,11 @@ def main():
     if not name:
         sys.exit('Имя не может быть пустым.')
     try:
+        visual = load_visual_runtime(args.ui_dir)
+    except (FileNotFoundError, ImportError) as exc:
+        sys.exit(f'Не удалось загрузить клиентский UI-пакет: {exc}')
+
+    try:
         net = Net(args.host, args.port)
     except OSError as exc:
         sys.exit(f'Не удалось подключиться к {args.host}:{args.port}: {exc}')
@@ -424,19 +457,8 @@ def main():
         rows, cols = size.lines, size.columns
     except OSError:
         pass
-    # Оригинальная карта: две колонки на клетку и без правой боковой панели.
-    view_w = max(1, (cols - 1) // 2)
-    view_h = max(1, rows - 3)
-    half_w = max(5, min(40, (view_w + 1) // 2))
-    half_h = max(5, min(40, (view_h + 1) // 2))
+    half_w, half_h = viewport_half_size(rows, cols)
     net.send(t='hello', name=name, half_w=half_w, half_h=half_h)
-
-
-    try:
-        visual = load_visual_runtime(args.ui_dir)
-    except (FileNotFoundError, ImportError) as exc:
-        net.sock.close()
-        sys.exit(f'Не удалось загрузить клиентский UI-пакет: {exc}')
 
     client = Client(net, name, visual)
     lost = curses.wrapper(client.run)

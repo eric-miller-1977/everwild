@@ -407,3 +407,124 @@ def test_network_renderer_passes_world_clock_without_mutating_renderer(ui_module
 
     assert ticks == [83]
     assert not hasattr(renderer, "_tick")
+
+
+
+@pytest.mark.parametrize(
+    ("rows", "cols", "expected"),
+    [
+        (40, 120, (29, 18)),
+        (18, 60, (14, 7)),
+        (200, 200, (40, 40)),
+    ],
+)
+def test_viewport_half_size_fits_renderable_terminal_area(rows, cols, expected):
+    assert CLIENT_MODULE.viewport_half_size(rows, cols) == expected
+
+
+def test_client_resize_viewport_sends_new_half_dimensions():
+    sent = []
+    client = CLIENT_MODULE.Client.__new__(CLIENT_MODULE.Client)
+    client.net = SimpleNamespace(send=lambda **message: sent.append(message))
+
+    client.resize_viewport(40, 120)
+
+    assert sent == [{"t": "resize", "half_w": 29, "half_h": 18}]
+
+
+def test_modal_window_forwards_terminal_resize_to_client(ui_modules):
+    calls = []
+    client = SimpleNamespace(
+        pump_messages=lambda: None,
+        resize_viewport=lambda rows, cols: calls.append((rows, cols)),
+    )
+    window = SimpleNamespace(
+        getch=lambda: curses.KEY_RESIZE,
+        getmaxyx=lambda: (32, 100),
+    )
+
+    proxy = ui_modules.network_screens.NetworkWindow(client, window)
+
+    assert proxy.getch() == curses.KEY_RESIZE
+    assert calls == [(32, 100)]
+
+
+def test_network_render_state_tracks_server_view_dimensions(ui_modules):
+    state = ui_modules.network_render.build_render_state(
+        {
+            "level": {"w": 20, "h": 15},
+            "view": {"x0": 4, "y0": 3, "rows": ["abcde", "fghij"]},
+            "me": {"x": 6, "y": 4},
+        },
+        [],
+    )
+
+    assert state["current"].network_view_width == 5
+    assert state["current"].network_view_height == 2
+
+
+def test_network_frame_uses_transmitted_viewport_dimensions(ui_modules, monkeypatch):
+    renderer = ui_modules.render
+    network = ui_modules.network_render
+    dimensions = []
+    monkeypatch.setattr(renderer, "phase_tint", lambda _phase: "bright")
+    monkeypatch.setattr(
+        renderer, "_draw_map",
+        lambda *_args, **kwargs: dimensions.append((_args[6], _args[7])),
+    )
+    monkeypatch.setattr(renderer, "_draw_entities", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(renderer, "_draw_time", lambda *_args: None)
+    monkeypatch.setattr(renderer, "_draw_hud", lambda *_args: None)
+    monkeypatch.setattr(renderer, "put", lambda *_args: None)
+
+    level = SimpleNamespace(
+        network_visible={(0, 0)}, network_view_width=7,
+        network_view_height=5, w=100, h=80, is_dungeon=False,
+    )
+    player = SimpleNamespace(x=0, y=0, hp=5)
+    palette = SimpleNamespace(player_attr=lambda _dead: 0)
+    refreshes = []
+    screen = SimpleNamespace(
+        getmaxyx=lambda: (40, 120), erase=lambda: None,
+        refresh=lambda: refreshes.append(True),
+    )
+
+    network.draw_network_frame(
+        screen,
+        {"current": level, "player": player, "clock": 0, "day_phase": "day"},
+        palette, refresh=False,
+    )
+
+    assert dimensions == [(7, 5)]
+    assert refreshes == []
+
+
+def test_client_draw_uses_one_erase_and_one_refresh():
+    calls = []
+    client = CLIENT_MODULE.Client.__new__(CLIENT_MODULE.Client)
+    client.state = {"t": "state"}
+    client.welcome = {"version": CLIENT_MODULE.PROTOCOL_VERSION}
+    client.log = []
+    client.aim_angle = None
+    client.show_range = True
+    client.pending = None
+    client.chat = None
+    client.palette = object()
+    client.get_render_state = lambda: {"render": "state"}
+    client.visual = SimpleNamespace(
+        make_overlay=lambda *_args, **_kwargs: object(),
+        draw_network_frame=lambda scr, *_args, **kwargs: (
+            scr.erase(), calls.append(kwargs.get("refresh"))
+        ),
+    )
+    screen = SimpleNamespace(
+        getmaxyx=lambda: (40, 120),
+        erase=lambda: calls.append("erase"),
+        refresh=lambda: calls.append("refresh"),
+    )
+
+    client.draw(screen)
+
+    assert calls.count("erase") == 1
+    assert calls.count("refresh") == 1
+    assert False in calls
