@@ -78,9 +78,11 @@ class NetworkScreens:
                 elif value:
                     owner.perform_action('equip', item=value)
 
-        # The constructor creates a legal Player object for all original screens.
-        self.entities.DEBUG_ALL_ITEMS = False
-        p = RemotePlayer(int(me.get('x', 0)), int(me.get('y', 0)))
+        # The constructor creates a legal Player object without mutating the
+        # module-wide debug inventory setting used by other game/test contexts.
+        p = RemotePlayer(
+            int(me.get('x', 0)), int(me.get('y', 0)), debug_items=False,
+        )
         p._network_owner = self.client
         p._network_syncing = True
         self._update_player(p, me)
@@ -267,7 +269,10 @@ class NetworkScreens:
         else:
             world = SimpleNamespace(entities=[], settlements=[])
         if self.client.village_data and not level.is_dungeon:
-            self._attach_village(world, self.client.village_data)
+            self._attach_village(
+                world, self.client.village_data,
+                village_id=self.client.active_village_id,
+            )
 
         day = packet.get('day') or {}
         if self.state is None:
@@ -281,16 +286,17 @@ class NetworkScreens:
             'day_number': int(day.get('number', 1)),
             'day_tick': int(day.get('tick', 0)),
             'day_phase': day.get('phase', 'day'),
-            'mode': 'explore', 'paused': False,
-            'combat_turn': 0, 'log': self.client.log,
+            'mode': packet.get('mode', 'explore'), 'paused': False,
+            'combat_turn': int(packet.get('combat_turn', 0)),
+            'log': self.client.log,
+            # This is a modal-screen-only list; the lightweight map renderer
+            # builds its own entities and intentionally does not consume it.
             '_network_animals': farm_animals,
         })
         return self.state
 
-    def _attach_village(self, world, data):
-        elder_id = getattr(self.client, 'active_village_id', 0)
-        while len(world.settlements) <= elder_id:
-            world.settlements.append(None)
+    def _attach_village(self, world, data, *, village_id):
+        elder_id = max(0, int(village_id))
         livestock_names = {v['name'].lower(): k for k, v in self.data.LIVESTOCK.items()}
         pens = {livestock_names[name]: True for name in data.get('pens', [])
                 if name in livestock_names}
@@ -307,10 +313,16 @@ class NetworkScreens:
             stockpile=dict(data.get('stock') or {}),
             trader_cargo=dict(data.get('cargo') or {}),
         )
-        names = list(data.get('settlement_names') or [data.get('name', 'Деревня')])
+        raw_names = data.get('settlement_names')
+        names = (
+            [str(name) for name in raw_names]
+            if isinstance(raw_names, (list, tuple)) else []
+        )
+        # Older peers may omit the documented names list. Keep unknown slots
+        # distinguishable instead of cloning the active village's name.
+        while len(names) <= elder_id:
+            names.append(f'Неизвестное поселение {len(names) + 1}')
         world.settlements = [SimpleNamespace(name=name) for name in names]
-        while len(world.settlements) <= elder_id:
-            world.settlements.append(SimpleNamespace(name=data.get('name', 'Деревня')))
         world.settlements[elder_id] = settlement
         # The original village page discovers local penned animals by scanning
         # world.entities. Add inert data-only entries (far outside the map).
@@ -358,7 +370,6 @@ class NetworkScreens:
 
     def _install_hooks(self):
         s = self.screens
-        c = self.client
 
         s.buy_potion = lambda state: self._result('trade', action='buy_potion')
         s.upgrade_weapon = lambda state: self._result('trade', action='upgrade_weapon')
@@ -396,10 +407,20 @@ class NetworkScreens:
         s.livestock_status = lambda animal: getattr(animal, 'status', '')
         s.buy_livestock = lambda state, species: self._result(
             'livestock', action='buy', kind=species)
-        s.feed_livestock = lambda state, animal: self._result(
-            'livestock', action='feed', index=getattr(animal, 'net_index', 0))
-        s.collect_livestock = lambda state, animal: self._result(
-            'livestock', action='collect', index=getattr(animal, 'net_index', 0))
+
+        def livestock_action(action, animal):
+            index = getattr(animal, 'net_index', None)
+            if type(index) is not int or index < 0:
+                message = (
+                    'Не удалось определить животное на сервере. '
+                    'Обнови список животных и повтори действие.'
+                )
+                self.client.add_log('! ' + message)
+                return message
+            return self._result('livestock', action=action, index=index)
+
+        s.feed_livestock = lambda state, animal: livestock_action('feed', animal)
+        s.collect_livestock = lambda state, animal: livestock_action('collect', animal)
         s.feed_all_livestock = lambda state: self._result(
             'livestock', action='feed_all')
         s.collect_all_livestock = lambda state: self._result(
