@@ -117,7 +117,7 @@ def test_npc_invalidates_cached_route_when_next_cell_becomes_blocked():
 
     def bfs_path(grid, start, goal, blocked, max_dist=12):
         calls.append((start, goal, frozenset(blocked)))
-        return [(start[0] + 1, start[1]), goal]
+        return [(start[0] + 1, start[1]), (start[0] + 2, start[1]), goal]
 
     npc = Actor(0, 0)
     grid = [[0] * 5 for _ in range(2)]
