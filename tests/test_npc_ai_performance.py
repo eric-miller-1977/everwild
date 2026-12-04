@@ -180,6 +180,7 @@ def test_cached_route_keeps_moving_between_decision_ticks():
     npc.ai_cached_path_from = (0, 0)
     npc.ai_cached_path_max_dist = 12
     grid = [[0] * 5 for _ in range(2)]
+    npc.ai_cached_path_grid = id(grid)
     budget = PathfindingBudget(lambda *args, **kwargs: None, max_requests=0)
     can_walk = lambda _grid, x, y: 0 <= x < 5 and 0 <= y < 2
 
