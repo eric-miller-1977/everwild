@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import render as game_render
 from config import GRASS
+from data import ITEMS
 from inventory import Inventory
 from logic import aim_preview, auto_aim_angle, is_ranged, reach_ring
 from theme import Palette
@@ -29,7 +30,8 @@ def _inventory_from_wire(stacks):
     for row in stacks or []:
         if isinstance(row, (list, tuple)) and len(row) == 2:
             item_id, amount = row
-            if isinstance(item_id, str) and isinstance(amount, int):
+            if (isinstance(item_id, str) and item_id in ITEMS
+                    and type(amount) is int):
                 counts[item_id] = max(0, amount)
     return Inventory(counts)
 
@@ -212,7 +214,8 @@ def make_overlay(state: dict, *, aim_angle=None, show_range=True,
     )
     if aiming:
         overlay.aim_cells, overlay.aim_target = aim_preview(state, aim_angle)
-    if (show_range and player.hp > 0 and state.get('mode') == 'combat'
-            and (not aiming or is_ranged(player))):
+    # Network sessions do not expose the single-player combat mode. The
+    # explicit show_range toggle is authoritative for the client overlay.
+    if show_range and player.hp > 0 and (not aiming or is_ranged(player)):
         overlay.ring = reach_ring(state)
     return overlay
