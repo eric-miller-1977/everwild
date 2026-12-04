@@ -345,6 +345,9 @@ def format_report(
         "",
         "Note: interactions, attacks and respawns are attempts, not proof of success.",
         "Only visible client state is measured; hidden server state is not inspected.",
-        "Combat hit/no-damage counts are inferred from state snapshots, not server-side hit events.",
     ])
+    if scenario == "combat":
+        lines.append(
+            "Combat hit/no-damage counts are inferred from state snapshots, not server-side hit events."
+        )
     return "\n".join(lines)
