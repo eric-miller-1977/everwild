@@ -1,7 +1,7 @@
 """Small, grid-based finite-state controller for hostile NPCs."""
 from dataclasses import dataclass
 
-from .states import ATTACK, CHASE, IDLE, INVESTIGATE, PATROL
+from .states import ATTACK, CHASE, FLEE, IDLE, INVESTIGATE, PATROL
 
 
 @dataclass(frozen=True)
@@ -172,12 +172,14 @@ def decide_flee_action(npc, visible_threat, grid, occupied, *,
                        flee_radius, walkable):
     """Choose a safe cardinal step away from a nearby visible threat."""
     if visible_threat is None:
+        npc.ai_state = IDLE
         return Decision(IDLE)
 
     threat_pos = (visible_threat.x, visible_threat.y)
     current_distance = max(abs(npc.x - threat_pos[0]),
                            abs(npc.y - threat_pos[1]))
     if current_distance > flee_radius:
+        npc.ai_state = IDLE
         return Decision(IDLE)
 
     blocked = set(occupied)
@@ -190,14 +192,15 @@ def decide_flee_action(npc, visible_threat, grid, occupied, *,
         distance = max(abs(nx - threat_pos[0]), abs(ny - threat_pos[1]))
         if distance > current_distance:
             options.append((distance, step))
+    npc.ai_state = FLEE
     if not options:
-        return Decision("flee")
+        return Decision(FLEE)
     best_distance = max(distance for distance, _ in options)
     best_steps = sorted(step for distance, step in options
                         if distance == best_distance)
     # Stable tie-breaking avoids random-number coupling between simulation loops.
     index = (npc.x * 31 + npc.y * 17) % len(best_steps)
-    return Decision("flee", step=best_steps[index])
+    return Decision(FLEE, step=best_steps[index])
 
 
 def decide_npc_action(
