@@ -33,6 +33,18 @@ Once a single-agent run is clean, increase concurrency:
 ./testlab.py --agents 10 --duration 300 --seed 67890 --world-seed 12345
 ~~~
 
+Run the target-driven combat workload separately:
+
+~~~sh
+./testlab.py --scenario combat --agents 5 --duration 300 --seed 67890 --world-seed 12345
+~~~
+
+The default `random` scenario remains unchanged. The `combat` scenario uses the normal
+new-player loadout, pursues the nearest visible hostile with pathfinding over known terrain,
+attacks when in weapon range, heals with the starting potion, and respawns after death.
+Combat hit/miss and damage metrics are inferred from successive visible entity HP snapshots;
+the player's kill counter is used to account for defeated entities that disappear from view.
+
 The first version allows 1–100 simultaneous virtual players. Start small: a large
 agent count is a load test and can materially affect a development server.
 
@@ -51,6 +63,8 @@ agent count is a load test and can materially affect a development server.
   minimum HP, and action acknowledgement round-trip latency are summarized per agent.
 - Records run metadata, agent actions, compact state snapshots, server/protocol errors,
   invariant violations, and per-agent/run summaries as JSON Lines.
+- In the combat scenario, reports attacks with observed HP loss, attacks with no observed
+  HP loss, rejected attack commands, visible damage, and time to first hostile contact.
 
 ## Current limits
 
