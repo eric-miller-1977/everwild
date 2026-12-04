@@ -31,7 +31,7 @@ def open_grid(width=9, height=7):
 
 
 def actor(x, y, *, kind="enemy", hp=5):
-    return SimpleNamespace(x=x, y=y, kind=kind, hp=hp)
+    return SimpleNamespace(x=x, y=y, kind=kind, hp=hp, angry=False)
 
 
 def test_walkable_checks_map_edges_and_tile_type():
