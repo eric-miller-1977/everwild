@@ -147,7 +147,6 @@ def build_render_state(packet: dict, log_lines: list[str]):
         'day_number': int(day.get('number', 1)),
         'day_tick': int(day.get('tick', 0)),
         'day_phase': day.get('phase', 'day'),
-        'mode': 'explore',
         'paused': False,
         'combat_turn': 0,
         'log': list(log_lines[-80:]),
