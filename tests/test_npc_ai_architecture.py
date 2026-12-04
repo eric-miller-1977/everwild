@@ -6,6 +6,9 @@ SERVER_DIR = Path(__file__).resolve().parents[1] / "server"
 sys.path.insert(0, str(SERVER_DIR))
 
 from ai.blackboard import build_blackboard  # noqa: E402
+from config import GRASS  # noqa: E402
+from entities import Level, Player, spawn  # noqa: E402
+from logic import world_tick  # noqa: E402
 from ai.states import ATTACK, CHASE, INVESTIGATE, PATROL, RETURN  # noqa: E402
 from ai.transitions import transition  # noqa: E402
 from ai.utility import Goal, choose_goal, choose_hostile_goal  # noqa: E402
@@ -107,3 +110,23 @@ def test_transition_rejects_unknown_or_impossible_transition():
         pass
     else:
         raise AssertionError("invalid transition should be rejected")
+
+
+def test_single_player_world_tick_uses_shared_hostile_decision_core():
+    grid = [[GRASS for _ in range(16)] for _ in range(8)]
+    level = Level("AI world tick", grid)
+    player = Player(8, 1)
+    wolf = spawn(1, 1, "s")
+    level.entities.append(wolf)
+    state = {
+        "world": level, "dungeons": {}, "current": level,
+        "player": player, "log": [], "clock": 0,
+        "day_number": 1, "day_tick": 0, "day_phase": "dawn",
+        "mode": "explore",
+    }
+
+    world_tick(state)
+
+    assert wolf.ai_state == CHASE
+    assert (wolf.x, wolf.y) == (2, 1)
+    assert state["mode"] == "explore"
