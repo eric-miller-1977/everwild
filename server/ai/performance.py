@@ -12,8 +12,9 @@ class PathfindingBudget:
     to one simulation tick and cannot return stale routes after movement.
     """
 
-    def __init__(self, bfs_step, max_requests=32):
+    def __init__(self, bfs_step, max_requests=32, bfs_path=None):
         self._bfs_step = bfs_step
+        self._bfs_path = bfs_path
         self.max_requests = max(0, int(max_requests))
         self.requests = 0
         self.cache_hits = 0
@@ -43,6 +44,85 @@ class PathfindingBudget:
         self.requests += 1
         self._cache[key] = result
         return result
+
+    def step_for_npc(self, npc, grid, start, goal, blocked, max_dist=12, walkable=None):
+        """Reuse an NPC's remaining route while its next cell stays valid."""
+        start, goal = tuple(start), tuple(goal)
+        blocked_now = frozenset(blocked)
+        cached_goal = getattr(npc, "ai_cached_path_goal", None)
+        cached_from = getattr(npc, "ai_cached_path_from", None)
+        cached_limit = getattr(npc, "ai_cached_path_max_dist", None)
+        cached_path = getattr(npc, "ai_cached_path", None)
+
+        if cached_goal == goal and cached_from == start and cached_limit == max_dist:
+            if cached_path:
+                next_cell = cached_path[0]
+                adjacent = (
+                    abs(next_cell[0] - start[0]) + abs(next_cell[1] - start[1]) == 1
+                )
+                valid = (
+                    adjacent and (
+                        next_cell == goal
+                        or (
+                            next_cell not in blocked_now
+                            and (walkable is None or walkable(grid, *next_cell))
+                        )
+                    )
+                )
+                if valid:
+                    npc.ai_cached_path = cached_path[1:]
+                    npc.ai_cached_path_from = next_cell
+                    return (next_cell[0] - start[0], next_cell[1] - start[1])
+            elif getattr(npc, "ai_cached_path_blocked", None) == blocked_now:
+                return None
+
+        npc.ai_cached_path = None
+        npc.ai_cached_path_goal = None
+        npc.ai_cached_path_from = None
+        npc.ai_cached_path_blocked = None
+        if self._bfs_path is None:
+            return self.step(grid, start, goal, blocked_now, max_dist=max_dist)
+        key = (id(grid), start, goal, blocked_now, int(max_dist))
+        if key in self._cache:
+            self.cache_hits += 1
+            path = list(self._cache[key] or ())
+        else:
+            if self.requests >= self.max_requests:
+                self.budget_skips += 1
+                return None
+            started = perf_counter()
+            try:
+                path = list(self._bfs_path(
+                    grid, start, goal, blocked_now, max_dist=max_dist,
+                ) or ())
+            finally:
+                self.elapsed_ms += (perf_counter() - started) * 1000.0
+            self.requests += 1
+            self._cache[key] = tuple(path)
+        npc.ai_cached_path_goal = goal
+        npc.ai_cached_path_from = start
+        npc.ai_cached_path_max_dist = max_dist
+        if not path:
+            npc.ai_cached_path = []
+            npc.ai_cached_path_blocked = blocked_now
+            return None
+        next_cell = path[0]
+        npc.ai_cached_path = path[1:]
+        npc.ai_cached_path_from = next_cell
+        if next_cell != goal and (
+            next_cell in blocked_now
+            or (walkable is not None and not walkable(grid, *next_cell))
+        ):
+            npc.ai_cached_path = None
+            npc.ai_cached_path_goal = None
+            npc.ai_cached_path_from = None
+            return None
+        return (next_cell[0] - start[0], next_cell[1] - start[1])
+
+    def for_npc(self, npc, walkable=None):
+        return lambda grid, start, goal, blocked, max_dist=12: self.step_for_npc(
+            npc, grid, start, goal, blocked, max_dist=max_dist, walkable=walkable,
+        )
 
     def record(self, profiler=None, metrics=None):
         values = {
