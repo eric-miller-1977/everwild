@@ -338,4 +338,5 @@ def decide_npc_action(
             npc, visible_target, grid, occupied,
             flee_radius=flee_radius, walkable=walkable,
         )
+    npc.ai_state = IDLE
     return Decision(IDLE)
