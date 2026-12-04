@@ -266,7 +266,8 @@ class CombatAgent(RandomAgent):
             and self._is_hostile(entity)
             and _integer(entity.get("x"))
             and _integer(entity.get("y"))
-            and entity.get("hp", 0) > 0
+            and _integer(entity.get("hp"))
+            and entity["hp"] > 0
         ]
         hostiles.sort(key=lambda entity: (
             max(abs(entity["x"] - x), abs(entity["y"] - y)),
@@ -482,7 +483,7 @@ class CombatAgent(RandomAgent):
                 if cls._line_of_sight(state, welcome, gx, gy, target_x, target_y):
                     goals.add((gx, gy))
 
-        if not goals or start not in goals and start in occupied:
+        if not goals:
             return None
         if start in goals:
             return None
