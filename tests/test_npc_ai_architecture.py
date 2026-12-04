@@ -129,4 +129,4 @@ def test_single_player_world_tick_uses_shared_hostile_decision_core():
 
     assert wolf.ai_state == CHASE
     assert (wolf.x, wolf.y) == (2, 1)
-    assert state["mode"] == "explore"
+    assert state["mode"] == "combat"
