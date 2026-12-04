@@ -136,6 +136,11 @@ def decide_hostile_action(
     blackboard = build_blackboard(
         npc, visible_target, tick, memory_ticks,
     )
+    if (visible_target is None and blackboard.last_known_position is not None
+            and not blackboard.memory_valid):
+        npc.ai_last_seen_position = None
+        npc.ai_last_seen_tick = None
+        npc.ai_returning_home = True
     home = tuple(_home_position(npc))
     home_distance = max(abs(position[0] - home[0]), abs(position[1] - home[1]))
     goal = choose_hostile_goal(
