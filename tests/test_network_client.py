@@ -38,6 +38,10 @@ def ui_modules(monkeypatch):
     previous = {name: sys.modules.get(name) for name in _UI_MODULE_NAMES}
     for name in _UI_MODULE_NAMES:
         sys.modules.pop(name, None)
+    # Adapter modules live in client/, while their original UI dependencies
+    # live in client/client_ui/. Keep UI_DIR first so imports such as "render"
+    # resolve to the bundled UI package rather than unrelated top-level modules.
+    monkeypatch.syspath_prepend(str(CLIENT_DIR))
     monkeypatch.syspath_prepend(str(UI_DIR))
     try:
         network_render = importlib.import_module("network_render")
