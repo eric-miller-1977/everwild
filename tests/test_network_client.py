@@ -135,6 +135,9 @@ def test_network_screen_inventory_update_drops_unknown_item_ids(ui_modules):
         ui_modules.network_screens.NetworkScreens
     )
     screens.data = ui_modules.data
+    # _update_player mirrors a real NetworkScreens instance: the client
+    # supplies the account name copied into the remote player snapshot.
+    screens.client = SimpleNamespace(name="Test Player")
     player = ui_modules.entities.Player(0, 0)
 
     screens._update_player(player, {
