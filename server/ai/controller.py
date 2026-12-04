@@ -63,14 +63,14 @@ def _ensure_patrol_route(npc, grid, walkable, radius):
     return route
 
 
-def _patrol_action(npc, grid, occupied, *, walkable, bfs_step, patrol_radius):
+def _patrol_action(npc, grid, occupied, *, walkable, bfs_step, patrol_radius, tick=None):
     npc.ai_returning_home = False
     if walkable is None:
-        transition(npc, PATROL, "following patrol route")
+        transition(npc, PATROL, "following patrol route", tick=tick)
         return Decision(PATROL)
     route = _ensure_patrol_route(npc, grid, walkable, patrol_radius)
     if not route:
-        transition(npc, IDLE, "no valid behavior available")
+        transition(npc, IDLE, "no valid behavior available", tick=tick)
         return Decision(IDLE)
     blocked = set(occupied)
     blocked.discard((npc.x, npc.y))
@@ -93,18 +93,18 @@ def _patrol_action(npc, grid, occupied, *, walkable, bfs_step, patrol_radius):
 
 
 def _return_action(npc, grid, occupied, *, walkable, bfs_step,
-                   patrol_radius):
+                   patrol_radius, tick=None):
     home = tuple(_home_position(npc))
     if (npc.x, npc.y) == home:
         npc.ai_returning_home = False
         return _patrol_action(
             npc, grid, occupied, walkable=walkable, bfs_step=bfs_step,
-            patrol_radius=patrol_radius,
+            patrol_radius=patrol_radius, tick=tick,
         )
     blocked = set(occupied)
     blocked.discard((npc.x, npc.y))
     step = bfs_step(grid, (npc.x, npc.y), home, blocked, max_dist=32)
-    transition(npc, RETURN, "returning to home position")
+    transition(npc, RETURN, "returning to home position", tick=tick)
     return Decision(RETURN, step=step)
 
 
@@ -158,7 +158,7 @@ def decide_hostile_action(
     )
 
     if goal.state == ATTACK:
-        transition(npc, ATTACK, goal.reason)
+        transition(npc, ATTACK, goal.reason, tick=tick)
         return Decision(
             ATTACK, target=visible_target, should_attack=True,
             reason=goal.reason,
@@ -166,14 +166,14 @@ def decide_hostile_action(
 
     if goal.state == CHASE:
         target_pos = blackboard.visible_target_position
-        transition(npc, CHASE, goal.reason)
+        transition(npc, CHASE, goal.reason, tick=tick)
         blocked = occupied | {target_pos}
         step = bfs_step(grid, position, target_pos, blocked, max_dist=12)
         return Decision(CHASE, step=step, target=visible_target, reason=goal.reason)
 
     if goal.state == INVESTIGATE:
         last_position = blackboard.last_known_position
-        transition(npc, INVESTIGATE, goal.reason)
+        transition(npc, INVESTIGATE, goal.reason, tick=tick)
         # Reaching the last known position ends movement, not the memory window.
         if last_position == position or last_position in occupied:
             return Decision(INVESTIGATE, reason=goal.reason)
@@ -188,12 +188,12 @@ def decide_hostile_action(
     if goal.state == RETURN:
         return _return_action(
             npc, grid, occupied, walkable=walkable, bfs_step=bfs_step,
-            patrol_radius=patrol_radius,
+            patrol_radius=patrol_radius, tick=tick,
         )
 
     return _patrol_action(
         npc, grid, occupied, walkable=walkable, bfs_step=bfs_step,
-        patrol_radius=patrol_radius,
+        patrol_radius=patrol_radius, tick=tick,
     )
 
 
@@ -217,7 +217,7 @@ def decide_wildlife_action(
 
     flee_from = getattr(npc, "ai_flee_from", None)
     if flee_from is not None and tick <= getattr(npc, "ai_flee_until", -1):
-        transition(npc, FLEE, "escaping visible threat")
+        transition(npc, FLEE, "escaping visible threat", tick=tick)
         current_distance = max(abs(npc.x - flee_from[0]), abs(npc.y - flee_from[1]))
         options = []
         for step in ((1, 0), (-1, 0), (0, 1), (0, -1)):
@@ -238,7 +238,7 @@ def decide_wildlife_action(
     npc.ai_flee_until = -1
     if grid[npc.y][npc.x] in forage_tiles:
         if npc.ai_state != GRAZE:
-            transition(npc, GRAZE, "grazing on forage tile")
+            transition(npc, GRAZE, "grazing on forage tile", tick=tick)
             npc.ai_graze_until = tick + graze_ticks
             return Decision(GRAZE)
         if tick < getattr(npc, "ai_graze_until", tick):
@@ -248,7 +248,7 @@ def decide_wildlife_action(
             nx, ny = npc.x + step[0], npc.y + step[1]
             if walkable(grid, nx, ny) and (nx, ny) not in occupied:
                 options.append(step)
-        transition(npc, WANDER, "leaving forage tile")
+        transition(npc, WANDER, "leaving forage tile", tick=tick)
         npc.ai_graze_until = tick + graze_ticks
         if not options:
             return Decision(WANDER)
@@ -256,7 +256,7 @@ def decide_wildlife_action(
         index = (tick + npc.x * 31 + npc.y * 17) % len(options)
         return Decision(WANDER, step=options[index])
 
-    transition(npc, SEEK_FOOD, "searching for forage")
+    transition(npc, SEEK_FOOD, "searching for forage", tick=tick)
     goals = []
     y0, y1 = max(0, npc.y - forage_radius), min(len(grid), npc.y + forage_radius + 1)
     x0, x1 = max(0, npc.x - forage_radius), min(len(grid[0]), npc.x + forage_radius + 1)
@@ -296,10 +296,10 @@ def perceive_target(npc, candidates, grid, sight, has_los, *, actor=None):
 
 
 def decide_flee_action(npc, visible_threat, grid, occupied, *,
-                       flee_radius, walkable):
+                       flee_radius, walkable, tick=None):
     """Choose a safe cardinal step away from a nearby visible threat."""
     if visible_threat is None:
-        transition(npc, IDLE, "no valid behavior available")
+        transition(npc, IDLE, "no valid behavior available", tick=tick)
         return Decision(IDLE)
 
     threat_pos = (visible_threat.x, visible_threat.y)
@@ -319,7 +319,7 @@ def decide_flee_action(npc, visible_threat, grid, occupied, *,
         distance = max(abs(nx - threat_pos[0]), abs(ny - threat_pos[1]))
         if distance > current_distance:
             options.append((distance, step))
-    transition(npc, FLEE, "escaping visible threat")
+    transition(npc, FLEE, "escaping visible threat", tick=tick)
     if not options:
         return Decision(FLEE)
     best_distance = max(distance for distance, _ in options)
@@ -360,7 +360,7 @@ def decide_npc_action(
     ):
         return decide_flee_action(
             npc, visible_target, grid, occupied,
-            flee_radius=flee_radius, walkable=walkable,
+            flee_radius=flee_radius, walkable=walkable, tick=tick,
         )
     transition(npc, IDLE, "no valid behavior available")
     return Decision(IDLE)
