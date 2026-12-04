@@ -7,9 +7,9 @@ from .states import ATTACK, CHASE, FLEE, INVESTIGATE, RETURN
 class PathfindingBudget:
     """Per-level path query budget with exact-input, per-tick deduplication.
 
-    Cache keys include the complete dynamic obstacle set, so a cached answer is
-    reused only when the pathfinding problem is identical. The cache is scoped
-    to one simulation tick and cannot return stale routes after movement.
+    Exact query deduplication is scoped to one tick. Per-entity route tails may
+    survive across ticks, but their next cell is revalidated against current
+    occupancy and terrain before reuse.
     """
 
     def __init__(self, bfs_step, max_requests=32, bfs_path=None):
@@ -77,14 +77,17 @@ class PathfindingBudget:
                     npc.ai_cached_path = cached_path[1:]
                     npc.ai_cached_path_from = next_cell
                     return (next_cell[0] - start[0], next_cell[1] - start[1])
-            elif getattr(npc, "ai_cached_path_blocked", None) == blocked_now:
-                return None
-
         npc.ai_cached_path = None
         npc.ai_cached_path_goal = None
         npc.ai_cached_path_from = None
         npc.ai_cached_path_blocked = None
         npc.ai_cached_path_grid = id(grid)
+        if start == goal:
+            npc.ai_cached_path = []
+            npc.ai_cached_path_goal = goal
+            npc.ai_cached_path_from = start
+            npc.ai_cached_path_max_dist = max_dist
+            return None
         if self._bfs_path is None:
             return self.step(grid, start, goal, blocked_now, max_dist=max_dist)
         key = (id(grid), start, goal, blocked_now, int(max_dist))
