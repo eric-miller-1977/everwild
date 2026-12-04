@@ -10,6 +10,8 @@ from husbandry import advance_livestock
 from mechanics import (angle_of, bfs_step, entity_at, has_los, hit, in_reach,
                        melee_cells, melee_target, ray_path, ring_cells, walkable)
 from worldgen import generate_world
+from ai.controller import decide_npc_action, perceive_target
+from data import WILDLIFE_PROFILES
 from village_sim import (advance_day_clock, advance_village_production,
                           initialize_villages, update_villagers)
 
@@ -381,6 +383,7 @@ def _advance_crops(state):
 
 
 def monsters_turn(state):
+    """Single-player combat delegates NPC decisions to the shared AI core."""
     player = state['player']
     lvl = state['current']
     grid = lvl.grid
@@ -388,6 +391,7 @@ def monsters_turn(state):
     if player.hp <= 0:
         return
     occupied = {(e.x, e.y) for e in lvl.entities}
+    tick = state.get('clock', state.get('combat_turn', 0))
     for m in list(lvl.entities):
         if m.hp <= 0 or m.kind in ('chest', 'livestock'):
             continue
@@ -395,38 +399,39 @@ def monsters_turn(state):
             m.stunned -= 1
             log.append(f'{m.name} оглушён и пропускает ход.')
             continue
-        dx, dy = player.x - m.x, player.y - m.y
-        cheb = max(abs(dx), abs(dy))
-        vision = cheb <= SIGHT and has_los(grid, m.x, m.y, player.x, player.y)
-        aggressive = (player.hp > 0 and vision
-                      and (m.kind == 'enemy'
-                           or (m.kind == 'peaceful' and m.angry)))
-        if aggressive and in_reach(dx, dy, getattr(m, 'reach', 1)):
-            dmg = hit(m, player)
-            log.append(f'{m.name} {m.verb} тебя: -{dmg}')
-            if player.hp <= 0:
-                log.append('Ты погибаешь... [r — новый мир, q — выход]')
-                return
-            continue
+
+        visible, _distance = perceive_target(m, (player,), grid, SIGHT, has_los)
+        hostile = m.kind == 'enemy' or (m.kind == 'peaceful' and m.angry)
+        profile = WILDLIFE_PROFILES.get(getattr(m, 'wildlife_profile', None))
+        uses_shared_ai = (
+            hostile or profile is not None or getattr(m, 'skittish', False)
+            or (m.kind == 'animal' and m.angry)
+        )
         step = None
-        if aggressive:
-            blocked = (occupied - {(m.x, m.y)}) | {(player.x, player.y)}
-            step = bfs_step(grid, (m.x, m.y), (player.x, player.y),
-                            blocked, max_dist=12)
-        elif m.kind == 'animal' and m.angry and vision:
-            options = [(1, 0), (-1, 0), (0, 1), (0, -1)]
-            options.sort(key=lambda d: -(abs(dx - d[0]) + abs(dy - d[1])))
-            for d in options:
-                nx, ny = m.x + d[0], m.y + d[1]
-                if walkable(grid, nx, ny) and (nx, ny) not in occupied:
-                    step = d
-                    break
+        if uses_shared_ai:
+            decision = decide_npc_action(
+                m, visible, grid, occupied, tick,
+                hostile=hostile, wildlife_profile=profile,
+                forage_tiles=(GRASS,), walkable=walkable,
+                bfs_step=bfs_step, has_los=has_los, in_reach=in_reach,
+                sight=SIGHT, memory_ticks=5,
+                flee_radius=SIGHT if m.kind == 'animal' and m.angry else 4,
+            )
+            if decision.should_attack:
+                dmg = hit(m, decision.target)
+                log.append(f'{m.name} {m.verb} тебя: -{dmg}')
+                if player.hp <= 0:
+                    log.append('Ты погибаешь... [r — новый мир, q — выход]')
+                    return
+                continue
+            step = decision.step
         elif RNG.random() < 0.25:
-            d = RNG.choice(((1, 0), (-1, 0), (0, 1), (0, -1)))
-            nx, ny = m.x + d[0], m.y + d[1]
+            direction = RNG.choice(((1, 0), (-1, 0), (0, 1), (0, -1)))
+            nx, ny = m.x + direction[0], m.y + direction[1]
             if (walkable(grid, nx, ny) and (nx, ny) not in occupied
                     and max(abs(nx - m.home[0]), abs(ny - m.home[1])) <= 5):
-                step = d
+                step = direction
+
         if step:
             occupied.discard((m.x, m.y))
             m.x += step[0]
