@@ -33,9 +33,10 @@ Failed paths are not cached between ticks because occupancy and terrain may
 change. Identical path queries within one tick are deduplicated using a key
 that includes the full dynamic obstacle set.
 
-When the budget is exhausted, non-urgent NPCs wait for a later tick rather than
-starting another expensive search. Nearby threats are still perceived and
-handled every tick.
+When the budget is exhausted, non-urgent NPCs wait for a later decision tick
+rather than starting another expensive search. Between decision ticks, they may
+continue along an already selected route after validating the next cell. Nearby
+threats are still perceived and handled every tick.
 
 ## Metrics
 
