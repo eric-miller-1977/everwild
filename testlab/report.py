@@ -329,14 +329,18 @@ def format_report(
         metrics = result.get("metrics", {})
         depths = ",".join(map(str, metrics.get("depths_visited", []))) or "-"
         flags = " MOVEMENT_STALLED" if metrics.get("movement_stalled") else ""
-        lines.append(
+        agent_line = (
             f"  {result['name']}: actions={result['actions']} "
             f"positions={metrics.get('unique_positions', 0)} "
             f"depths={depths} min_hp={metrics.get('min_hp')} "
             f"kills=+{metrics.get('kills_gained', 0)}"
-            f" combat={metrics.get('attacks_hit', 0)}/{metrics.get('attacks_missed', 0)}"
-            f" dmg={metrics.get('damage_dealt', 0)}{flags}"
         )
+        if scenario == "combat":
+            agent_line += (
+                f" combat={metrics.get('attacks_hit', 0)}/{metrics.get('attacks_missed', 0)}"
+                f" dmg={metrics.get('damage_dealt', 0)}"
+            )
+        lines.append(agent_line + flags)
     lines.extend([
         "",
         "Note: interactions, attacks and respawns are attempts, not proof of success.",
