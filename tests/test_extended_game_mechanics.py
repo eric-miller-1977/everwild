@@ -1,0 +1,283 @@
+"""Extended regression coverage for reusable world and combat mechanics."""
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+
+GAME_DIR = Path(__file__).resolve().parents[1] / "server" / "game"
+sys.path.insert(0, str(GAME_DIR))
+
+from config import GRASS, OPAQUE  # noqa: E402
+from mechanics import (  # noqa: E402
+    angle_diff,
+    angle_of,
+    bfs_path,
+    bfs_step,
+    cell_dist,
+    compute_visible,
+    entity_at,
+    has_los,
+    in_reach,
+    melee_cells,
+    melee_target,
+    provoke,
+    ray_path,
+    reachable_from,
+    walkable,
+)
+
+
+def open_grid(width=9, height=7):
+    return [[GRASS for _ in range(width)] for _ in range(height)]
+
+
+def actor(x, y, *, kind="enemy", hp=5):
+    return SimpleNamespace(x=x, y=y, kind=kind, hp=hp)
+
+
+def test_walkable_checks_map_edges_and_tile_type():
+    grid = open_grid(3, 3)
+    grid[1][1] = next(iter(OPAQUE))
+
+    assert walkable(grid, 0, 0)
+    assert not walkable(grid, 1, 1)
+    assert not walkable(grid, -1, 0)
+    assert not walkable(grid, 3, 0)
+    assert not walkable(grid, 0, 3)
+
+
+def test_entity_at_returns_only_living_entity_on_exact_cell():
+    living = actor(2, 3)
+    dead = actor(2, 3, hp=0)
+    elsewhere = actor(3, 2)
+
+    assert entity_at([dead, elsewhere, living], 2, 3) is living
+    assert entity_at([dead, elsewhere], 2, 3) is None
+
+
+def test_line_of_sight_is_symmetric_on_open_map():
+    grid = open_grid()
+
+    assert has_los(grid, 1, 1, 7, 5)
+    assert has_los(grid, 7, 5, 1, 1)
+
+
+def test_line_of_sight_is_blocked_by_opaque_tile_between_points():
+    grid = open_grid()
+    grid[2][3] = next(iter(OPAQUE))
+
+    assert not has_los(grid, 1, 2, 5, 2)
+    assert not has_los(grid, 5, 2, 1, 2)
+
+
+def test_line_of_sight_allows_target_cell_itself_to_be_opaque():
+    grid = open_grid()
+    grid[2][4] = next(iter(OPAQUE))
+
+    assert has_los(grid, 1, 2, 4, 2)
+
+
+def test_visible_cells_respect_radius_and_map_bounds():
+    visible = compute_visible(open_grid(5, 5), 0, 0, 2)
+
+    assert (0, 0) in visible
+    assert (2, 0) in visible
+    assert (0, 2) in visible
+    assert (2, 2) not in visible
+    assert all(0 <= x < 5 and 0 <= y < 5 for x, y in visible)
+
+
+def test_visible_cells_do_not_include_tiles_behind_wall():
+    grid = open_grid(7, 5)
+    wall = next(iter(OPAQUE))
+    for y in range(5):
+        grid[y][3] = wall
+
+    visible = compute_visible(grid, 1, 2, 6)
+
+    assert (2, 2) in visible
+    assert (4, 2) not in visible
+
+
+def test_bfs_path_returns_shortest_cardinal_route():
+    path = bfs_path(open_grid(), (1, 1), (4, 3), set())
+
+    assert len(path) == 5
+    assert path[-1] == (4, 3)
+    assert all(
+        abs(a[0] - b[0]) + abs(a[1] - b[1]) == 1
+        for a, b in zip([(1, 1)] + path[:-1], path)
+    )
+
+
+def test_bfs_path_routes_around_blocked_cells():
+    blocked = {(2, 1), (2, 2), (2, 3)}
+    path = bfs_path(open_grid(), (1, 2), (3, 2), blocked)
+
+    assert path
+    assert path[-1] == (3, 2)
+    assert not (set(path) & blocked)
+
+
+def test_bfs_path_returns_empty_when_goal_is_unreachable():
+    grid = open_grid(5, 5)
+    wall = next(iter(OPAQUE))
+    for y in range(5):
+        grid[y][2] = wall
+
+    assert bfs_path(grid, (1, 2), (3, 2), set()) == []
+
+
+def test_bfs_path_respects_max_distance():
+    assert bfs_path(open_grid(), (1, 1), (6, 1), set(), max_dist=3) == []
+
+
+def test_bfs_step_returns_first_cardinal_step():
+    step = bfs_step(open_grid(), (1, 1), (3, 2), set())
+
+    assert step in {(1, 0), (0, 1)}
+
+
+def test_bfs_step_returns_none_when_no_path_exists():
+    grid = open_grid(5, 5)
+    wall = next(iter(OPAQUE))
+    for y in range(5):
+        grid[y][2] = wall
+
+    assert bfs_step(grid, (1, 2), (3, 2), set()) is None
+
+
+def test_reachable_from_excludes_disconnected_region():
+    grid = open_grid(7, 5)
+    wall = next(iter(OPAQUE))
+    for y in range(5):
+        grid[y][3] = wall
+
+    reachable = reachable_from(grid, (1, 2))
+
+    assert (2, 2) in reachable
+    assert (4, 2) not in reachable
+
+
+def test_provoke_only_angries_nearby_peaceful_entities():
+    victim = actor(5, 5, kind="player")
+    nearby = actor(8, 5, kind="peaceful")
+    already_angry = actor(5, 8, kind="peaceful")
+    already_angry.angry = True
+    distant = actor(20, 20, kind="peaceful")
+    animal = actor(5, 6, kind="animal")
+
+    changed = provoke([nearby, already_angry, distant, animal], victim)
+
+    assert changed is True
+    assert nearby.angry is True
+    assert already_angry.angry is True
+    assert not getattr(distant, "angry", False)
+    assert not getattr(animal, "angry", False)
+
+
+def test_provoke_reports_false_when_no_new_peaceful_entity_is_alarmed():
+    victim = actor(5, 5, kind="player")
+    peaceful = actor(6, 5, kind="peaceful")
+    peaceful.angry = True
+
+    assert provoke([peaceful], victim) is False
+
+
+def test_angle_of_uses_screen_coordinates_and_wraps_to_full_circle():
+    assert angle_of(1, 0) == 0
+    assert angle_of(0, 1) == 90
+    assert angle_of(-1, 0) == 180
+    assert angle_of(0, -1) == 270
+
+
+def test_angle_diff_uses_shortest_distance_across_zero_degrees():
+    assert angle_diff(350, 10) == 20
+    assert angle_diff(10, 350) == 20
+    assert angle_diff(90, 270) == 180
+
+
+def test_cell_distance_and_reach_include_diagonals_within_radius():
+    assert cell_dist(1, 1) > 1
+    assert in_reach(1, 1, reach=1)
+    assert not in_reach(2, 2, reach=1)
+    assert not in_reach(0, 0, reach=1)
+
+
+def test_melee_cells_respect_direction_and_reach():
+    cells = melee_cells(open_grid(), 3, 3, angle=0, reach=2, spread=45)
+
+    assert (4, 3) in cells
+    assert (5, 3) in cells
+    assert (2, 3) not in cells
+    assert (3, 1) not in cells
+
+
+def test_melee_cells_stop_at_opaque_tiles():
+    grid = open_grid()
+    grid[3][4] = next(iter(OPAQUE))
+
+    cells = melee_cells(grid, 3, 3, angle=0, reach=3, spread=30)
+
+    assert (4, 3) not in cells
+    assert (5, 3) not in cells
+
+
+def test_melee_target_selects_nearest_valid_target_in_attack_sector():
+    near = actor(4, 3)
+    far = actor(5, 3)
+
+    target = melee_target(
+        open_grid(), [far, near], 3, 3, angle=0, reach=3, spread=30
+    )
+
+    assert target is near
+
+
+def test_melee_target_ignores_targets_outside_attack_sector():
+    behind = actor(2, 3)
+
+    target = melee_target(
+        open_grid(), [behind], 3, 3, angle=0, reach=3, spread=30
+    )
+
+    assert target is None
+
+
+def test_melee_target_does_not_select_target_hidden_behind_wall():
+    grid = open_grid()
+    grid[3][4] = next(iter(OPAQUE))
+    hidden = actor(5, 3)
+
+    target = melee_target(grid, [hidden], 3, 3, angle=0, reach=3, spread=30)
+
+    assert target is None
+
+
+def test_ray_path_hits_first_living_entity_on_its_line():
+    first = actor(4, 3)
+    second = actor(6, 3)
+
+    cells, target = ray_path(open_grid(), [second, first], 3, 3, 0, 4)
+
+    assert target is first
+    assert cells[-1] == (4, 3)
+
+
+def test_ray_path_stops_before_opaque_tile():
+    grid = open_grid()
+    grid[3][5] = next(iter(OPAQUE))
+
+    cells, target = ray_path(grid, [], 3, 3, 0, 4)
+
+    assert target is None
+    assert (4, 3) in cells
+    assert (5, 3) not in cells
+
+
+def test_ray_path_does_not_hit_dead_entities():
+    dead = actor(4, 3, hp=0)
+
+    cells, target = ray_path(open_grid(), [dead], 3, 3, 0, 3)
+
+    assert target is None
+    assert (4, 3) in cells
