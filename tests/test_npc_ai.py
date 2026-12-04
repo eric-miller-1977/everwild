@@ -7,7 +7,10 @@ GAME_DIR = SERVER_DIR / "game"
 sys.path.insert(0, str(SERVER_DIR))
 sys.path.insert(0, str(GAME_DIR))
 
-from ai.controller import decide_hostile_action, decide_wildlife_action  # noqa: E402
+from ai.controller import (  # noqa: E402
+    decide_hostile_action, decide_npc_action, decide_wildlife_action,
+    perceive_target,
+)
 from config import GRASS  # noqa: E402
 from mechanics import bfs_step, has_los, in_reach, walkable  # noqa: E402
 
@@ -240,3 +243,76 @@ def test_wildlife_fsm_progresses_from_flee_to_graze_to_wander():
     assert states == ["flee", "graze", "wander"]
     assert all(state in {"flee", "graze", "wander", "seek_food"} for state in states)
 
+
+
+
+def test_perception_selects_nearest_visible_living_target():
+    wolf = Actor(1, 1)
+    farther = Actor(7, 1)
+    nearer = Actor(4, 1)
+    dead = Actor(2, 1)
+    dead.hp = 0
+    grid = open_grid()
+    for y in range(0, 5):
+        grid[y][3] = 2
+
+    target, distance = perceive_target(
+        wolf, (farther, dead, nearer), grid, 8, has_los,
+    )
+
+    assert target is farther
+    assert distance == 6
+
+
+def test_shared_dispatcher_uses_hostile_controller():
+    wolf, player = Actor(1, 1), Actor(5, 1)
+    result = decide_npc_action(
+        wolf, player, open_grid(), set(), 10,
+        hostile=True, walkable=walkable, bfs_step=bfs_step,
+        has_los=has_los, in_reach=in_reach, sight=8,
+    )
+
+    assert result.state == "chase"
+    assert result.step == (1, 0)
+    assert wolf.ai_last_seen_position == (5, 1)
+
+
+def test_shared_dispatcher_uses_species_wildlife_profile():
+    rabbit, player = Actor(4, 3), Actor(5, 3)
+    profile = dict(flee_radius=6, flee_ticks=3, graze_ticks=4, forage_radius=5)
+    result = decide_npc_action(
+        rabbit, player, open_grid(), set(), 10,
+        wildlife_profile=profile, forage_tiles=(GRASS,),
+        walkable=walkable, bfs_step=bfs_step,
+        has_los=has_los, in_reach=in_reach, sight=8,
+    )
+
+    assert result.state == "flee"
+    assert result.step == (-1, 0)
+
+
+def test_shared_dispatcher_handles_profileless_skittish_animals():
+    fox, player = Actor(4, 3), Actor(5, 3)
+    fox.skittish = True
+    fox.kind = "animal"
+    result = decide_npc_action(
+        fox, player, open_grid(), set(), 10,
+        walkable=walkable, bfs_step=bfs_step,
+        has_los=has_los, in_reach=in_reach, sight=8, flee_radius=4,
+    )
+
+    assert result.state == "flee"
+    assert result.step == (-1, 0)
+
+
+def test_shared_dispatcher_returns_idle_for_unthreatened_skittish_animal():
+    fox = Actor(4, 3)
+    fox.skittish = True
+    fox.kind = "animal"
+    result = decide_npc_action(
+        fox, None, open_grid(), set(), 10,
+        walkable=walkable, bfs_step=bfs_step,
+        has_los=has_los, in_reach=in_reach, sight=8, flee_radius=4,
+    )
+
+    assert result.state == "idle"
