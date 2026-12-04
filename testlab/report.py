@@ -31,7 +31,7 @@ class AgentMetrics:
         self._previous_hostiles: list[dict[str, Any]] = []
         self._last_kills: int | None = None
 
-    def observe_action(self, action: dict[str, Any], state: dict[str, Any] | None = None) -> None:
+    def observe_action(self, action: dict[str, Any]) -> None:
         kind = action.get("t", "unknown")
         self.action_counts[kind] += 1
         if kind == "move":
