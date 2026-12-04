@@ -188,3 +188,31 @@ def test_update_villagers_records_population_and_roles(game):
         if name.startswith("villager_role_") and name.endswith("_sum")
     )
     assert role_total == len(expected)
+
+
+
+def test_resize_updates_session_viewport_and_clamps_values(game, session):
+    game.handle(session, {"t": "resize", "half_w": 500, "half_h": -10})
+
+    assert session.half_w == server_module.MAX_HALF_W
+    assert session.half_h == 5
+    assert any(message.get("t") == "state"
+               for message in session.writer.messages)
+
+
+def test_resize_is_allowed_for_dead_players_and_not_rate_limited(game, session):
+    session.player.hp = 0
+
+    game.handle(session, {"t": "resize", "half_w": 12, "half_h": 9})
+    game.handle(session, {"t": "resize", "half_w": 15, "half_h": 11})
+
+    assert session.half_w == 15
+    assert session.half_h == 11
+
+
+def test_resize_ignores_boolean_and_non_integer_dimensions(game, session):
+    original = (session.half_w, session.half_h)
+
+    game.act_resize(session, {"half_w": True, "half_h": "18"})
+
+    assert (session.half_w, session.half_h) == original
