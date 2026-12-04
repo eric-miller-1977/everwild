@@ -158,7 +158,7 @@ def draw_network_frame(scr, state: dict, palette: Palette, overlay=None):
     level, player = state['current'], state['player']
 
     # Keep the shared map rendering, using the compact HUD layout from render.py.
-    game_render._tick = state.get('clock', 0)
+    tick = state.get('clock', 0)
     visible = level.network_visible
     vw = min((maxx - 1) // game_render.CELL_W, level.w)
     vh = min(maxy - 2, level.h)
@@ -170,7 +170,7 @@ def draw_network_frame(scr, state: dict, palette: Palette, overlay=None):
             if not level.is_dungeon else 'bright')
     ambient_attr = curses.A_DIM if tint in ('dim', 'dark') else 0
     game_render._draw_map(scr, level, player, visible, camx, camy, vw, vh,
-                          palette, overlay, tint, y_offset=1)
+                          palette, overlay, tint, y_offset=1, tick=tick)
     game_render._draw_entities(scr, level, player, visible, camx, camy,
                                vw, vh, palette, overlay, ambient_attr,
                                y_offset=1)
