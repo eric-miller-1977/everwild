@@ -38,6 +38,7 @@ class NetworkScreens:
         import screens
 
         self.client = client
+        self.active = False
         self.config = config
         self.data = data
         self.entities = entities
@@ -564,21 +565,27 @@ class NetworkScreens:
         return False
 
     def run(self, scr, kind):
-        if self.state is None:
+        # The full screen snapshot is intentionally lazy: the ordinary map
+        # renderer has its own compact state and does not need this object graph.
+        self.active = True
+        try:
             self.refresh()
-        win = NetworkWindow(self.client, scr)
-        # Original screen loops are modal and expect fresh state while waiting.
-        if kind == 'inventory':
-            self.screens.inventory_screen(win, self.state)
-        elif kind == 'cooking':
-            self.screens.cooking_screen(win, self.state)
-        elif kind == 'skills':
-            self.screens.skills_screen(win, self.state)
-        elif kind == 'livestock':
-            self.perform('livestock', action='list')
+            win = NetworkWindow(self.client, scr)
+            # Modal screens may block in getch(); NetworkWindow pumps messages,
+            # and Client refreshes this snapshot while the modal is active.
+            if kind == 'inventory':
+                self.screens.inventory_screen(win, self.state)
+            elif kind == 'cooking':
+                self.screens.cooking_screen(win, self.state)
+            elif kind == 'skills':
+                self.screens.skills_screen(win, self.state)
+            elif kind == 'livestock':
+                self.perform('livestock', action='list')
+                self.refresh()
+                self.screens.livestock_screen(win, self.state)
+            elif kind == 'interact':
+                self.screens.interaction_screen(win, self.state)
+            self.client.pump_messages()
             self.refresh()
-            self.screens.livestock_screen(win, self.state)
-        elif kind == 'interact':
-            self.screens.interaction_screen(win, self.state)
-        self.client.pump_messages()
-        self.refresh()
+        finally:
+            self.active = False

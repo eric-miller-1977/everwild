@@ -140,6 +140,12 @@ class Client:
             self.render_state['log'] = self.log[-LOG_KEEP:]
         return self.render_state
 
+    def _refresh_screen_ui(self):
+        """Refresh the full modal-screen snapshot only while a screen is open."""
+        screen_ui = self.screen_ui
+        if screen_ui is not None and getattr(screen_ui, 'active', False):
+            screen_ui.refresh()
+
     def on_message(self, m):
         t = m.get('t')
         if t == 'welcome':
@@ -158,8 +164,7 @@ class Client:
             self.render_state = None
             if m.get('ack') is not None:
                 self._acked_requests.add(m['ack'])
-            if self.screen_ui is not None:
-                self.screen_ui.refresh()
+            self._refresh_screen_ui()
         elif t == 'ack':
             if m.get('req_id') is not None:
                 self._acked_requests.add(m['req_id'])
@@ -191,14 +196,12 @@ class Client:
                 self._action_events.append(m)
         elif t == 'livestock':
             self.farm = m
-            if self.screen_ui is not None:
-                self.screen_ui.refresh()
+            self._refresh_screen_ui()
             if self._action_events is not None:
                 self._action_events.append(m)
         elif t == 'village':
             self.village_data = m
-            if self.screen_ui is not None:
-                self.screen_ui.refresh()
+            self._refresh_screen_ui()
             if self._action_events is not None:
                 self._action_events.append(m)
         elif t == 'dialog':
@@ -242,8 +245,7 @@ class Client:
         self._acked_requests.discard(req_id)
         events = self._action_events or []
         self._action_events = None
-        if self.screen_ui is not None:
-            self.screen_ui.refresh()
+        self._refresh_screen_ui()
         return events
 
     def item_name(self, item_id):
