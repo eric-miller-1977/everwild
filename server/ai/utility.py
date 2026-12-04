@@ -21,17 +21,22 @@ def choose_goal(candidates):
 
 def choose_hostile_goal(*, visible_target, can_attack, memory_valid,
                         returning_home, outside_leash):
-    """Score mutually exclusive hostile goals using explicit priorities.
-
-    Scores intentionally encode safety/urgency first: immediate combat, pursuit,
-    fresh investigation, recovery to home, then routine patrol.
-    """
-    if visible_target and can_attack:
-        return choose_goal((Goal(ATTACK, 100.0, "target is within attack reach"),))
+    """Score available hostile goals by urgency, not by a fixed branch chain."""
+    candidates = [Goal(PATROL, 30.0, "patrolling assigned territory")]
     if visible_target:
-        return choose_goal((Goal(CHASE, 90.0, "visible target outside attack reach"),))
+        candidates.append(Goal(
+            ATTACK if can_attack else CHASE,
+            100.0 if can_attack else 90.0,
+            "target is within attack reach" if can_attack
+            else "visible target outside attack reach",
+        ))
     if memory_valid:
-        return choose_goal((Goal(INVESTIGATE, 70.0, "investigating last known target position"),))
+        candidates.append(Goal(
+            INVESTIGATE, 70.0, "investigating last known target position",
+        ))
     if returning_home or outside_leash:
-        return choose_goal((Goal(RETURN, 60.0, "returning to home after pursuit or leash break"),))
-    return choose_goal((Goal(PATROL, 30.0, "patrolling assigned territory"),))
+        candidates.append(Goal(
+            RETURN, 60.0 if returning_home else 65.0,
+            "returning to home after pursuit or leash break",
+        ))
+    return choose_goal(candidates)
