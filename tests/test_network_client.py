@@ -274,3 +274,56 @@ def test_village_screen_clears_stale_snapshot_and_reports_missing_data(ui_module
 
     assert client.village_data is None
     assert logs == ["! Данные деревни не получены от сервера."]
+
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        {"t": "state", "tick": 1},
+        {"t": "livestock", "animals": []},
+        {"t": "village", "name": "Тестовая деревня"},
+    ],
+)
+def test_network_screen_snapshot_refreshes_only_while_modal_is_active(message):
+    refreshed = []
+    client = CLIENT_MODULE.Client.__new__(CLIENT_MODULE.Client)
+    client.state = None
+    client.render_state = None
+    client._acked_requests = set()
+    client._action_events = None
+    client.log = []
+    client.screen_ui = SimpleNamespace(
+        active=False,
+        refresh=lambda: refreshed.append(True),
+    )
+
+    client.on_message(message)
+    assert refreshed == []
+
+    client.screen_ui.active = True
+    client.on_message(message)
+    assert refreshed == [True]
+
+
+def test_network_screen_run_refreshes_snapshot_for_modal_lifetime(ui_modules):
+    screens = ui_modules.network_screens.NetworkScreens.__new__(
+        ui_modules.network_screens.NetworkScreens
+    )
+    screens.active = False
+    screens.state = {}
+    screens.client = SimpleNamespace(pump_messages=lambda: None)
+    refreshed_while_active = []
+    entered_while_active = []
+    screens.refresh = lambda: refreshed_while_active.append(screens.active)
+    screens.screens = SimpleNamespace(
+        inventory_screen=lambda _window, _state: entered_while_active.append(
+            screens.active
+        )
+    )
+
+    screens.run(object(), "inventory")
+
+    assert refreshed_while_active == [True, True]
+    assert entered_while_active == [True]
+    assert screens.active is False
