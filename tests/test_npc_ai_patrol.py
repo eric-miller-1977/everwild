@@ -7,7 +7,7 @@ GAME_DIR = SERVER_DIR / "game"
 sys.path.insert(0, str(SERVER_DIR))
 sys.path.insert(0, str(GAME_DIR))
 
-from ai.controller import decide_hostile_action  # noqa: E402
+from ai.controller import decide_hostile_action, decide_npc_action  # noqa: E402
 from config import GRASS  # noqa: E402
 from mechanics import bfs_step, has_los, in_reach, walkable  # noqa: E402
 
@@ -131,3 +131,17 @@ def test_invalid_custom_patrol_waypoints_are_ignored():
     assert decision.state == "patrol"
     assert guard.patrol_route == [(8, 5)]
     assert decision.step is not None
+
+
+
+def test_shared_dispatcher_persists_idle_state_for_non_combat_npc():
+    villager = Actor(4, 4)
+
+    decision = decide_npc_action(
+        villager, None, open_grid(), set(), 1,
+        walkable=walkable, bfs_step=bfs_step, has_los=has_los,
+        in_reach=in_reach, sight=8,
+    )
+
+    assert decision.state == "idle"
+    assert villager.ai_state == "idle"
