@@ -57,6 +57,9 @@ def _ensure_patrol_route(npc, grid, walkable, radius):
 
 def _patrol_action(npc, grid, occupied, *, walkable, bfs_step, patrol_radius):
     npc.ai_returning_home = False
+    if walkable is None:
+        npc.ai_state = PATROL
+        return Decision(PATROL)
     route = _ensure_patrol_route(npc, grid, walkable, patrol_radius)
     if not route:
         npc.ai_state = IDLE
