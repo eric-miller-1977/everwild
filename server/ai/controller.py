@@ -86,9 +86,9 @@ def _patrol_action(npc, grid, occupied, *, walkable, bfs_step, patrol_radius, ti
         step = bfs_step(grid, (npc.x, npc.y), waypoint, blocked, max_dist=16)
         if step is not None:
             npc.ai_patrol_index = index
-            transition(npc, PATROL, "following patrol route")
+            transition(npc, PATROL, "following patrol route", tick=tick)
             return Decision(PATROL, step=step)
-    transition(npc, PATROL, "following patrol route")
+    transition(npc, PATROL, "following patrol route", tick=tick)
     return Decision(PATROL)
 
 
@@ -306,7 +306,7 @@ def decide_flee_action(npc, visible_threat, grid, occupied, *,
     current_distance = max(abs(npc.x - threat_pos[0]),
                            abs(npc.y - threat_pos[1]))
     if current_distance > flee_radius:
-        transition(npc, IDLE, "no valid behavior available")
+        transition(npc, IDLE, "no valid behavior available", tick=tick)
         return Decision(IDLE)
 
     blocked = set(occupied)
