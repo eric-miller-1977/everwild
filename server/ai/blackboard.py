@@ -32,7 +32,7 @@ def build_blackboard(npc, visible_target, tick, memory_ticks):
 
     last_position = getattr(npc, "ai_last_seen_position", None)
     last_tick = getattr(npc, "ai_last_seen_tick", None)
-    age = None if last_tick is None else max(0, tick - last_tick)
+    age = None if last_tick is None else tick - last_tick
     valid = (
         last_position is not None and age is not None
         and 0 <= age <= memory_ticks
