@@ -11,6 +11,7 @@ from mechanics import (angle_of, bfs_step, entity_at, has_los, hit, in_reach,
                        melee_cells, melee_target, ray_path, ring_cells, walkable)
 from worldgen import generate_world
 from ai.controller import decide_npc_action, perceive_target
+from ai.performance import PathfindingBudget, rotated_entities, should_update_npc
 from data import WILDLIFE_PROFILES
 from village_sim import (advance_day_clock, advance_village_production,
                           initialize_villages, update_villagers)
@@ -747,13 +748,26 @@ def world_tick(state):
     grid = lvl.grid
     occupied = {(e.x, e.y) for e in lvl.entities}
     occupied.add((player.x, player.y))
+    tick = state['clock']
+    path_budget = PathfindingBudget(
+        bfs_step, max_requests=max(16, min(64, 8 + len(lvl.entities) // 8)),
+    )
 
-    for m in list(lvl.entities):
+    # Rotation plus stable per-NPC phases prevents far-away actors from being
+    # perpetually skipped when the level reaches its pathfinding budget.
+    for m in rotated_entities(lvl.entities, tick):
         if m.hp <= 0 or m.kind == 'chest':
             continue
         # Жители деревень двигаются по профессии и расписанию в update_villagers().
         if getattr(m, 'profession', None):
             continue
+
+        if m.kind != 'livestock':
+            distance = max(abs(m.x - player.x), abs(m.y - player.y))
+            if not should_update_npc(m, tick, distance, SIGHT):
+                path_budget.decision_skips += 1
+                continue
+        path_budget.decisions += 1
 
         hostile = m.kind == 'enemy' or (m.kind == 'peaceful' and m.angry)
         profile = WILDLIFE_PROFILES.get(getattr(m, 'wildlife_profile', None))
@@ -772,10 +786,10 @@ def world_tick(state):
             step = _livestock_step(m, lvl, occupied, player)
         elif uses_shared_ai:
             decision = decide_npc_action(
-                m, visible, grid, occupied, state['clock'],
+                m, visible, grid, occupied, tick,
                 hostile=hostile, wildlife_profile=profile,
                 forage_tiles=(GRASS,), walkable=walkable,
-                bfs_step=bfs_step, has_los=has_los, in_reach=in_reach,
+                bfs_step=path_budget.step, has_los=has_los, in_reach=in_reach,
                 sight=SIGHT, memory_ticks=5,
                 flee_radius=SIGHT if m.kind == 'animal' and m.angry else 4,
             )
@@ -798,4 +812,5 @@ def world_tick(state):
             m.y += step[1]
             occupied.add((m.x, m.y))
 
+    path_budget.record(metrics=state.setdefault('ai_metrics', {}))
     check_threats(state)
