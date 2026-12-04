@@ -19,7 +19,10 @@ class Decision:
 
 
 def _home_position(npc):
-    return getattr(npc, "home_pos", getattr(npc, "home", (npc.x, npc.y)))
+    home = getattr(npc, "home_pos", None)
+    if home is None:
+        home = getattr(npc, "home", None)
+    return tuple(home) if home is not None else (npc.x, npc.y)
 
 
 def _valid_walkable(grid, position, walkable):
