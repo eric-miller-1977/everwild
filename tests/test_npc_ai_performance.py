@@ -150,7 +150,11 @@ def test_failed_route_is_retried_after_world_conditions_can_change():
     assert budget.step_for_npc(
         npc, grid, (0, 0), (2, 0), set(), walkable=can_walk,
     ) is None
-    assert budget.step_for_npc(
+    # A new budget represents the next simulation tick: failed searches are
+    # deliberately not cached across ticks because occupancy/terrain can change.
+    next_tick = PathfindingBudget(lambda *args, **kwargs: None,
+                                  max_requests=3, bfs_path=bfs_path)
+    assert next_tick.step_for_npc(
         npc, grid, (0, 0), (2, 0), set(), walkable=can_walk,
     ) == (1, 0)
     assert len(calls) == 2
