@@ -1,4 +1,4 @@
-"""Small, grid-based finite-state controller for hostile NPCs."""
+"""Shared grid-based finite-state decision pipeline for NPCs."""
 from dataclasses import dataclass
 
 from .states import ATTACK, CHASE, FLEE, IDLE, INVESTIGATE, PATROL
