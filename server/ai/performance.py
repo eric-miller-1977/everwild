@@ -51,7 +51,7 @@ class PathfindingBudget:
     ):
         """Reuse an NPC's remaining route while its next cell stays valid."""
         start, goal = tuple(start), tuple(goal)
-        blocked_now = frozenset(blocked)
+        blocked_now = blocked
         cached_goal = getattr(npc, "ai_cached_path_goal", None)
         cached_from = getattr(npc, "ai_cached_path_from", None)
         cached_limit = getattr(npc, "ai_cached_path_max_dist", None)
@@ -93,7 +93,8 @@ class PathfindingBudget:
             return None
         if self._bfs_path is None:
             return self.step(grid, start, goal, blocked_now, max_dist=max_dist)
-        key = (id(grid), start, goal, blocked_now, int(max_dist))
+        blocked_key = frozenset(blocked)
+        key = (id(grid), start, goal, blocked_key, int(max_dist))
         if key in self._cache:
             self.cache_hits += 1
             path = list(self._cache[key] or ())
@@ -104,7 +105,7 @@ class PathfindingBudget:
             started = perf_counter()
             try:
                 path = list(self._bfs_path(
-                    grid, start, goal, blocked_now, max_dist=max_dist,
+                    grid, start, goal, blocked, max_dist=max_dist,
                 ) or ())
             finally:
                 self.elapsed_ms += (perf_counter() - started) * 1000.0
