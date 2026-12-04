@@ -1092,6 +1092,14 @@ class GameServer:
                 )
                 if not should_update_npc(m, tick, nearest_distance, SIGHT):
                     path_budget.decision_skips += 1
+                    step = path_budget.cached_step(
+                        m, grid, (m.x, m.y), occupied, walkable,
+                    )
+                    if step:
+                        occupied.discard((m.x, m.y))
+                        m.x += step[0]
+                        m.y += step[1]
+                        occupied.add((m.x, m.y))
                     continue
             path_budget.decisions += 1
 
