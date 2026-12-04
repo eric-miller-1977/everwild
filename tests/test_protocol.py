@@ -1,6 +1,7 @@
 """Protocol compatibility tests for the network client."""
 import importlib.util
 from pathlib import Path
+from types import SimpleNamespace
 
 CLIENT_PATH = Path(__file__).resolve().parents[1] / "client" / "client.py"
 SPEC = importlib.util.spec_from_file_location("everwild_network_client", CLIENT_PATH)
@@ -31,7 +32,9 @@ def test_client_accepts_matching_protocol_version():
 
 
 def test_client_rejects_mismatched_protocol_version():
+    closed = []
     client = make_client()
+    client.net = SimpleNamespace(close=lambda: closed.append(True))
     message = {"t": "welcome", "version": client_module.PROTOCOL_VERSION + 1}
 
     client.on_message(message)
@@ -41,3 +44,4 @@ def test_client_rejects_mismatched_protocol_version():
     assert "Несовместимая версия протокола" in client.protocol_error
     assert client.closed is True
     assert client.log and client.protocol_error in client.log[-1]
+    assert closed == [True]
