@@ -156,7 +156,9 @@ class PathfindingBudget:
 def _stable_phase(npc, interval):
     home = getattr(npc, "home_pos", None)
     if home is None:
-        home = getattr(npc, "home", (npc.x, npc.y))
+        home = getattr(npc, "home", None)
+    if home is None:
+        home = (npc.x, npc.y)
     x, y = home
     identity = str(getattr(npc, "char", "")) + str(getattr(npc, "kind", ""))
     identity_score = sum((index + 1) * ord(char) for index, char in enumerate(identity))
