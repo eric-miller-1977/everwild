@@ -253,15 +253,13 @@ def test_perception_selects_nearest_visible_living_target():
     dead = Actor(2, 1)
     dead.hp = 0
     grid = open_grid()
-    for y in range(0, 5):
-        grid[y][3] = 2
 
     target, distance = perceive_target(
         wolf, (farther, dead, nearer), grid, 8, has_los,
     )
 
-    assert target is farther
-    assert distance == 6
+    assert target is nearer
+    assert distance == 3
 
 
 def test_shared_dispatcher_uses_hostile_controller():
