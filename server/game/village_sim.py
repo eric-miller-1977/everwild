@@ -694,7 +694,7 @@ def update_villagers(state, profiler=None):
         position = (entity.x, entity.y)
         if getattr(entity, 'profession', None) == 'guard':
             entity.ai_state = 'patrol'
-        elif target == getattr(entity, 'home_pos', entity.home) and position != target:
+        elif target == getattr(entity, 'home_pos', getattr(entity, 'home', position)) and position != target:
             entity.ai_state = 'return'
         else:
             entity.ai_state = 'idle'
