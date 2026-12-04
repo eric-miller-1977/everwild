@@ -691,7 +691,14 @@ def update_villagers(state, profiler=None):
             caravans += 1
             continue
         task, target = _schedule_for(entity, phase, day_tick)
-        entity.current_task = task if (entity.x, entity.y) == target else f'идёт: {task}'
+        position = (entity.x, entity.y)
+        if getattr(entity, 'profession', None) == 'guard':
+            entity.ai_state = 'patrol'
+        elif target == getattr(entity, 'home_pos', entity.home) and position != target:
+            entity.ai_state = 'return'
+        else:
+            entity.ai_state = 'idle'
+        entity.current_task = task if position == target else f'идёт: {task}'
         entity.schedule_phase = phase
         entity.schedule_target = target
         if (entity.x, entity.y) == target:
