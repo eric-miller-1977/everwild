@@ -4,32 +4,32 @@ from .states import (
     RETURN, SEEK_FOOD, WANDER,
 )
 
-_ALL = {IDLE, PATROL, CHASE, INVESTIGATE, ATTACK, FLEE, RETURN,
-        GRAZE, SEEK_FOOD, WANDER}
+# The graph allows interrupts (for example, a visible threat while patrolling)
+# but prevents wildlife-only states from leaking into hostile combat states.
 _ALLOWED = {
-    IDLE: _ALL,
-    PATROL: _ALL,
-    CHASE: _ALL,
-    INVESTIGATE: _ALL,
-    ATTACK: _ALL,
-    FLEE: _ALL,
-    RETURN: _ALL,
-    GRAZE: _ALL,
-    SEEK_FOOD: _ALL,
-    WANDER: _ALL,
+    IDLE: {IDLE, PATROL, CHASE, INVESTIGATE, ATTACK, FLEE, RETURN,
+           GRAZE, SEEK_FOOD, WANDER},
+    PATROL: {PATROL, CHASE, INVESTIGATE, ATTACK, FLEE, RETURN, IDLE},
+    CHASE: {CHASE, ATTACK, INVESTIGATE, RETURN, FLEE, PATROL},
+    INVESTIGATE: {INVESTIGATE, CHASE, ATTACK, RETURN, FLEE, PATROL},
+    ATTACK: {ATTACK, CHASE, INVESTIGATE, RETURN, FLEE, PATROL},
+    RETURN: {RETURN, PATROL, CHASE, INVESTIGATE, ATTACK, FLEE},
+    FLEE: {FLEE, GRAZE, WANDER, SEEK_FOOD, IDLE},
+    GRAZE: {GRAZE, WANDER, SEEK_FOOD, FLEE, IDLE},
+    WANDER: {WANDER, GRAZE, SEEK_FOOD, FLEE, IDLE},
+    SEEK_FOOD: {SEEK_FOOD, GRAZE, WANDER, FLEE, IDLE},
 }
 
 
 def transition(npc, next_state, reason, tick=None):
     """Set state and retain compact transition diagnostics on the entity."""
-    if next_state not in _ALL:
-        raise ValueError(f"Unknown NPC state: {next_state!r}")
     previous = getattr(npc, "ai_state", IDLE)
-    if next_state not in _ALLOWED.get(previous, _ALL):
+    if previous not in _ALLOWED or next_state not in _ALLOWED[previous]:
         raise ValueError(f"Invalid NPC state transition: {previous!r} -> {next_state!r}")
     if previous != next_state:
         npc.ai_transition_count = getattr(npc, "ai_transition_count", 0) + 1
-        npc.ai_state_since = tick if tick is not None else getattr(npc, "ai_state_since", 0)
+        if tick is not None:
+            npc.ai_state_since = tick
         npc.ai_last_transition = (previous, next_state)
     npc.ai_state = next_state
     npc.ai_state_reason = reason
