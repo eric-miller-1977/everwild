@@ -1092,7 +1092,7 @@ class GameServer:
                 step = _livestock_step(m, lvl, occupied,
                                        near.player if near else self.ghost)
             elif (hostile or profile is not None
-                  or (getattr(m, 'skittish', False) and visible_player is not None)
+                  or (getattr(m, 'skittish', False) and visible_player is not None and _best <= 4)
                   or (m.kind == 'animal' and m.angry and visible_player is not None)):
                 decision = decide_npc_action(
                     m, visible_player, grid, occupied,
