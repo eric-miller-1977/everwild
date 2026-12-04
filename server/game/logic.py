@@ -790,7 +790,8 @@ def world_tick(state):
                 m, visible, grid, occupied, tick,
                 hostile=hostile, wildlife_profile=profile,
                 forage_tiles=(GRASS,), walkable=walkable,
-                bfs_step=path_budget.for_npc(m, walkable), has_los=has_los, in_reach=in_reach,
+                bfs_step=path_budget.for_npc(m, walkable),
+                has_los=has_los, in_reach=in_reach,
                 sight=SIGHT, memory_ticks=5,
                 flee_radius=SIGHT if m.kind == 'animal' and m.angry else 4,
             )
