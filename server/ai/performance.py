@@ -18,6 +18,7 @@ class PathfindingBudget:
         self.max_requests = max(0, int(max_requests))
         self.requests = 0
         self.cache_hits = 0
+        self.route_reuses = 0
         self.budget_skips = 0
         self.elapsed_ms = 0.0
         self.decisions = 0
@@ -52,9 +53,11 @@ class PathfindingBudget:
         cached_goal = getattr(npc, "ai_cached_path_goal", None)
         cached_from = getattr(npc, "ai_cached_path_from", None)
         cached_limit = getattr(npc, "ai_cached_path_max_dist", None)
+        cached_grid = getattr(npc, "ai_cached_path_grid", None)
         cached_path = getattr(npc, "ai_cached_path", None)
 
-        if cached_goal == goal and cached_from == start and cached_limit == max_dist:
+        if (cached_goal == goal and cached_from == start and cached_limit == max_dist
+                and cached_grid == id(grid)):
             if cached_path:
                 next_cell = cached_path[0]
                 adjacent = (
@@ -70,6 +73,7 @@ class PathfindingBudget:
                     )
                 )
                 if valid:
+                    self.route_reuses += 1
                     npc.ai_cached_path = cached_path[1:]
                     npc.ai_cached_path_from = next_cell
                     return (next_cell[0] - start[0], next_cell[1] - start[1])
@@ -80,6 +84,7 @@ class PathfindingBudget:
         npc.ai_cached_path_goal = None
         npc.ai_cached_path_from = None
         npc.ai_cached_path_blocked = None
+        npc.ai_cached_path_grid = id(grid)
         if self._bfs_path is None:
             return self.step(grid, start, goal, blocked_now, max_dist=max_dist)
         key = (id(grid), start, goal, blocked_now, int(max_dist))
@@ -102,6 +107,7 @@ class PathfindingBudget:
         npc.ai_cached_path_goal = goal
         npc.ai_cached_path_from = start
         npc.ai_cached_path_max_dist = max_dist
+        npc.ai_cached_path_grid = id(grid)
         if not path:
             npc.ai_cached_path = []
             npc.ai_cached_path_blocked = blocked_now
@@ -128,6 +134,7 @@ class PathfindingBudget:
         values = {
             "ai_path_requests": self.requests,
             "ai_path_cache_hits": self.cache_hits,
+            "ai_path_route_reuses": self.route_reuses,
             "ai_path_budget_skips": self.budget_skips,
             "ai_path_time_ms": self.elapsed_ms,
             "ai_decisions": self.decisions,
