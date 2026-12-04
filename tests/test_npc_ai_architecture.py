@@ -3,7 +3,9 @@ from pathlib import Path
 import sys
 
 SERVER_DIR = Path(__file__).resolve().parents[1] / "server"
+GAME_DIR = SERVER_DIR / "game"
 sys.path.insert(0, str(SERVER_DIR))
+sys.path.insert(0, str(GAME_DIR))
 
 from ai.blackboard import build_blackboard  # noqa: E402
 from config import GRASS  # noqa: E402
