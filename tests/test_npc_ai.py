@@ -12,6 +12,8 @@ from ai.controller import (  # noqa: E402
     perceive_target,
 )
 from config import GRASS  # noqa: E402
+from entities import Level, Player, spawn  # noqa: E402
+from logic import monsters_turn  # noqa: E402
 from mechanics import bfs_step, has_los, in_reach, walkable  # noqa: E402
 
 
@@ -314,3 +316,23 @@ def test_shared_dispatcher_returns_idle_for_unthreatened_skittish_animal():
     )
 
     assert result.state == "idle"
+
+
+
+def test_single_player_combat_uses_shared_hostile_controller():
+    player = Player(8, 1)
+    level = Level("AI test", open_grid())
+    wolf = spawn(1, 1, "s")
+    level.entities.append(wolf)
+    state = {
+        "player": player,
+        "current": level,
+        "log": [],
+        "clock": 10,
+    }
+
+    monsters_turn(state)
+
+    assert wolf.ai_state == "chase"
+    assert (wolf.x, wolf.y) == (2, 1)
+    assert wolf.ai_last_seen_position == (8, 1)
