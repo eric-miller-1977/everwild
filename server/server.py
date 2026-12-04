@@ -63,6 +63,7 @@ from logic import (MODE_EXPLORE, _advance_crops, _ambient_step,
 import husbandry
 import dialogue_engine
 from ai.controller import decide_npc_action, perceive_target
+from ai.performance import PathfindingBudget, rotated_entities, should_update_npc
 from data import LIVESTOCK, MAX_LIVESTOCK, WILDLIFE_PROFILES
 from husbandry import advance_livestock, livestock_status
 from mechanics import angle_of, bfs_step, entity_at, has_los, hit, in_reach, \
@@ -1062,11 +1063,18 @@ class GameServer:
             self.profiler.report_if_due()
 
     def step_level(self, lvl, group):
-        """Один шаг существ уровня: враги преследуют ближайшего игрока."""
+        """Один шаг существ уровня: срочные цели обрабатываются сразу, фоновые — по расписанию."""
         grid = lvl.grid
         alive = [s for s in group if s.player.hp > 0]
         occupied = self.occupied(lvl)
-        for m in list(lvl.entities):
+        tick = self.shared.get('clock', 0)
+        path_budget = PathfindingBudget(
+            bfs_step,
+            max_requests=max(16, min(64, 8 + len(lvl.entities) // 8 + len(alive) * 4)),
+        )
+        actor = lambda session: session.player
+
+        for m in rotated_entities(lvl.entities, tick):
             if m.hp <= 0 or m.kind == 'chest':
                 continue
             if getattr(m, 'profession', None) and not m.angry:
@@ -1075,9 +1083,20 @@ class GameServer:
                 m.stunned -= 1
                 continue
 
+            if m.kind != 'livestock':
+                nearest_distance = min(
+                    (max(abs(m.x - s.player.x), abs(m.y - s.player.y))
+                     for s in alive),
+                    default=10 ** 9,
+                )
+                if not should_update_npc(m, tick, nearest_distance, SIGHT):
+                    path_budget.decision_skips += 1
+                    continue
+            path_budget.decisions += 1
+
             # Perception is shared with the single-player simulation.
             target, _best = perceive_target(
-                m, alive, grid, SIGHT, has_los, actor=lambda session: session.player,
+                m, alive, grid, SIGHT, has_los, actor=actor,
             )
             visible_player = target.player if target else None
             hostile = m.kind == 'enemy' or (m.kind == 'peaceful' and m.angry)
@@ -1095,11 +1114,10 @@ class GameServer:
                   or (getattr(m, 'skittish', False) and visible_player is not None and _best <= 4)
                   or (m.kind == 'animal' and m.angry and visible_player is not None)):
                 decision = decide_npc_action(
-                    m, visible_player, grid, occupied,
-                    self.shared.get('clock', 0),
+                    m, visible_player, grid, occupied, tick,
                     hostile=hostile, wildlife_profile=profile,
                     forage_tiles=(GRASS,), walkable=walkable,
-                    bfs_step=bfs_step, has_los=has_los, in_reach=in_reach,
+                    bfs_step=path_budget.step, has_los=has_los, in_reach=in_reach,
                     sight=SIGHT, memory_ticks=5,
                     flee_radius=SIGHT if m.kind == 'animal' and m.angry else 4,
                 )
@@ -1123,6 +1141,8 @@ class GameServer:
                 m.x += step[0]
                 m.y += step[1]
                 occupied.add((m.x, m.y))
+
+        path_budget.record(profiler=self.profiler)
 
     # ---------- Сеть ----------
     def welcome(self, s):
