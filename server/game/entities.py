@@ -22,6 +22,8 @@ class Entity:
         self.ai_state = 'idle'
         self.ai_last_seen_position = None
         self.ai_last_seen_tick = None
+        self.ai_patrol_index = 0
+        self.ai_returning_home = False
         self.ai_flee_from = None
         self.ai_flee_until = -1
         self.ai_graze_until = 0

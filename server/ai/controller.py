@@ -1,7 +1,7 @@
 """Shared grid-based finite-state decision pipeline for NPCs."""
 from dataclasses import dataclass
 
-from .states import ATTACK, CHASE, FLEE, IDLE, INVESTIGATE, PATROL
+from .states import ATTACK, CHASE, FLEE, IDLE, INVESTIGATE, PATROL, RETURN
 
 
 @dataclass(frozen=True)
@@ -12,6 +12,93 @@ class Decision:
     step: tuple[int, int] | None = None
     target: object | None = None
     should_attack: bool = False
+
+
+def _home_position(npc):
+    return getattr(npc, "home_pos", getattr(npc, "home", (npc.x, npc.y)))
+
+
+def _valid_walkable(grid, position, walkable):
+    x, y = position
+    return (walkable is not None and 0 <= y < len(grid)
+            and 0 <= x < len(grid[0]) and walkable(grid, x, y))
+
+
+def _ensure_patrol_route(npc, grid, walkable, radius):
+    """Keep an NPC-specific route, generating a small loop around its home once."""
+    configured_route = list(getattr(npc, "patrol_route", ()) or ())
+    route = [
+        tuple(point) for point in configured_route
+        if isinstance(point, (tuple, list)) and len(point) == 2
+        and _valid_walkable(grid, tuple(point), walkable)
+    ]
+    if not route:
+        home_x, home_y = _home_position(npc)
+        offsets = (
+            (-radius, -radius), (0, -radius), (radius, -radius),
+            (radius, 0), (radius, radius), (0, radius),
+            (-radius, radius), (-radius, 0),
+        )
+        route = [
+            (home_x + dx, home_y + dy)
+            for dx, dy in offsets
+            if _valid_walkable(grid, (home_x + dx, home_y + dy), walkable)
+        ]
+        if not route and _valid_walkable(grid, (home_x, home_y), walkable):
+            route = [(home_x, home_y)]
+        npc.patrol_route = route
+    if route:
+        npc.patrol_route = route
+        index = int(getattr(npc, "ai_patrol_index", 0)) % len(route)
+        npc.ai_patrol_index = index
+    else:
+        npc.ai_patrol_index = 0
+    return route
+
+
+def _patrol_action(npc, grid, occupied, *, walkable, bfs_step, patrol_radius):
+    npc.ai_returning_home = False
+    if walkable is None:
+        npc.ai_state = PATROL
+        return Decision(PATROL)
+    route = _ensure_patrol_route(npc, grid, walkable, patrol_radius)
+    if not route:
+        npc.ai_state = IDLE
+        return Decision(IDLE)
+    blocked = set(occupied)
+    blocked.discard((npc.x, npc.y))
+    start_index = int(getattr(npc, "ai_patrol_index", 0)) % len(route)
+    for offset in range(len(route)):
+        index = (start_index + offset) % len(route)
+        waypoint = route[index]
+        if (npc.x, npc.y) == waypoint:
+            index = (index + 1) % len(route)
+            waypoint = route[index]
+        if (npc.x, npc.y) == waypoint:
+            continue
+        step = bfs_step(grid, (npc.x, npc.y), waypoint, blocked, max_dist=16)
+        if step is not None:
+            npc.ai_patrol_index = index
+            npc.ai_state = PATROL
+            return Decision(PATROL, step=step)
+    npc.ai_state = PATROL
+    return Decision(PATROL)
+
+
+def _return_action(npc, grid, occupied, *, walkable, bfs_step,
+                   patrol_radius):
+    home = tuple(_home_position(npc))
+    if (npc.x, npc.y) == home:
+        npc.ai_returning_home = False
+        return _patrol_action(
+            npc, grid, occupied, walkable=walkable, bfs_step=bfs_step,
+            patrol_radius=patrol_radius,
+        )
+    blocked = set(occupied)
+    blocked.discard((npc.x, npc.y))
+    step = bfs_step(grid, (npc.x, npc.y), home, blocked, max_dist=32)
+    npc.ai_state = RETURN
+    return Decision(RETURN, step=step)
 
 
 def decide_hostile_action(
@@ -26,6 +113,9 @@ def decide_hostile_action(
     has_los,
     bfs_step,
     in_reach,
+    walkable=None,
+    patrol_radius=3,
+    return_radius=8,
 ):
     """Choose a state and at most one cardinal grid step for a hostile NPC.
 
@@ -58,16 +148,30 @@ def decide_hostile_action(
     if (last_position is not None and last_tick is not None
             and 0 <= tick - last_tick <= memory_ticks):
         npc.ai_state = INVESTIGATE
-        # Do not try to occupy a cell that another entity has since taken.
+        # Reaching the last known position ends movement, not the memory window.
         if last_position == position or last_position in occupied:
             return Decision(INVESTIGATE)
         step = bfs_step(grid, position, last_position, occupied, max_dist=12)
         return Decision(INVESTIGATE, step=step)
 
-    npc.ai_last_seen_position = None
-    npc.ai_last_seen_tick = None
-    npc.ai_state = PATROL
-    return Decision(PATROL)
+    if last_position is not None:
+        npc.ai_last_seen_position = None
+        npc.ai_last_seen_tick = None
+        npc.ai_returning_home = True
+
+    home = tuple(_home_position(npc))
+    home_distance = max(abs(position[0] - home[0]), abs(position[1] - home[1]))
+    if (getattr(npc, "ai_returning_home", False)
+            or home_distance > return_radius):
+        return _return_action(
+            npc, grid, occupied, walkable=walkable, bfs_step=bfs_step,
+            patrol_radius=patrol_radius,
+        )
+
+    return _patrol_action(
+        npc, grid, occupied, walkable=walkable, bfs_step=bfs_step,
+        patrol_radius=patrol_radius,
+    )
 
 
 def decide_wildlife_action(
@@ -220,6 +324,7 @@ def decide_npc_action(
             npc, visible_target, grid, occupied, tick,
             sight=sight, memory_ticks=memory_ticks,
             has_los=has_los, bfs_step=bfs_step, in_reach=in_reach,
+            walkable=walkable,
         )
     if wildlife_profile is not None:
         return decide_wildlife_action(
@@ -234,4 +339,5 @@ def decide_npc_action(
             npc, visible_target, grid, occupied,
             flee_radius=flee_radius, walkable=walkable,
         )
+    npc.ai_state = IDLE
     return Decision(IDLE)
