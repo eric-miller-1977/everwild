@@ -9,7 +9,7 @@ created once per level update.
 - NPCs within `SIGHT` of a player are evaluated every simulation tick.
 - NPCs in `CHASE`, `INVESTIGATE`, or `RETURN` outside that radius are evaluated
   every second tick.
-- Low-urgency distant NPCs are evaluated every fourth tick.
+- Medium-distance routine NPCs are evaluated every second tick; low-urgency distant NPCs every fourth tick.
 - `ATTACK` and `FLEE` remain every-tick states.
 - Each entity receives a deterministic scheduling seed at spawn. This spreads
   work across ticks without random-number coupling or mode-specific behavior.
