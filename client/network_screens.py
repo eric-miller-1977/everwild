@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import curses
 import time
+import textwrap
 from types import SimpleNamespace
 
 
@@ -88,7 +89,8 @@ class NetworkScreens:
         for row in me.get('inventory', []):
             if isinstance(row, (tuple, list)) and len(row) == 2:
                 item_id, amount = row
-                if isinstance(item_id, str) and isinstance(amount, int) and amount > 0:
+                if (isinstance(item_id, str) and item_id in self.data.ITEMS
+                        and type(amount) is int and amount > 0):
                     counts[item_id] = amount
         counts['gold'] = max(0, int(me.get('gold', 0)))
         p.inventory._items.clear()
@@ -374,8 +376,14 @@ class NetworkScreens:
         s.use_item = use_item
 
         def spend_skill_point(state, skill_id):
+            player = state['player']
+            before_points = player.skill_points
+            before_rank = player.skills.get(skill_id, 0)
             msg = self._result('skill', id=skill_id)
-            success = bool(msg and ('Навык улучшен' in msg or 'ранг' in msg))
+            success = (
+                player.skill_points < before_points
+                and player.skills.get(skill_id, 0) > before_rank
+            )
             if not msg:
                 msg = f'{self.data.SKILLS[skill_id]["name"]}: сервер не подтвердил действие.'
             return success, msg
@@ -448,8 +456,12 @@ class NetworkScreens:
             getattr(elder, 'settlement_id', None)
             if getattr(elder, 'settlement_id', None) is not None
             else getattr(elder, 'village', 0)))
+        # Do not accidentally display a previous village snapshot when the
+        # current request is rejected or the server has no village data.
+        self.client.village_data = None
         self.perform('village')
         if not self.client.village_data:
+            self.client.add_log('! Данные деревни не получены от сервера.')
             return
         self.refresh()
         return self._orig_village_screen(stdscr, self.state, elder)
@@ -469,7 +481,6 @@ class NetworkScreens:
                 pass
 
             # Wrap dialogue text to the current terminal width.
-            import textwrap
             lines = textwrap.wrap(
                 str(event.get('text', '')), width=max(20, width - 6),
                 replace_whitespace=True,
