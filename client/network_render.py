@@ -121,6 +121,10 @@ def build_render_state(packet: dict, log_lines: list[str]):
     villages = [tuple(int(v) for v in row)
                 for row in level_data.get('villages', []) if len(row) == 6]
 
+    rows = view_data.get('rows', [])
+    view_width = max((len(row) for row in rows), default=0)
+    view_height = len(rows)
+
     level = _LevelView(
         name=level_data.get('name', 'Мир'),
         depth=int(level_data.get('depth', 0)),
@@ -130,6 +134,8 @@ def build_render_state(packet: dict, log_lines: list[str]):
         biomes=biomes, villages=villages,
         crops=crops, entities=entities, seen=seen,
         network_visible=visible,
+        network_view_width=view_width,
+        network_view_height=view_height,
     )
 
     day = packet.get('day') or {}
@@ -150,7 +156,9 @@ def build_render_state(packet: dict, log_lines: list[str]):
     return state
 
 
-def draw_network_frame(scr, state: dict, palette: Palette, overlay=None):
+def draw_network_frame(
+    scr, state: dict, palette: Palette, overlay=None, *, refresh=True,
+):
     """Draw with the original renderer, using visibility supplied by the server."""
     if overlay is None:
         overlay = game_render.Overlay()
@@ -160,8 +168,15 @@ def draw_network_frame(scr, state: dict, palette: Palette, overlay=None):
     # Keep the shared map rendering, using the compact HUD layout from render.py.
     tick = state.get('clock', 0)
     visible = level.network_visible
-    vw = min((maxx - 1) // game_render.CELL_W, level.w)
-    vh = min(maxy - 2, level.h)
+    vw = min(
+        (maxx - 1) // game_render.CELL_W,
+        level.w,
+        getattr(level, 'network_view_width', level.w),
+    )
+    vh = min(
+        maxy - 2, level.h,
+        getattr(level, 'network_view_height', level.h),
+    )
     camx = max(0, min(player.x - vw // 2, level.w - vw))
     camy = max(0, min(player.y - vh // 2, level.h - vh))
 
@@ -195,7 +210,8 @@ def draw_network_frame(scr, state: dict, palette: Palette, overlay=None):
 
     game_render._draw_time(scr, state, palette)
     game_render._draw_hud(scr, state, palette)
-    scr.refresh()
+    if refresh:
+        scr.refresh()
 
 
 def make_overlay(state: dict, *, aim_angle=None, show_range=True,
