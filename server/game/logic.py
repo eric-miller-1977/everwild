@@ -405,7 +405,7 @@ def monsters_turn(state):
         profile = WILDLIFE_PROFILES.get(getattr(m, 'wildlife_profile', None))
         uses_shared_ai = (
             hostile or profile is not None
-            or (getattr(m, 'skittish', False) and visible is not None)
+            or (getattr(m, 'skittish', False) and visible is not None and _distance <= 4)
             or (m.kind == 'animal' and m.angry and visible is not None)
         )
         step = None
