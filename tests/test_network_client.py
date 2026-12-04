@@ -528,3 +528,140 @@ def test_client_draw_uses_one_erase_and_one_refresh():
     assert calls.count("erase") == 1
     assert calls.count("refresh") == 1
     assert False in calls
+
+
+
+def test_long_chat_draw_keeps_cursor_and_trailing_text_visible():
+    captured = []
+    client = CLIENT_MODULE.Client.__new__(CLIENT_MODULE.Client)
+    client.state = {"t": "state"}
+    client.welcome = {"version": CLIENT_MODULE.PROTOCOL_VERSION}
+    client.log = []
+    client.aim_angle = None
+    client.show_range = True
+    client.pending = None
+    client.chat = "x" * 200
+    client.palette = object()
+    client.get_render_state = lambda: {"render": "state"}
+    client.put = lambda _scr, y, x, value, _attr=0: captured.append((y, x, value))
+    client.visual = SimpleNamespace(
+        make_overlay=lambda *_args, **_kwargs: object(),
+        draw_network_frame=lambda *_args, **_kwargs: None,
+    )
+    screen = SimpleNamespace(
+        getmaxyx=lambda: (40, 80),
+        erase=lambda: None,
+        refresh=lambda: None,
+    )
+
+    client.draw(screen)
+
+    assert captured == [(39, 0, "> " + "x" * 76 + "_")]
+
+
+def test_network_player_disables_debug_items_without_mutating_module_flag(ui_modules):
+    assert ui_modules.entities.DEBUG_ALL_ITEMS is True
+
+    player = ui_modules.entities.Player(0, 0, debug_items=False)
+
+    assert ui_modules.entities.DEBUG_ALL_ITEMS is True
+    assert player.inventory.count("king_blade") == 0
+    assert player.inventory.count("potion") == 1
+
+
+def test_client_initializes_active_village_id(ui_modules):
+    client = CLIENT_MODULE.Client(
+        SimpleNamespace(send=lambda **_message: None),
+        "Tester",
+        SimpleNamespace(),
+    )
+
+    assert client.active_village_id == 0
+
+
+@pytest.mark.parametrize("action", ["feed", "collect"])
+def test_livestock_action_rejects_unknown_server_index(ui_modules, action):
+    logs = []
+    sent = []
+    screens = ui_modules.network_screens.NetworkScreens.__new__(
+        ui_modules.network_screens.NetworkScreens
+    )
+    screens.client = SimpleNamespace(
+        name="Tester", log=[], add_log=logs.append,
+    )
+    screens.data = ui_modules.data
+    screens.screens = SimpleNamespace()
+    screens.perform = lambda kind, **payload: sent.append((kind, payload))
+    screens._install_hooks()
+
+    handler = (screens.screens.feed_livestock if action == "feed"
+               else screens.screens.collect_livestock)
+    message = handler({}, SimpleNamespace(net_index=None))
+
+    assert sent == []
+    assert logs and "Не удалось определить животное" in logs[0]
+    assert "Обнови список животных" in message
+
+
+def test_village_fallback_names_do_not_duplicate_active_name(ui_modules):
+    screens = ui_modules.network_screens.NetworkScreens.__new__(
+        ui_modules.network_screens.NetworkScreens
+    )
+    screens.data = ui_modules.data
+    screens.entities = ui_modules.entities
+    world = SimpleNamespace(entities=[], settlements=[])
+
+    screens._attach_village(
+        world,
+        {"name": "Деревня игрока", "population": 1},
+        village_id=2,
+    )
+
+    names = [settlement.name for settlement in world.settlements]
+    assert names == [
+        "Неизвестное поселение 1",
+        "Неизвестное поселение 2",
+        "Деревня игрока",
+    ]
+
+
+def test_network_screen_uses_authoritative_combat_mode(ui_modules):
+    screens = ui_modules.network_screens.NetworkScreens.__new__(
+        ui_modules.network_screens.NetworkScreens
+    )
+    packet = {
+        "mode": "combat",
+        "me": {"x": 1, "y": 1, "name": "Tester"},
+        "level": {"w": 3, "h": 3},
+        "view": {"x0": 0, "y0": 0, "rows": ["aaa", "aaa", "aaa"]},
+        "entities": [],
+        "crops": [],
+        "day": {"phase": "day"},
+    }
+    screens.client = SimpleNamespace(
+        state=packet, name="Tester", farm=None, village_data=None,
+        active_village_id=0, log=[],
+    )
+    screens.config = ui_modules.config
+    screens.data = ui_modules.data
+    screens.entities = ui_modules.entities
+    screens.state = None
+    screens.player = None
+
+    state = screens.refresh()
+
+    assert state["mode"] == "combat"
+    assert state["combat_turn"] == 0
+
+
+def test_network_map_render_state_does_not_carry_screen_mode(ui_modules):
+    state = ui_modules.network_render.build_render_state(
+        {
+            "level": {"w": 3, "h": 3},
+            "view": {"x0": 0, "y0": 0, "rows": ["aaa", "aaa", "aaa"]},
+            "me": {"x": 1, "y": 1},
+        },
+        [],
+    )
+
+    assert "mode" not in state
