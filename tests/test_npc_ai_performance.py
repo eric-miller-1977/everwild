@@ -171,3 +171,23 @@ def test_stagger_phase_is_stable_and_spreads_distinct_spawn_positions():
     }
     assert len(first_phases) == len(second_phases) == 1
     assert first_phases != second_phases
+
+
+def test_cached_route_keeps_moving_between_decision_ticks():
+    npc = Actor(0, 0)
+    npc.ai_cached_path = [(1, 0), (2, 0), (3, 0)]
+    npc.ai_cached_path_goal = (3, 0)
+    npc.ai_cached_path_from = (0, 0)
+    npc.ai_cached_path_max_dist = 12
+    grid = [[0] * 5 for _ in range(2)]
+    budget = PathfindingBudget(lambda *args, **kwargs: None, max_requests=0)
+    can_walk = lambda _grid, x, y: 0 <= x < 5 and 0 <= y < 2
+
+    first = budget.cached_step(npc, grid, (0, 0), set(), can_walk)
+    npc.x += first[0]
+    npc.y += first[1]
+    second = budget.cached_step(npc, grid, (1, 0), set(), can_walk)
+
+    assert first == second == (1, 0)
+    assert budget.requests == 0
+    assert budget.route_reuses == 2
