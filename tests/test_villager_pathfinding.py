@@ -324,3 +324,61 @@ def test_resting_resident_is_interrupted_by_a_visible_threat(monkeypatch):
 
     assert resident.ai_state == "flee"
     assert resident.ai_last_seen_position == (3, 2)
+
+
+
+def test_player_presence_alone_is_not_a_villager_threat(monkeypatch):
+    monkeypatch.setattr(village_sim, "MOVE_CHANCE", 0.0)
+    resident = SimpleNamespace(
+        x=2, y=2, hp=10, profession="resident", name="Житель",
+        home=(2, 2), home_pos=(2, 2), work_pos=(7, 2), ai_state="work",
+        ai_last_seen_position=None, ai_last_seen_tick=None,
+    )
+    world = SimpleNamespace(
+        grid=[[GRASS] * 10 for _ in range(6)],
+        w=10, h=6, entities=[resident],
+    )
+
+    village_sim.update_villagers(
+        {
+            "world": world, "current": world,
+            "player": SimpleNamespace(x=3, y=2),
+            "day_phase": "day", "day_tick": 60, "clock": 10,
+        },
+    )
+
+    assert resident.ai_state == "work"
+    assert resident.ai_last_seen_position is None
+
+
+def test_villager_path_queries_use_the_per_tick_budget(monkeypatch):
+    original_budget = village_sim.PathfindingBudget
+    created = []
+
+    class TrackingBudget(original_budget):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            created.append(self)
+
+    monkeypatch.setattr(village_sim, "PathfindingBudget", TrackingBudget)
+    monkeypatch.setattr(village_sim, "MOVE_CHANCE", 2.0)
+    resident = SimpleNamespace(
+        x=2, y=2, hp=10, profession="resident", name="Житель",
+        home=(1, 2), home_pos=(1, 2), work_pos=(7, 2), ai_state="work",
+    )
+    world = SimpleNamespace(
+        grid=[[GRASS] * 10 for _ in range(6)],
+        w=10, h=6, entities=[resident],
+    )
+
+    village_sim.update_villagers(
+        {
+            "world": world, "current": world,
+            "player": SimpleNamespace(x=0, y=0),
+            "day_phase": "day", "day_tick": 60, "clock": 10,
+        },
+    )
+
+    assert len(created) == 1
+    assert created[0].requests <= created[0].max_requests
+    assert created[0].requests > 0
