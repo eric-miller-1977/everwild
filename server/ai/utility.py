@@ -80,5 +80,8 @@ def choose_wildlife_goal(*, threat_memory_valid, memory_confidence,
             SEEK_FOOD, 30.0 + 20.0 * hunger,
             "searching for forage",
         ))
+        candidates.append(Goal(
+            WANDER, 35.0, "wandering while food need is low",
+        ))
 
     return choose_goal(candidates)
