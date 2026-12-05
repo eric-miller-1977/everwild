@@ -141,6 +141,30 @@ def test_wildlife_utility_prioritizes_threat_memory_and_fades_urgency():
     assert fading_threat.score > 60.0  # Flee window remains species-defined.
 
 
+def test_shared_wildlife_dispatch_ignores_social_alarm_profile_metadata():
+    rabbit = spawn(2, 2, "k")
+    threat = Player(5, 2)
+    decision = decide_npc_action(
+        rabbit, threat, open_grid(), set(), tick=10,
+        wildlife_profile={
+            "flee_radius": 6,
+            "flee_ticks": 3,
+            "graze_ticks": 4,
+            "forage_radius": 5,
+            "alarm_radius": 6,
+        },
+        forage_tiles=(GRASS,),
+        walkable=walkable,
+        bfs_step=bfs_step,
+        has_los=has_los,
+        in_reach=in_reach,
+        sight=8,
+    )
+
+    assert decision.state == "flee"
+    assert decision.step is not None
+
+
 def test_wildlife_utility_selects_graze_wander_and_seek_food():
     assert choose_wildlife_goal(
         threat_memory_valid=False, memory_confidence=0.0,
