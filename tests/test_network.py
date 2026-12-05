@@ -289,6 +289,7 @@ def test_disconnect_preserves_death_and_penalizes_combat_logout():
 
     restored = game.join("DeadPlayer", object(), 5, 5)
     assert restored.player.hp == 0
+    game.leave(restored)
 
     fighter = game.join("CombatLogout", object(), 5, 5)
     fighter.player.hp = 7
