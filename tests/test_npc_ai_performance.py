@@ -218,6 +218,8 @@ def test_step_cache_revalidates_when_a_cached_first_step_becomes_blocked():
 
 def test_step_cache_does_not_iterate_the_blocked_collection():
     class MembershipOnly:
+        version = 0
+
         def __contains__(self, _cell):
             return False
 
