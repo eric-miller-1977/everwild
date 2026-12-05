@@ -20,7 +20,7 @@ def choose_goal(candidates):
 
 
 def choose_hostile_goal(*, visible_target, can_attack, memory_valid,
-                        returning_home, outside_leash):
+                        memory_confidence, returning_home, outside_leash):
     """Score available hostile goals by urgency, not by a fixed branch chain."""
     candidates = [Goal(PATROL, 30.0, "patrolling assigned territory")]
     if visible_target:
@@ -31,8 +31,10 @@ def choose_hostile_goal(*, visible_target, can_attack, memory_valid,
             else "visible target outside attack reach",
         ))
     if memory_valid:
+        investigate_score = 70.0 * memory_confidence
         candidates.append(Goal(
-            INVESTIGATE, 70.0, "investigating last known target position",
+            INVESTIGATE, investigate_score,
+            "investigating last known target position",
         ))
     if returning_home or outside_leash:
         candidates.append(Goal(
