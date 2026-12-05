@@ -23,6 +23,8 @@ LOG_KEEP = 80
 PROTOCOL_VERSION = 1
 MAX_CHAT_LENGTH = 200
 MIN_VIEW_HALF, MAX_VIEW_HALF = 5, 40
+# This is a file manifest, not package __all__: --ui-dir also supports flat
+# external UI bundles that may not contain an importable package initializer.
 REQUIRED_UI_FILES = (
     'config.py', 'data.py', 'entities.py', 'inventory.py', 'leveling.py',
     'logic.py', 'mechanics.py', 'render.py', 'screens.py', 'theme.py',
