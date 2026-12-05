@@ -180,7 +180,11 @@ class Client:
         return self.render_state
 
     def _refresh_screen_ui(self):
-        """Refresh the full modal-screen snapshot only while a screen is open."""
+        """Refresh the modal snapshot only while it owns the UI loop.
+
+        The main map draw loop is suspended while a modal screen runs, so the
+        two state adapters are never rebuilt concurrently for the same frame.
+        """
         screen_ui = self.screen_ui
         if screen_ui is not None and getattr(screen_ui, 'active', False):
             screen_ui.refresh()
