@@ -163,6 +163,19 @@ def test_rabbit_flees_from_nearby_visible_player():
     assert rabbit.ai_memory_confidence == 1.0
 
 
+def test_wildlife_refreshes_shared_memory_when_threat_is_seen_again():
+    rabbit, player = Actor(4, 3), Actor(5, 3)
+    wildlife_decide(rabbit, player, 10)
+
+    player.x = 6
+    refreshed = wildlife_decide(rabbit, player, 12)
+
+    assert refreshed.state == "flee"
+    assert rabbit.ai_last_seen_position == (6, 3)
+    assert rabbit.ai_last_seen_tick == 12
+    assert rabbit.ai_memory_confidence == 1.0
+
+
 def test_wildlife_continues_fleeing_briefly_after_losing_sight():
     rabbit, player = Actor(4, 3), Actor(5, 3)
     wildlife_decide(rabbit, player, 10)
