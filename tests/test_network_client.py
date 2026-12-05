@@ -796,3 +796,105 @@ def test_trade_screen_displays_story_quest_without_treating_it_as_board_quest(ui
     assert any("Сюжет: Поговорить с торговцем" in line for line in lines)
     assert player.quest is None
 
+
+
+
+def test_perform_action_handles_resize_and_preserves_other_modal_keys(ui_modules):
+    class FakeInbox:
+        def __init__(self):
+            self.calls = 0
+
+        def get(self, timeout=None):
+            self.calls += 1
+            if self.calls <= 2:
+                raise queue.Empty
+            return {"t": "ack", "req_id": "Tester:1"}
+
+    class FakeWindow:
+        def __init__(self):
+            self.keys = [curses.KEY_RESIZE, ord("x")]
+            self.nodelay_values = []
+            self.reads = 0
+
+        def nodelay(self, enabled):
+            self.nodelay_values.append(enabled)
+
+        def getch(self):
+            self.reads += 1
+            return self.keys.pop(0) if self.keys else curses.ERR
+
+        def getmaxyx(self):
+            return 30, 100
+
+    sent = []
+    resized = []
+    client = CLIENT_MODULE.Client.__new__(CLIENT_MODULE.Client)
+    client.net = SimpleNamespace(
+        send=lambda **message: sent.append(message),
+        inbox=FakeInbox(),
+    )
+    client.name = "Tester"
+    client._request_seq = 0
+    client._acked_requests = set()
+    client._action_events = None
+    client._active_req_id = None
+    client._modal_window = FakeWindow()
+    client._deferred_modal_key = None
+    client.closed = False
+    client.add_log = lambda _line: None
+    client._refresh_screen_ui = lambda: None
+    client.resize_viewport = lambda rows, cols: resized.append((rows, cols))
+
+    def on_message(message):
+        client._action_events.append(message)
+        client._acked_requests.add(message["req_id"])
+
+    client.on_message = on_message
+
+    events = client.perform_action("equip", item="sword")
+
+    assert events == [{"t": "ack", "req_id": "Tester:1"}]
+    assert sent == [{"t": "equip", "item": "sword", "req_id": "Tester:1"}]
+    assert resized == [(30, 100)]
+    assert client._deferred_modal_key == ord("x")
+    assert client._modal_window.nodelay_values == [True, False, True, False]
+
+    client.pump_messages = lambda: None
+    network_window = ui_modules.network_screens.NetworkWindow(
+        client, SimpleNamespace(getch=lambda: pytest.fail("deferred key was lost"))
+    )
+    assert network_window.getch() == ord("x")
+    assert client._deferred_modal_key is None
+
+
+def test_remote_player_equip_sync_ignores_unchanged_values(ui_modules):
+    calls = []
+    screens = ui_modules.network_screens.NetworkScreens.__new__(
+        ui_modules.network_screens.NetworkScreens
+    )
+    screens.client = SimpleNamespace(
+        name="Tester",
+        perform_action=lambda kind, **payload: calls.append((kind, payload)),
+    )
+    screens.data = ui_modules.data
+    screens.entities = ui_modules.entities
+
+    player = screens._new_player({
+        "x": 1, "y": 2, "name": "Tester",
+        "inventory": [], "weapon": "sword", "tool": "hatchet",
+        "crop": "wheat",
+    })
+    assert calls == []
+
+    player.equipped_weapon = player.equipped_weapon
+    player.equipped_weapon = "bow"
+    player.equipped_weapon = "bow"
+
+    assert calls == [("equip", {"item": "bow"})]
+
+
+def test_theme_tile_tables_have_matching_coverage(ui_modules):
+    theme = importlib.import_module("theme")
+
+    assert set(theme._STYLE) == set(theme.GLYPH_PIXEL)
+    assert set(theme._STYLE) == set(theme.GLYPH_CLASSIC)
