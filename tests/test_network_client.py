@@ -499,6 +499,24 @@ def test_network_render_state_tracks_server_view_dimensions(ui_modules):
     assert state["current"].network_view_height == 2
 
 
+def test_network_render_state_preserves_known_production_stations(ui_modules):
+    packet = {
+        "level": {
+            "w": 20, "h": 15,
+            "structures": [{
+                "type": "campfire", "x": 6, "y": 4,
+                "name": "Костёр", "glyph": "🔥",
+            }],
+        },
+        "view": {"x0": 4, "y0": 3, "rows": ["abcde", "fghij"]},
+        "me": {"x": 6, "y": 4},
+    }
+
+    state = ui_modules.network_render.build_render_state(packet, [])
+
+    assert state["current"].structures == packet["level"]["structures"]
+
+
 def test_network_frame_uses_transmitted_viewport_dimensions(ui_modules, monkeypatch):
     renderer = ui_modules.render
     network = ui_modules.network_render
