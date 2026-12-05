@@ -205,6 +205,15 @@ def update_villagers(state, profiler=None):
         )
     )
 
+    def find_villager_step(grid, start, goal, occupied_cells,
+                           max_dist=MAX_PATH_LENGTH):
+        if profiler:
+            profiler.increment('villager_path_searches')
+        return _find_step(
+            grid, start, goal, occupied_cells,
+            max_dist=min(max_dist, MAX_PATH_LENGTH), profiler=profiler,
+        )
+
     moving = at_target = caravans = 0
     for entity in villagers:
         try:
@@ -251,15 +260,6 @@ def update_villagers(state, profiler=None):
             )
             if rest_destination is None:
                 rest_destination = position
-
-            def find_villager_step(grid, start, goal, occupied_cells,
-                                   max_dist=MAX_PATH_LENGTH):
-                if profiler:
-                    profiler.increment('villager_path_searches')
-                return _find_step(
-                    grid, start, goal, occupied_cells,
-                    max_dist=min(max_dist, MAX_PATH_LENGTH), profiler=profiler,
-                )
 
             decision = decide_npc_action(
                 entity, visible_threat, world.grid, blocked, clock,
