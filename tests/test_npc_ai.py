@@ -154,8 +154,6 @@ def test_wildlife_utility_selects_graze_wander_and_seek_food():
     ).state == "seek_food"
 
 
-
-
 def test_wildlife_hunger_recovers_while_grazing_and_rises_while_active():
     rabbit = Actor(4, 3)
     rabbit.ai_hunger = 1.0
@@ -166,7 +164,7 @@ def test_wildlife_hunger_recovers_while_grazing_and_rises_while_active():
     assert update_hunger(rabbit, 12) == 0.5
 
     rabbit.ai_state = "wander"
-    assert update_hunger(rabbit, 22) == 0.7
+    assert abs(update_hunger(rabbit, 22) - 0.7) < 1e-12
 
 
 def test_wildlife_hunger_changes_grazing_and_exploration_priority():
@@ -179,7 +177,7 @@ def test_wildlife_hunger_changes_grazing_and_exploration_priority():
 
     assert first.state == "wander"
     assert later.state == "graze"
-    assert rabbit.ai_hunger == 0.6
+    assert abs(rabbit.ai_hunger - 0.6) < 1e-12
 
 
 def test_rabbit_flees_from_nearby_visible_player():
