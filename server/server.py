@@ -54,7 +54,7 @@ from data import (CROP_SEED_TO_ID, CROPS, FOOD_RECIPES, ITEMS, QUESTS,
 import entities
 from entities import Player
 from leveling import gain_xp, xp_to_next
-from logic import (MODE_EXPLORE, _advance_crops, _ambient_step,
+from logic import (MODE_COMBAT, MODE_EXPLORE, _advance_crops, _ambient_step,
                    _livestock_step, _normalize_crop_state,
                    _penned_animal_step, aim_preview, ascend, descend,
                    farm_plot, fertilize_plot, handle_kill, new_game,
