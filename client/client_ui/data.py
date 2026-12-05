@@ -74,6 +74,8 @@ ITEMS = {
                      desc='Руда, добытая киркой.'),
     'wood': dict(name='Древесина', kind='material',
                  desc='Древесина, полученная при рубке деревьев.'),
+    'board': dict(name='Доска', kind='material',
+                  desc='Обработанная древесина для строительства.'),
     'soil': dict(name='Земля', kind='material',
                  desc='Земля, выкопанная лопатой.'),
     'wheat_seed': dict(name='Семена пшеницы', kind='material', price=3,
@@ -128,14 +130,41 @@ LIVESTOCK = {
 }
 MAX_LIVESTOCK = 12
 
-# Рецепты: древесина расходуется как топливо для приготовления.
-FOOD_RECIPES = {
-    'bread': dict(name='Испечь хлеб', ingredients={'wheat': 2, 'wood': 1},
-                 result='bread', amount=1),
+# Производственные станции. Постройки уровня будут хранить type из этого справочника.
+CRAFTING_STATIONS = {
+    'campfire': dict(name='Костёр', range=1),
+    'workbench': dict(name='Верстак', range=1),
+    'forge': dict(name='Кузница', range=1),
+}
+
+RECIPE_CATEGORIES = {
+    'cooking': 'Готовка',
+    'materials': 'Материалы',
+    'tools': 'Инструменты',
+    'equipment': 'Снаряжение',
+    'construction': 'Строительство',
+}
+
+# Единый реестр рецептов. Поле station необязательно: без него рецепт
+# доступен для изготовления вручную; при наличии требуется близкая постройка.
+RECIPES = {
+    'bread': dict(name='Испечь хлеб', category='cooking',
+                  ingredients={'wheat': 2, 'wood': 1},
+                  result='bread', amount=1),
     'vegetable_stew': dict(
-        name='Приготовить овощное рагу',
+        name='Приготовить овощное рагу', category='cooking',
         ingredients={'carrot': 1, 'potato': 1, 'wood': 1},
         result='vegetable_stew', amount=1),
+    'wooden_board': dict(
+        name='Изготовить доску', category='materials',
+        ingredients={'wood': 2}, result='board', amount=1),
+}
+
+# Совместимость со старыми экранами и внешними модулями, использовавшими
+# отдельный список рецептов еды.
+FOOD_RECIPES = {
+    recipe_id: recipe for recipe_id, recipe in RECIPES.items()
+    if recipe.get('category') == 'cooking'
 }
 
 WATERING_CAN_CAPACITY = 5
@@ -155,7 +184,7 @@ SELL_PRICES = {
     'king_blade': 150,
     'pickaxe': 25, 'hatchet': 18, 'shovel': 13, 'rake': 10,
     'arrow': 1, 'bolt': 1, 'stone': 1,
-    'iron_ore': 8, 'wood': 3, 'soil': 1,
+    'iron_ore': 8, 'wood': 3, 'board': 5, 'soil': 1,
     'wheat_seed': 1, 'wheat': 4,
     'carrot_seed': 2, 'potato_seed': 2,
     'carrot': 3, 'potato': 3, 'fertilizer': 3,
