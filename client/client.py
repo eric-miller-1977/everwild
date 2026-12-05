@@ -5,6 +5,7 @@
 Карта, HUD, меню и диалоги используют оригинальные render.py, theme.py, ui.py и screens.py.
 """
 import argparse
+from collections import deque
 import curses
 import json
 import os
@@ -173,7 +174,7 @@ class Client:
         self._action_events = None
         self._active_req_id = None
         self._modal_window = None
-        self._deferred_modal_key = None
+        self._deferred_modal_keys = deque()
         self._last_ping = time.monotonic()
         from network_screens import NetworkScreens
         self.screen_ui = NetworkScreens(self)
@@ -304,7 +305,7 @@ class Client:
         Non-resize keys are preserved for the modal screen's next getch() call.
         """
         window = getattr(self, '_modal_window', None)
-        if window is None or getattr(self, '_deferred_modal_key', None) is not None:
+        if window is None:
             return
         try:
             window.nodelay(True)
@@ -322,7 +323,20 @@ class Client:
             except (AttributeError, curses.error, TypeError, ValueError):
                 pass
         else:
-            self._deferred_modal_key = key
+            self._deferred_modal_keys.append(key)
+
+    def restore_modal_input(self):
+        """Return unread modal keys to curses before the modal screen exits."""
+        keys = getattr(self, '_deferred_modal_keys', None)
+        if not keys:
+            return
+        pending = list(keys)
+        keys.clear()
+        for key in reversed(pending):
+            try:
+                curses.ungetch(key)
+            except curses.error:
+                self.add_log('! Не удалось вернуть отложенный ввод терминала.')
 
     def perform_action(self, kind, **payload):
         """Send one modal-screen action and wait for its matching server ack.
@@ -350,6 +364,7 @@ class Client:
                 self._poll_modal_input()
                 continue
             self.on_message(message)
+            self._poll_modal_input()
         self._acked_requests.discard(req_id)
         events = self._action_events or []
         self._action_events = None
