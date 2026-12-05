@@ -208,3 +208,24 @@ def test_station_building_requires_materials_and_rejects_unknown_ids():
     )
     assert place_station(state, "unknown", 1, 0) == "Неизвестная станция."
     assert inventory._items == before
+
+
+
+def test_station_placement_rejects_crop_and_other_player_cells():
+    state = make_state()
+    inventory = state["player"].inventory
+    inventory.add("wood", 8)
+    inventory.add("stone", 4)
+    before = dict(inventory._items)
+
+    state["current"].crops[(3, 2)] = {"crop_id": "wheat", "growth": 0}
+    assert place_station(state, "campfire", 1, 0) == (
+        "Нельзя ставить станцию на грядку."
+    )
+    state["current"].crops.clear()
+
+    assert place_station(
+        state, "campfire", 1, 0, occupied={(3, 2)}
+    ) == "Клетка занята другим игроком."
+    assert inventory._items == before
+    assert state["current"].structures == []
