@@ -245,7 +245,6 @@ def _prepare_local_herd(level, settlement, animals, pens, day_number=1):
             animal.owner = 'local'
             animal.owner_name = f'Хозяйство: {settlement.name}'
             animal.home = position
-            animal.pen_id = (settlement.village_id, species)
             animal.pen_species = species
             animal.pen_bounds = pen['interior']
             animal.village_fed = False
@@ -258,7 +257,6 @@ def _prepare_local_herd(level, settlement, animals, pens, day_number=1):
         # Лишние животные того же вида остаются вне загона, чтобы не
         # попасть в загон другой породы и не вытеснить племенную пару.
         for animal in extras:
-            animal.pen_id = None
             animal.pen_species = None
             animal.pen_bounds = None
 
