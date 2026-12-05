@@ -470,11 +470,11 @@ def test_single_player_combat_uses_shared_hostile_controller():
 
 
 
-def _provoked_resting_villager_state(player_position, attacked_position):
+def _provoked_resting_villager_state(player_position, attacked_position, initial_state="rest"):
     villager = Entity(
         2, 3, "v", "Житель", 12, (2, 2), verb="бьёт", kind="peaceful",
     )
-    villager.ai_state = "rest"
+    villager.ai_state = initial_state
     attacked = Entity(
         attacked_position[0], attacked_position[1],
         "x", "Цель нападения", 12, 1, kind="enemy",
@@ -514,6 +514,29 @@ def test_provoked_resting_villager_can_attack_player():
     assert villager.angry is True
     assert villager.ai_state == "attack"
     assert any("бьёт тебя" in entry for entry in state["log"])
+
+
+def test_provoked_working_villager_can_chase_player():
+    villager, state = _provoked_resting_villager_state(
+        player_position=(5, 3), attacked_position=(6, 3),
+        initial_state="work",
+    )
+
+    monsters_turn(state)
+
+    assert villager.angry is True
+    assert villager.ai_state == "chase"
+    assert villager.ai_last_seen_position == (5, 3)
+
+
+def test_villager_utility_prioritizes_remembered_threat_over_rest():
+    goal = choose_villager_goal(
+        scheduled_state="work", energy=0.05, resting=True,
+        threat_memory_valid=True, memory_confidence=0.9,
+    )
+
+    assert goal.state == "flee"
+    assert goal.score == 127.0
 
 
 def test_wildlife_alarm_reaches_nearby_members_of_the_same_species():
