@@ -188,14 +188,17 @@ def test_resident_uses_shared_work_state_and_blackboard(monkeypatch):
         w=8, h=5, entities=[resident],
     )
 
+    profiler = Profiler()
     village_sim.update_villagers(
         {
             "world": world, "current": world,
             "player": SimpleNamespace(x=0, y=0),
             "day_phase": "day", "day_tick": 60, "clock": 10,
         },
+        profiler=profiler,
     )
 
+    assert profiler.counters["villager_path_searches"] == 0
     assert resident.ai_state == "work"
     assert resident.ai_last_seen_position is None
     assert resident.ai_memory_confidence == 0.0
