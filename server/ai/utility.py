@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 
 from .states import (
-    ATTACK, CHASE, FLEE, GRAZE, INVESTIGATE, PATROL, RETURN,
+    ATTACK, CHASE, FLEE, GRAZE, INVESTIGATE, PATROL, REST, RETURN,
     SEEK_FOOD, WANDER,
 )
 
@@ -84,4 +84,23 @@ def choose_wildlife_goal(*, threat_memory_valid, memory_confidence,
             WANDER, 35.0, "wandering while food need is low",
         ))
 
+    return choose_goal(candidates)
+
+
+
+def choose_villager_goal(*, scheduled_state, energy, resting):
+    """Keep the village schedule unless the resident needs recovery."""
+    energy = min(1.0, max(0.0, float(energy)))
+    candidates = [
+        Goal(scheduled_state, 40.0, "following the village schedule"),
+    ]
+    if energy <= 0.2:
+        candidates.append(Goal(
+            REST, 80.0 + (0.2 - energy) * 50.0,
+            "resting because energy is critically low",
+        ))
+    elif resting and energy < 0.8:
+        candidates.append(Goal(
+            REST, 80.0, "recovering energy before resuming the schedule",
+        ))
     return choose_goal(candidates)
