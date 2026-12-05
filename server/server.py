@@ -78,7 +78,7 @@ from trading import (buy_potion, quest_action, sell_item,
 from village_sim import (PROFESSION_NAMES, advance_day_clock,
                          advance_village_production, update_villagers)
 
-PROTOCOL_VERSION = 2
+PROTOCOL_VERSION = 3
 MAX_LINE = 64 * 1024
 MAX_NAME = 20
 MAX_HALF_W, MAX_HALF_H = 40, 40
