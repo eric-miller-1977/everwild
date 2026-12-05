@@ -25,8 +25,7 @@ class NetworkWindow:
         # Original screens use blocking getch(). Keep their source unchanged while
         # allowing server ticks/chat/state to be consumed during an open screen.
         self._client.pump_messages()
-        deferred = getattr(self._client, '_deferred_modal_keys', None)
-        key = deferred.popleft() if deferred else self._window.getch()
+        key = self._window.getch()
         self._client.pump_messages()
         if key == curses.KEY_RESIZE:
             self._client.resize_viewport(*self._window.getmaxyx())
@@ -69,10 +68,6 @@ class NetworkScreens:
                 owner = getattr(player_self, '_network_owner', None)
                 if owner is None or getattr(player_self, '_network_syncing', False):
                     return
-                # Distinct equipment changes are authoritative, ordered actions.
-                # Debouncing could discard an intentional intermediate selection;
-                # refresh echoes and repeated identical assignments are already
-                # suppressed by _network_syncing and the equality check above.
                 if old == value:
                     return
                 if key == 'selected_crop':
@@ -619,8 +614,6 @@ class NetworkScreens:
     def run(self, scr, kind):
         # The full screen snapshot is intentionally lazy: the ordinary map
         # renderer has its own compact state and does not need this object graph.
-        previous_modal_window = getattr(self.client, '_modal_window', None)
-        self.client._modal_window = scr
         self.active = True
         try:
             self.refresh()
@@ -643,5 +636,3 @@ class NetworkScreens:
             self.refresh()
         finally:
             self.active = False
-            self.client._modal_window = previous_modal_window
-            self.client.restore_modal_input()
