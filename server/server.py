@@ -619,7 +619,8 @@ class GameServer:
     def act_attack(self, s, msg):
         if 'angle' in msg:
             raw_angle = msg['angle']
-            if isinstance(raw_angle, bool) or not isinstance(raw_angle, (int, float)):
+            if (isinstance(raw_angle, bool)
+                    or not isinstance(raw_angle, (int, float))):
                 return
             try:
                 angle = float(raw_angle)
