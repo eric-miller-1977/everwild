@@ -806,13 +806,13 @@ def test_perform_action_handles_resize_and_preserves_other_modal_keys(ui_modules
 
         def get(self, timeout=None):
             self.calls += 1
-            if self.calls <= 2:
+            if self.calls <= 3:
                 raise queue.Empty
             return {"t": "ack", "req_id": "Tester:1"}
 
     class FakeWindow:
         def __init__(self):
-            self.keys = [curses.KEY_RESIZE, ord("x")]
+            self.keys = [ord("x"), curses.KEY_RESIZE, ord("y")]
             self.nodelay_values = []
             self.reads = 0
 
@@ -839,7 +839,8 @@ def test_perform_action_handles_resize_and_preserves_other_modal_keys(ui_modules
     client._action_events = None
     client._active_req_id = None
     client._modal_window = FakeWindow()
-    client._deferred_modal_key = None
+    from collections import deque
+    client._deferred_modal_keys = deque()
     client.closed = False
     client.add_log = lambda _line: None
     client._refresh_screen_ui = lambda: None
@@ -856,15 +857,16 @@ def test_perform_action_handles_resize_and_preserves_other_modal_keys(ui_modules
     assert events == [{"t": "ack", "req_id": "Tester:1"}]
     assert sent == [{"t": "equip", "item": "sword", "req_id": "Tester:1"}]
     assert resized == [(30, 100)]
-    assert client._deferred_modal_key == ord("x")
-    assert client._modal_window.nodelay_values == [True, False, True, False]
+    assert list(client._deferred_modal_keys) == [ord("x"), ord("y")]
+    assert client._modal_window.nodelay_values == [True, False, True, False, True, False]
 
     client.pump_messages = lambda: None
     network_window = ui_modules.network_screens.NetworkWindow(
         client, SimpleNamespace(getch=lambda: pytest.fail("deferred key was lost"))
     )
     assert network_window.getch() == ord("x")
-    assert client._deferred_modal_key is None
+    assert network_window.getch() == ord("y")
+    assert not client._deferred_modal_keys
 
 
 def test_remote_player_equip_sync_ignores_unchanged_values(ui_modules):
