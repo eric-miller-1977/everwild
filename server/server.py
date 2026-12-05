@@ -63,7 +63,9 @@ from logic import (MODE_EXPLORE, _advance_crops, _ambient_step, threats_near,
 import husbandry
 import dialogue_engine
 from ai.controller import decide_npc_action, perceive_target
-from ai.performance import PathfindingBudget, rotated_entities, should_update_npc
+from ai.performance import (
+    PathfindingBudget, VersionedSet, rotated_entities, should_update_npc,
+)
 from data import LIVESTOCK, MAX_LIVESTOCK, WILDLIFE_PROFILES
 from husbandry import advance_livestock, livestock_status
 from mechanics import angle_of, bfs_path, bfs_step, entity_at, has_los, hit, in_reach, \
@@ -294,9 +296,9 @@ class GameServer:
         return [s for s in self.sessions.values() if s.level is lvl]
 
     def occupied(self, lvl, exclude=None):
-        cells = {(e.x, e.y) for e in lvl.entities if e.hp > 0}
-        cells |= {(s.player.x, s.player.y) for s in self.players_on(lvl)
-                  if s.player.hp > 0 and s is not exclude}
+        cells = VersionedSet((e.x, e.y) for e in lvl.entities if e.hp > 0)
+        cells.update((s.player.x, s.player.y) for s in self.players_on(lvl)
+                     if s.player.hp > 0 and s is not exclude)
         return cells
 
     def free_cell_near(self, lvl, x, y, exclude=None):
