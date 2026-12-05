@@ -15,8 +15,8 @@ from config import GRASS  # noqa: E402
 from entities import Level, Player, spawn  # noqa: E402
 from logic import monsters_turn  # noqa: E402
 from mechanics import bfs_step, has_los, in_reach, walkable  # noqa: E402
-from ai.utility import choose_wildlife_goal  # noqa: E402
-from ai.needs import update_hunger  # noqa: E402
+from ai.utility import choose_villager_goal, choose_wildlife_goal  # noqa: E402
+from ai.needs import update_energy, update_hunger  # noqa: E402
 
 
 class Actor:
@@ -152,6 +152,48 @@ def test_wildlife_utility_selects_graze_wander_and_seek_food():
         threat_memory_valid=False, memory_confidence=0.0,
         on_forage=False, grazing_active=False,
     ).state == "seek_food"
+
+
+def test_energy_drains_while_active_and_recovers_at_rest():
+    npc = Actor(2, 2)
+    npc.ai_energy = 0.5
+    npc.ai_energy_tick = 10
+
+    active = update_energy(npc, 20, resting=False)
+    rested = update_energy(npc, 30, resting=True)
+
+    assert abs(active - 0.48) < 1e-12
+    assert abs(rested - 0.78) < 1e-12
+
+
+def test_villager_utility_interrupts_schedule_when_exhausted():
+    exhausted = choose_villager_goal(
+        scheduled_state="patrol", energy=0.1, resting=False,
+    )
+    recovering = choose_villager_goal(
+        scheduled_state="patrol", energy=0.6, resting=True,
+    )
+    recovered = choose_villager_goal(
+        scheduled_state="patrol", energy=0.85, resting=True,
+    )
+
+    assert exhausted.state == "rest"
+    assert recovering.state == "rest"
+    assert recovered.state == "patrol"
+
+
+def test_sated_wildlife_wanders_instead_of_seeking_food():
+    sated = choose_wildlife_goal(
+        threat_memory_valid=False, memory_confidence=0.0,
+        on_forage=False, grazing_active=False, hunger=0.0,
+    )
+    hungry = choose_wildlife_goal(
+        threat_memory_valid=False, memory_confidence=0.0,
+        on_forage=False, grazing_active=False, hunger=1.0,
+    )
+
+    assert sated.state == "wander"
+    assert hungry.state == "seek_food"
 
 
 def test_wildlife_hunger_recovers_while_grazing_and_rises_while_active():

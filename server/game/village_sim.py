@@ -13,6 +13,10 @@ from data import CROPS, LIVESTOCK
 from economy import VillageEconomy
 from caravans import advance_caravans, load_trader_cargo
 from entities import spawn
+from ai.needs import update_energy
+from ai.states import IDLE, PATROL, REST, RETURN
+from ai.transitions import transition
+from ai.utility import choose_villager_goal
 from village_constants import (
     DAY_LENGTH_TICKS, TICKS_PER_GAME_MINUTE, START_MINUTES, PHASES,
     PHASE_LABELS, PHASE_MESSAGES, PROFESSION_NAMES, PROFESSION_TASKS,
@@ -196,12 +200,34 @@ def update_villagers(state, profiler=None):
             continue
         task, target = _schedule_for(entity, phase, day_tick)
         position = (entity.x, entity.y)
+        home = tuple(getattr(entity, 'home_pos', getattr(entity, 'home', position)))
+        clock = int(state.get('clock', day_tick))
+        resting_at_home = position == home and (
+            phase == 'night' or getattr(entity, 'ai_state', IDLE) == REST
+        )
+        energy = update_energy(entity, clock, resting=resting_at_home)
+
         if getattr(entity, 'profession', None) == 'guard':
-            entity.ai_state = 'patrol'
-        elif target == getattr(entity, 'home_pos', getattr(entity, 'home', position)) and position != target:
-            entity.ai_state = 'return'
+            scheduled_state = PATROL
+        elif target == home and position != target:
+            scheduled_state = RETURN
         else:
-            entity.ai_state = 'idle'
+            scheduled_state = IDLE
+
+        goal = choose_villager_goal(
+            scheduled_state=scheduled_state,
+            energy=energy,
+            resting=getattr(entity, 'ai_state', IDLE) == REST,
+        )
+        if goal.state == REST:
+            task = 'отдыхает дома' if position == home else 'возвращается отдыхать'
+            target = home
+            transition(entity, REST, goal.reason, tick=clock)
+        else:
+            transition(
+                entity, scheduled_state,
+                f'following schedule: {task}', tick=clock,
+            )
         entity.current_task = task if position == target else f'идёт: {task}'
         entity.schedule_phase = phase
         entity.schedule_target = target

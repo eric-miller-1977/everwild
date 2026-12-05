@@ -791,10 +791,37 @@ def world_tick(state):
 
         if m.kind == 'livestock':
             near_player = max(abs(m.x - player.x), abs(m.y - player.y)) <= 1
-            # Старые животные, окружившие игрока, отходят без случайной задержки.
-            if not near_player and RNG.random() > LIVESTOCK_WANDER_CHANCE:
+            # Сохраняем немедленное освобождение соседних с игроком клеток.
+            if near_player:
+                step = _livestock_step(m, lvl, occupied, player)
+            elif RNG.random() > LIVESTOCK_WANDER_CHANCE:
                 continue
-            step = _livestock_step(m, lvl, occupied, player)
+            else:
+                home_x, home_y = m.home
+
+                def livestock_walkable(_grid, x, y):
+                    if not walkable(lvl.grid, x, y):
+                        return False
+                    if lvl.grid[y][x] not in (GRASS, ROAD):
+                        return False
+                    if (x, y) in getattr(lvl, 'crops', {}):
+                        return False
+                    if max(abs(x - home_x), abs(y - home_y)) > LIVESTOCK_HOME_RADIUS:
+                        return False
+                    if max(abs(x - player.x), abs(y - player.y)) <= 1:
+                        return False
+                    return True
+
+                decision = decide_wildlife_action(
+                    m, None, lvl.grid, occupied, tick,
+                    flee_radius=0, flee_ticks=0, graze_ticks=4,
+                    forage_radius=LIVESTOCK_HOME_RADIUS,
+                    forage_tiles=(GRASS,), walkable=livestock_walkable,
+                    bfs_step=path_budget.for_npc(m, livestock_walkable),
+                )
+                step = decision.step
+                if step is None and decision.state != 'graze':
+                    step = _livestock_step(m, lvl, occupied, player)
         elif uses_shared_ai:
             decision = decide_npc_action(
                 m, visible, grid, occupied, tick,
@@ -811,7 +838,26 @@ def world_tick(state):
         elif m.kind == 'animal' and getattr(m, 'pen_bounds', None):
             if RNG.random() > LIVESTOCK_WANDER_CHANCE:
                 continue
-            step = _penned_animal_step(m, lvl, occupied)
+            x0, y0, x1, y1 = m.pen_bounds
+
+            def pen_walkable(_grid, x, y):
+                return (
+                    x0 <= x <= x1 and y0 <= y <= y1
+                    and walkable(lvl.grid, x, y)
+                    and lvl.grid[y][x] == GRASS
+                    and (x, y) not in getattr(lvl, 'crops', {})
+                )
+
+            decision = decide_wildlife_action(
+                m, None, lvl.grid, occupied, tick,
+                flee_radius=0, flee_ticks=0, graze_ticks=4,
+                forage_radius=max(x1 - x0, y1 - y0),
+                forage_tiles=(GRASS,), walkable=pen_walkable,
+                bfs_step=path_budget.for_npc(m, pen_walkable),
+            )
+            step = decision.step
+            if step is None and decision.state != 'graze':
+                step = _penned_animal_step(m, lvl, occupied)
         else:
             chance = PATROL_CHANCE if m.kind == 'enemy' else PATROL_CHANCE * 1.4
             if RNG.random() > chance:
