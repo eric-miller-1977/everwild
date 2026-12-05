@@ -572,3 +572,40 @@ def test_step_level_uses_versioned_occupancy_for_shared_ai(game, session, monkey
     assert (7, 6) in occupied
     assert (wolf.x, wolf.y) == (7, 6)
 
+
+
+def test_craft_command_uses_generic_recipe_and_returns_request_result(game, session):
+    player = session.player
+    player.inventory._items.clear()
+    player.inventory.add("wood", 2)
+
+    game.handle(session, {
+        "t": "craft", "recipe": "wooden_board", "req_id": "craft-board-1",
+    })
+
+    assert player.inventory.count("wood") == 0
+    assert player.inventory.count("board") == 1
+    assert any(
+        message.get("t") == "result"
+        and message.get("req_id") == "craft-board-1"
+        and message.get("text") == "Создано: Доска x1."
+        for message in session.writer.messages
+    )
+    assert any(
+        message.get("t") == "ack" and message.get("req_id") == "craft-board-1"
+        for message in session.writer.messages
+    )
+
+
+def test_legacy_cook_handler_delegates_to_generic_recipe_engine(game, session):
+    player = session.player
+    player.inventory._items.clear()
+    player.inventory.add("wheat", 2)
+    player.inventory.add("wood", 1)
+
+    game.act_cook(session, {"recipe": "bread"})
+
+    assert player.inventory.count("wheat") == 0
+    assert player.inventory.count("wood") == 0
+    assert player.inventory.count("bread") == 1
+    assert session.view["log"][-1] == "Приготовлено: Хлеб x1."
