@@ -644,4 +644,6 @@ class NetworkScreens:
         finally:
             self.active = False
             self.client._modal_window = previous_modal_window
-            self.client.restore_modal_input()
+            restore_input = getattr(self.client, 'restore_modal_input', None)
+            if restore_input is not None:
+                restore_input()
