@@ -447,9 +447,10 @@ def decide_npc_action(
 ):
     """Shared NPC decision entry point used by every game mode.
 
-    Perception is supplied by the caller; this function only chooses an
-    intention and a single movement/combat action. Profession schedules and
-    player-owned livestock remain in their dedicated simulation systems.
+    Perception is supplied by the caller. Hostile, wildlife, and villager
+    profiles share Blackboard memory, Utility AI, and FSM execution; schedule
+    targets are contextual preferences rather than a separate decision path.
+    Player-owned livestock retain their husbandry-specific execution.
     """
     if hostile:
         return decide_hostile_action(
