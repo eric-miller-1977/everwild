@@ -7,7 +7,7 @@ import pytest
 GAME_DIR = Path(__file__).resolve().parents[1] / "server" / "game"
 sys.path.insert(0, str(GAME_DIR))
 
-from crafting import craft_recipe  # noqa: E402
+from crafting import craft_recipe, place_station  # noqa: E402
 from data import RECIPES  # noqa: E402
 from entities import Level, Player  # noqa: E402
 from inventory import Inventory  # noqa: E402
@@ -31,6 +31,7 @@ def test_legacy_food_api_uses_unified_recipe_engine():
     inventory = state["player"].inventory
     inventory.add("wheat", 3)
     inventory.add("wood", 2)
+    state["current"].structures.append({"type": "campfire", "x": 3, "y": 2})
 
     assert craft_food(state, "bread") == "Приготовлено: Хлеб x1."
     assert inventory.count("wheat") == 1
@@ -42,6 +43,7 @@ def test_unified_registry_can_create_non_food_materials():
     state = make_state()
     inventory = state["player"].inventory
     inventory.add("wood", 4)
+    state["current"].structures.append({"type": "workbench", "x": 3, "y": 2})
 
     assert craft_recipe(state, "wooden_board") == "Создано: Доска x1."
     assert inventory.count("wood") == 2
@@ -52,6 +54,7 @@ def test_missing_ingredients_leave_all_stacks_unchanged():
     state = make_state()
     inventory = state["player"].inventory
     inventory.add("wheat", 2)
+    state["current"].structures.append({"type": "campfire", "x": 3, "y": 2})
     before = dict(inventory._items)
 
     assert craft_recipe(state, "bread").startswith("Не хватает:")
@@ -120,4 +123,88 @@ def test_invalid_recipe_definition_is_rejected_without_consumption(monkeypatch):
     })
 
     assert craft_recipe(state, "bad_recipe") == "Рецепт настроен некорректно."
+    assert inventory._items == before
+
+
+
+def test_station_placement_consumes_cost_and_unlocks_station_recipe():
+    state = make_state()
+    inventory = state["player"].inventory
+    inventory.add("wood", 4)
+    inventory.add("stone", 2)
+
+    assert place_station(state, "campfire", 1, 0) == (
+        "Установлена станция: Костёр."
+    )
+    assert inventory.count("wood") == 0
+    assert inventory.count("stone") == 0
+    assert state["current"].structures == [{
+        "type": "campfire", "x": 3, "y": 2,
+        "name": "Костёр", "glyph": "🔥",
+    }]
+
+    inventory.add("wheat", 2)
+    inventory.add("wood", 1)
+    assert craft_recipe(state, "bread") == "Приготовлено: Хлеб x1."
+    assert inventory.count("bread") == 1
+
+
+def test_station_placement_rejects_invalid_target_without_spending_materials():
+    state = make_state()
+    inventory = state["player"].inventory
+    inventory.add("wood", 8)
+    inventory.add("stone", 4)
+    before = dict(inventory._items)
+
+    assert place_station(state, "campfire", 0, 0) == (
+        "Выбери одну из соседних клеток."
+    )
+    assert place_station(state, "campfire", True, 0) == (
+        "Выбери одну из соседних клеток."
+    )
+
+    state["current"].grid[2][3] = 4  # WATER
+    assert place_station(state, "campfire", 1, 0) == (
+        "На этой поверхности станцию разместить нельзя."
+    )
+    assert inventory._items == before
+    assert state["current"].structures == []
+
+
+def test_station_placement_rejects_occupied_and_duplicate_cells():
+    state = make_state()
+    inventory = state["player"].inventory
+    inventory.add("wood", 12)
+    inventory.add("stone", 6)
+
+    from types import SimpleNamespace
+    state["current"].entities.append(
+        SimpleNamespace(x=3, y=2, hp=5)
+    )
+    assert place_station(state, "campfire", 1, 0) == (
+        "Клетка занята существом или сундуком."
+    )
+    state["current"].entities.clear()
+
+    assert place_station(state, "campfire", 1, 0) == (
+        "Установлена станция: Костёр."
+    )
+    before = dict(inventory._items)
+    assert place_station(state, "workbench", 1, 0) == (
+        "На этой клетке уже установлена станция."
+    )
+    assert inventory._items == before
+
+
+def test_station_building_requires_materials_and_rejects_unknown_ids():
+    state = make_state()
+    inventory = state["player"].inventory
+    inventory.add("wood", 3)
+    inventory.add("stone", 2)
+    before = dict(inventory._items)
+
+    assert place_station(state, "campfire", 1, 0) == (
+        "Не хватает материалов: Древесина."
+    )
+    assert place_station(state, "unknown", 1, 0) == "Неизвестная станция."
     assert inventory._items == before
