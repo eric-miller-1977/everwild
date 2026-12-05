@@ -43,6 +43,10 @@ def _trade_lines(player, npc, msg):
     if npc.elder:
         lines.append(' [v] Состояние деревни')
         lines.append('')
+        story_quest = getattr(player, 'story_quest', None)
+        if isinstance(story_quest, dict):
+            story_text = story_quest.get('text') or 'Активно сюжетное задание.'
+            lines.append(f' Сюжет: {story_text}')
         if player.quest is None:
             quest_id = next_quest(player)
             if quest_id:
@@ -711,6 +715,10 @@ def elder_dialog_screen(stdscr, state, elder):
         else:
             put(stdscr, 7, 2, 'Экономические данные деревни пока недоступны.', curses.A_DIM)
         put(stdscr, 10, 2, '[v] Состояние и экономика деревни')
+        story_quest = getattr(state.get('player'), 'story_quest', None)
+        if isinstance(story_quest, dict):
+            story_text = story_quest.get('text') or 'Активно сюжетное задание.'
+            put(stdscr, 11, 2, f'Сюжет: {story_text}')
         if state.get('player') and state['player'].quest is None:
             quest_id = next_quest(state['player'])
             if quest_id:
