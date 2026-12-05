@@ -454,6 +454,8 @@ class NetworkScreens:
         s.quest_action = lambda state: self._result('trade', action='quest')
         s.craft_recipe = lambda state, recipe: self._result('craft', recipe=recipe)
         s.craft_food = s.craft_recipe
+        s.build_station = lambda state, station, dx, dy: self._result(
+            'build', station=station, dx=dx, dy=dy)
 
         def use_item(state, item):
             player = state['player']
