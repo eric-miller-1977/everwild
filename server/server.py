@@ -75,22 +75,6 @@ from trading import (buy_potion, craft_food, quest_action, sell_item,
 from village_sim import (PROFESSION_NAMES, advance_day_clock,
                          advance_village_production, update_villagers)
 
-_all_livestock = husbandry.owned_livestock
-
-
-def _my_livestock(state):
-    """Животные конкретного игрока (у общего состояния без аккаунта — все)."""
-    account = getattr(state['player'], 'account', None)
-    animals = _all_livestock(state)
-    if account is None:
-        return animals
-    return [a for a in animals if getattr(a, 'owner_account', None) == account]
-
-
-# Функции husbandry обращаются к owned_livestock через модуль, поэтому подмена
-# делает ферму личной у каждого игрока без правки husbandry.py.
-husbandry.owned_livestock = _my_livestock
-
 PROTOCOL_VERSION = 1
 MAX_LINE = 64 * 1024
 MAX_NAME = 20
@@ -254,6 +238,15 @@ class Session:
     def say(self, text):
         self.view['log'].append(text)
 
+    def _close_writer(self):
+        """Mark the session closed and release its transport immediately."""
+        self.closed = True
+        try:
+            self.writer.close()
+        except (OSError, RuntimeError):
+            log.debug('%s: writer.close() failed during shutdown', self.name,
+                      exc_info=True)
+
     def send(self, obj):
         if self.closed:
             return
@@ -271,10 +264,9 @@ class Session:
                 profiler.observe('writer_write', time.perf_counter() - started)
             if self.writer.transport.get_write_buffer_size() > 4 * 1024 * 1024:
                 log.warning('%s: клиент не успевает читать, отключаю', self.name)
-                self.closed = True
-                self.writer.close()
+                self._close_writer()
         except (ConnectionError, RuntimeError):
-            self.closed = True
+            self._close_writer()
 
 
 class GameServer:
@@ -880,7 +872,7 @@ class GameServer:
 
     # ---------- Ферма ----------
     def livestock_data(self, s):
-        animals = husbandry.owned_livestock(s.view)
+        animals = husbandry.owned_livestock(s.view, account=s.name)
         return {'t': 'livestock', 'max': MAX_LIVESTOCK,
                 'gold': s.player.gold, 'hay': s.player.inventory.count('hay'),
                 'prices': {k: {'name': v['name'], 'price': v['price']}
@@ -897,7 +889,7 @@ class GameServer:
             s.say('Животными можно управлять только на поверхности.')
             return
         action = msg.get('action', 'list')
-        animals = husbandry.owned_livestock(s.view)
+        animals = husbandry.owned_livestock(s.view, account=s.name)
         index = msg.get('index')
         animal = (animals[index] if isinstance(index, int) and not isinstance(index, bool)
                   and 0 <= index < len(animals) else None)
@@ -909,7 +901,7 @@ class GameServer:
                 other_players = [other.player for other in self.players_on(self.world)
                                  if other is not s and other.player.hp > 0]
                 result = husbandry.buy_livestock(
-                    s.view, kind, other_players=other_players)
+                    s.view, kind, other_players=other_players, account=s.name)
                 for e in self.world.entities:
                     if id(e) not in known and e.kind == 'livestock':
                         e.owner_account = s.name
@@ -917,11 +909,11 @@ class GameServer:
         elif action == 'feed' and animal:
             result = husbandry.feed_livestock(s.view, animal)
         elif action == 'feed_all':
-            result = husbandry.feed_all_livestock(s.view)
+            result = husbandry.feed_all_livestock(s.view, account=s.name)
         elif action == 'collect' and animal:
             result = husbandry.collect_livestock(s.view, animal)
         elif action == 'collect_all':
-            result = husbandry.collect_all_livestock(s.view)
+            result = husbandry.collect_all_livestock(s.view, account=s.name)
         if result:
             s.say(result)
         s.send(self.livestock_data(s))

@@ -68,7 +68,12 @@ def compute_visible(grid, px, py, radius):
 
 
 def bfs_path(grid, start, goal, blocked, max_dist=12):
-    """Return a shortest cardinal path as cells after start, or an empty list."""
+    """Return a shortest local cardinal path, or an empty list.
+
+    BFS is intentionally used for short NPC steps with uniform movement costs.
+    Long caravan routes use A* in caravans.py because roads have a lower
+    traversal cost and the route may end at any one of several market cells.
+    """
     if max(abs(goal[0] - start[0]), abs(goal[1] - start[1])) > max_dist:
         return []
     q = deque([(start, 0)])

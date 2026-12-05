@@ -335,3 +335,57 @@ def test_rate_limit_also_applies_to_unknown_commands(game, session):
 
     assert len(session.writer.messages) == 40
     assert all(message.get("t") == "error" for message in session.writer.messages)
+
+
+def test_owned_livestock_is_filtered_by_explicit_network_account(game):
+    alice = game.join("AliceFarm", FakeWriter(), 5, 5)
+    bob = game.join("BobFarm", FakeWriter(), 5, 5)
+    game.world.entities.clear()
+
+    alice_animal = server_module.entities.Entity(
+        10, 10, "c", "Корова Алисы", 5, (1, 1), kind="livestock",
+    )
+    alice_animal.owner_account = alice.name
+    bob_animal = server_module.entities.Entity(
+        11, 10, "c", "Корова Боба", 5, (1, 1), kind="livestock",
+    )
+    bob_animal.owner_account = bob.name
+    game.world.entities.extend((alice_animal, bob_animal))
+
+    assert server_module.husbandry.owned_livestock(alice.view) == [alice_animal]
+    assert server_module.husbandry.owned_livestock(
+        alice.view, account=bob.name,
+    ) == [bob_animal]
+    assert server_module.husbandry.owned_livestock(bob.view) == [bob_animal]
+
+
+def test_owned_livestock_keeps_single_player_net_id_compatibility(game):
+    player = server_module.Player(10, 10)
+    player.net_id = 7
+    local_animal = server_module.entities.Entity(
+        10, 11, "c", "Домашнее животное", 5, (1, 1), kind="livestock",
+    )
+    local_animal.owner_net_id = 7
+    other_animal = server_module.entities.Entity(
+        11, 11, "c", "Чужое животное", 5, (1, 1), kind="livestock",
+    )
+    other_animal.owner_net_id = 8
+    game.world.entities.clear()
+    game.world.entities.extend((local_animal, other_animal))
+    view = server_module.PlayerView(game.shared, player=player)
+
+    assert server_module.husbandry.owned_livestock(view) == [local_animal]
+
+
+def test_session_send_closes_writer_after_write_failure(game):
+    class BrokenWriter(FakeWriter):
+        def write(self, data):
+            raise ConnectionError("peer disconnected")
+
+    writer = BrokenWriter()
+    session = game.join("BrokenConnection", writer, 5, 5)
+
+    session.send({"t": "ping"})
+
+    assert session.closed
+    assert writer.closed

@@ -7,17 +7,27 @@ from entities import spawn
 LIVESTOCK_FEED_ID = 'hay'
 
 
-def owned_livestock(state):
+def owned_livestock(state, *, account=None):
     """Возвращает домашних животных текущего игрока на поверхности.
 
-    В одиночном режиме совместимость сохраняется: животные без сетевого
-    owner_net_id принадлежат единственному локальному игроку. В сетевом режиме
-    список фильтруется по player.net_id.
+    Для сетевых сессий используется явный account / player.account и поле
+    owner_account. В одиночном режиме сохраняется прежняя привязка через
+    owner_net_id (у локального игрока обычно None).
     """
-    world = state['world']
-    player_id = getattr(state['player'], 'net_id', None)
+    player = state['player']
+    if account is None:
+        account = getattr(player, 'account', None)
+
+    if account is not None:
+        return [
+            entity for entity in state['world'].entities
+            if entity.kind == 'livestock'
+            and getattr(entity, 'owner_account', None) == account
+        ]
+
+    player_id = getattr(player, 'net_id', None)
     return [
-        entity for entity in world.entities
+        entity for entity in state['world'].entities
         if entity.kind == 'livestock'
         and getattr(entity, 'owner_net_id', None) == player_id
     ]
@@ -87,7 +97,7 @@ def _free_animal_tile(world, player, village, other_players=()):
     return None
 
 
-def buy_livestock(state, livestock_id, *, other_players=()):
+def buy_livestock(state, livestock_id, *, other_players=(), account=None):
     """Покупает животное и размещает его на свободной клетке в деревне."""
     player = state['player']
     world = state['world']
@@ -96,7 +106,7 @@ def buy_livestock(state, livestock_id, *, other_players=()):
     cfg = LIVESTOCK.get(livestock_id)
     if cfg is None:
         return 'Неизвестный вид животного.'
-    animals = owned_livestock(state)
+    animals = owned_livestock(state, account=account)
     if len(animals) >= MAX_LIVESTOCK:
         return f'На ферме уже максимум животных: {MAX_LIVESTOCK}.'
     village = _player_village(world, player)
@@ -138,9 +148,9 @@ def feed_livestock(state, animal):
     return f'{cfg["name"]} накормлена. Продукция будет готова через {cfg["product_ticks"]} тиков.'
 
 
-def feed_all_livestock(state):
+def feed_all_livestock(state, *, account=None):
     """Кормит всех голодных животных, пока хватает сена."""
-    animals = [animal for animal in owned_livestock(state)
+    animals = [animal for animal in owned_livestock(state, account=account)
                if not animal.fed and not animal.product_ready]
     fed = 0
     for animal in animals:
@@ -175,9 +185,10 @@ def collect_livestock(state, animal):
     return f'Получено: {ITEMS[cfg["product"]]["name"].lower()} x{amount}.'
 
 
-def collect_all_livestock(state):
+def collect_all_livestock(state, *, account=None):
     """Собирает продукцию у всех животных, у которых она созрела."""
-    ready = [animal for animal in owned_livestock(state) if animal.product_ready]
+    ready = [animal for animal in owned_livestock(state, account=account)
+             if animal.product_ready]
     if not ready:
         return 'Пока нет готовой продукции.'
     totals = {}
