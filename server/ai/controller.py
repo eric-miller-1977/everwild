@@ -151,6 +151,7 @@ def decide_hostile_action(
             )
         ),
         memory_valid=blackboard.memory_valid,
+        memory_confidence=blackboard.memory_confidence,
         returning_home=getattr(npc, "ai_returning_home", False),
         outside_leash=home_distance > return_radius,
     )
