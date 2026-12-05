@@ -136,7 +136,7 @@ CRAFTING_STATIONS = {
                      cost={'wood': 4, 'stone': 2}),
     'workbench': dict(name='Верстак', range=1, glyph='🛠',
                       cost={'wood': 6, 'stone': 2}),
-    'forge': dict(name='Кузница', range=1, glyph='⚒',
+    'forge': dict(name='Кузница', range=1, glyph='⚒️',
                   cost={'board': 4, 'stone': 6, 'iron_ore': 3}),
 }
 
