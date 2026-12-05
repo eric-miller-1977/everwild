@@ -820,6 +820,8 @@ def world_tick(state):
                     bfs_step=path_budget.for_npc(m, livestock_walkable),
                 )
                 step = decision.step
+                if step is None and decision.state != 'graze':
+                    step = _livestock_step(m, lvl, occupied, player)
         elif uses_shared_ai:
             decision = decide_npc_action(
                 m, visible, grid, occupied, tick,
@@ -854,6 +856,8 @@ def world_tick(state):
                 bfs_step=path_budget.for_npc(m, pen_walkable),
             )
             step = decision.step
+            if step is None and decision.state != 'graze':
+                step = _penned_animal_step(m, lvl, occupied)
         else:
             chance = PATROL_CHANCE if m.kind == 'enemy' else PATROL_CHANCE * 1.4
             if RNG.random() > chance:
