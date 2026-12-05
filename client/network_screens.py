@@ -33,6 +33,54 @@ class NetworkWindow:
         return key
 
 
+class ModalSession:
+    """Own the shared lifecycle of one network-backed modal screen.
+
+    Screens keep their own rendering and input loops. This context manager
+    centralizes activation, snapshot refresh, message pumping, and input
+    restoration so every modal follows the same open/close contract.
+    """
+
+    def __init__(self, screens, window):
+        self.screens = screens
+        self.client = screens.client
+        self.window = window
+        self.previous_window = None
+        self.previous_active = False
+        self._restored = False
+
+    def __enter__(self):
+        self.previous_window = getattr(self.client, '_modal_window', None)
+        self.previous_active = self.screens.active
+        self.client._modal_window = self.window
+        self.screens.active = True
+        try:
+            self.screens.refresh()
+        except BaseException:
+            self._restore()
+            raise
+        return NetworkWindow(self.client, self.window)
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        try:
+            if exc_type is None:
+                self.client.pump_messages()
+                self.screens.refresh()
+        finally:
+            self._restore()
+        return False
+
+    def _restore(self):
+        if self._restored:
+            return
+        self._restored = True
+        self.screens.active = self.previous_active
+        self.client._modal_window = self.previous_window
+        restore_input = getattr(self.client, 'restore_modal_input', None)
+        if restore_input is not None:
+            restore_input()
+
+
 class NetworkScreens:
     def __init__(self, client):
         import config
@@ -617,33 +665,23 @@ class NetworkScreens:
         return False
 
     def run(self, scr, kind):
-        # The full screen snapshot is intentionally lazy: the ordinary map
-        # renderer has its own compact state and does not need this object graph.
-        previous_modal_window = getattr(self.client, '_modal_window', None)
-        self.client._modal_window = scr
-        self.active = True
-        try:
-            self.refresh()
-            win = NetworkWindow(self.client, scr)
-            # Modal screens may block in getch(); NetworkWindow pumps messages,
-            # and Client refreshes this snapshot while the modal is active.
-            if kind == 'inventory':
-                self.screens.inventory_screen(win, self.state)
-            elif kind == 'cooking':
-                self.screens.cooking_screen(win, self.state)
-            elif kind == 'skills':
-                self.screens.skills_screen(win, self.state)
-            elif kind == 'livestock':
+        # Keep screen-specific behavior in the original screen functions; only
+        # their lifecycle is shared here.
+        handlers = {
+            'inventory': self.screens.inventory_screen,
+            'cooking': self.screens.cooking_screen,
+            'skills': self.screens.skills_screen,
+            'livestock': self.screens.livestock_screen,
+            'interact': self.screens.interaction_screen,
+        }
+        handler = handlers.get(kind)
+        if handler is None:
+            return None
+
+        with ModalSession(self, scr) as window:
+            # The livestock page needs an authoritative server list; other
+            # screens can render immediately from the initial snapshot.
+            if kind == 'livestock':
                 self.perform('livestock', action='list')
                 self.refresh()
-                self.screens.livestock_screen(win, self.state)
-            elif kind == 'interact':
-                self.screens.interaction_screen(win, self.state)
-            self.client.pump_messages()
-            self.refresh()
-        finally:
-            self.active = False
-            self.client._modal_window = previous_modal_window
-            restore_input = getattr(self.client, 'restore_modal_input', None)
-            if restore_input is not None:
-                restore_input()
+            return handler(window, self.state)
