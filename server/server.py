@@ -296,9 +296,9 @@ class GameServer:
         return [s for s in self.sessions.values() if s.level is lvl]
 
     def occupied(self, lvl, exclude=None):
-        cells = {(e.x, e.y) for e in lvl.entities if e.hp > 0}
-        cells |= {(s.player.x, s.player.y) for s in self.players_on(lvl)
-                  if s.player.hp > 0 and s is not exclude}
+        cells = VersionedSet((e.x, e.y) for e in lvl.entities if e.hp > 0)
+        cells.update((s.player.x, s.player.y) for s in self.players_on(lvl)
+                     if s.player.hp > 0 and s is not exclude)
         return cells
 
     def free_cell_near(self, lvl, x, y, exclude=None):
@@ -1144,7 +1144,7 @@ class GameServer:
         """Один шаг существ уровня: срочные цели обрабатываются сразу, фоновые — по расписанию."""
         grid = lvl.grid
         alive = [s for s in group if s.player.hp > 0]
-        occupied = VersionedSet(self.occupied(lvl))
+        occupied = self.occupied(lvl)
         tick = self.shared.get('clock', 0)
         path_budget = PathfindingBudget(
             bfs_step,
