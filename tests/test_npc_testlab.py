@@ -64,7 +64,7 @@ def test_survive_policy_increases_distance_from_a_hostile_when_low_on_health():
         x=2, y=2, hp=2, maxhp=20, entities=[hostile(3, 2)],
     )
 
-    action = choose_agent_action(state, "survive", __import__("random").Random(1))
+    action = choose_agent_action(state, "survive", random.Random(1))
 
     assert action == {"t": "move", "dx": -1, "dy": 0}
 
