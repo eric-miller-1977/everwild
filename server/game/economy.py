@@ -66,7 +66,8 @@ class VillageEconomy:
         self.consumption_totals = {}
         self.transfer_totals = {}
         self.expenses = {}
-        self.ledger = deque(maxlen=100)
+        # Keep a useful recent audit trail without allowing unbounded growth.
+        self.ledger = deque(maxlen=500)
 
         # Отдельный загон для каждого вида скота.
         # self.pen оставлен как совместимый ярлык первого построенного загона.

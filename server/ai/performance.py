@@ -4,6 +4,155 @@ from time import perf_counter
 from .states import ATTACK, CHASE, FLEE, INVESTIGATE, RETURN
 
 
+class VersionedSet(set):
+    """A set whose generation changes whenever its contents may change."""
+
+    def __init__(self, iterable=()):
+        super().__init__(iterable)
+        self.version = 0
+
+    def add(self, value):
+        if value not in self:
+            super().add(value)
+            self.version += 1
+
+    def discard(self, value):
+        if value in self:
+            super().discard(value)
+            self.version += 1
+
+    def remove(self, value):
+        super().remove(value)
+        self.version += 1
+
+    def pop(self):
+        value = super().pop()
+        self.version += 1
+        return value
+
+    def clear(self):
+        if self:
+            super().clear()
+            self.version += 1
+
+    def update(self, *others):
+        for other in others:
+            for value in other:
+                self.add(value)
+
+    def difference_update(self, *others):
+        for other in others:
+            for value in set(other):
+                self.discard(value)
+
+    def intersection_update(self, *others):
+        keep = set(self)
+        for other in others:
+            keep.intersection_update(other)
+        for value in tuple(self):
+            if value not in keep:
+                self.discard(value)
+
+    def symmetric_difference_update(self, other):
+        for value in set(other):
+            if value in self:
+                self.discard(value)
+            else:
+                self.add(value)
+
+    def __ior__(self, other):
+        self.update(other)
+        return self
+
+    def __iand__(self, other):
+        self.intersection_update(other)
+        return self
+
+    def __isub__(self, other):
+        self.difference_update(other)
+        return self
+
+    def __ixor__(self, other):
+        self.symmetric_difference_update(other)
+        return self
+
+
+class OccupancyView:
+    """Read-only occupancy with include/exclude overlays over a versioned set."""
+
+    def __init__(self, base, *, excluded=(), included=()):
+        if isinstance(base, OccupancyView):
+            self.base = base.base
+            excluded = (base.excluded | frozenset(excluded)) - frozenset(included)
+            included = (base.included | frozenset(included)) - excluded
+        else:
+            self.base = base
+            excluded = frozenset(excluded)
+            included = frozenset(included) - excluded
+        self.excluded = frozenset(excluded)
+        self.included = frozenset(included)
+
+    @property
+    def version(self):
+        return (
+            id(self.base), getattr(self.base, "version", None),
+            self.excluded, self.included,
+        )
+
+    def __contains__(self, cell):
+        if cell in self.included:
+            return True
+        if cell in self.excluded:
+            return False
+        return cell in self.base
+
+    def __iter__(self):
+        for cell in self.base:
+            if cell not in self.excluded and cell not in self.included:
+                yield cell
+        for cell in self.included:
+            if cell not in self.base:
+                yield cell
+
+    def __len__(self):
+        return len(self.base) - sum(cell in self.base for cell in self.excluded) + sum(
+            cell not in self.base for cell in self.included
+        )
+
+
+def without_occupancy_cells(occupied, *cells):
+    if isinstance(occupied, (VersionedSet, OccupancyView)):
+        return OccupancyView(occupied, excluded=cells)
+    blocked = set(occupied)
+    blocked.difference_update(cells)
+    return blocked
+
+
+def with_occupancy_cells(occupied, *cells):
+    if isinstance(occupied, (VersionedSet, OccupancyView)):
+        return OccupancyView(occupied, included=cells)
+    blocked = set(occupied)
+    blocked.update(cells)
+    return blocked
+
+
+def _blocked_cache_token(blocked):
+    if isinstance(blocked, OccupancyView):
+        # Fresh views over the same base generation and overlays share a key.
+        return ("view", blocked.version)
+    version = getattr(blocked, "version", None)
+    if version is not None:
+        try:
+            hash(version)
+        except TypeError:
+            pass
+        else:
+            return ("version", id(blocked), version)
+    # Generic callers get exact deduplication. Production uses occupancy views,
+    # so this O(N) fallback is off the hot path.
+    return ("snapshot", frozenset(blocked))
+
+
 class PathfindingBudget:
     """Per-level path query budget with exact-input, per-tick deduplication.
 
@@ -26,12 +175,24 @@ class PathfindingBudget:
         self._cache = {}
 
     def step(self, grid, start, goal, blocked, max_dist=12):
+        start, goal = tuple(start), tuple(goal)
+        # Occupancy changes as NPCs move during a tick. Keep the cache key
+        # independent of the potentially-large blocked set, then validate the
+        # cached first step against current occupancy before reusing it.
         key = (
-            id(grid), tuple(start), tuple(goal), frozenset(blocked), int(max_dist),
+            "step", id(grid), start, goal, _blocked_cache_token(blocked),
+            int(max_dist),
         )
-        if key in self._cache:
-            self.cache_hits += 1
-            return self._cache[key]
+        cached = self._cache.get(key)
+        if cached is not None:
+            dx, dy = cached
+            next_cell = (start[0] + dx, start[1] + dy)
+            adjacent = abs(dx) + abs(dy) == 1
+            if adjacent and (next_cell == goal or next_cell not in blocked):
+                self.cache_hits += 1
+                return cached
+            self._cache.pop(key, None)
+
         if self.requests >= self.max_requests:
             self.budget_skips += 1
             return None
@@ -43,7 +204,8 @@ class PathfindingBudget:
         finally:
             self.elapsed_ms += (perf_counter() - started) * 1000.0
         self.requests += 1
-        self._cache[key] = result
+        if result is not None:
+            self._cache[key] = result
         return result
 
     def step_for_npc(
@@ -93,12 +255,36 @@ class PathfindingBudget:
             return None
         if self._bfs_path is None:
             return self.step(grid, start, goal, blocked_now, max_dist=max_dist)
-        blocked_key = frozenset(blocked)
-        key = (id(grid), start, goal, blocked_key, int(max_dist))
-        if key in self._cache:
-            self.cache_hits += 1
-            path = list(self._cache[key] or ())
-        else:
+        # Do not hash the complete occupancy set for every path request.
+        # A cached route is reusable if every remaining cell is still legal;
+        # newly opened shortcuts need not invalidate a still-valid route.
+        key = (
+            "path", id(grid), start, goal, _blocked_cache_token(blocked),
+            int(max_dist),
+        )
+        cached_path = self._cache.get(key)
+        path = list(cached_path) if cached_path else None
+        if path is not None:
+            previous = start
+            valid = True
+            for cell in path:
+                adjacent = (
+                    abs(cell[0] - previous[0]) + abs(cell[1] - previous[1]) == 1
+                )
+                if (not adjacent
+                        or (cell != goal and cell in blocked_now)
+                        or (walkable is not None and not walkable(grid, *cell))):
+                    valid = False
+                    break
+                previous = cell
+            valid = valid and previous == goal
+            if valid:
+                self.cache_hits += 1
+            else:
+                self._cache.pop(key, None)
+                path = None
+
+        if path is None:
             if self.requests >= self.max_requests:
                 self.budget_skips += 1
                 return None
@@ -110,7 +296,8 @@ class PathfindingBudget:
             finally:
                 self.elapsed_ms += (perf_counter() - started) * 1000.0
             self.requests += 1
-            self._cache[key] = tuple(path)
+            if path:
+                self._cache[key] = tuple(path)
         npc.ai_cached_path_goal = goal
         npc.ai_cached_path_from = start
         npc.ai_cached_path_max_dist = max_dist

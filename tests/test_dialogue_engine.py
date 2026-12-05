@@ -110,3 +110,50 @@ def test_invalid_dialogue_id_is_rejected():
 def test_choice_from_unknown_node_is_rejected():
     with pytest.raises(ValueError, match="unknown dialogue node"):
         choose("elder", "missing", "goodbye")
+
+
+
+def test_dialogue_cache_reloads_after_file_mtime_changes(tmp_path, monkeypatch):
+    import json
+    import os
+    import dialogue_engine
+
+    path = tmp_path / "editable.json"
+    payload = {
+        "id": "editable", "start": "greeting",
+        "nodes": {"greeting": {"text": "old text", "choices": []}},
+    }
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    monkeypatch.setattr(dialogue_engine, "_DIALOGUE_DIR", tmp_path)
+    monkeypatch.delenv("EVERWILD_RELOAD_DIALOGUES", raising=False)
+    dialogue_engine.load_dialogue.cache_clear()
+
+    assert dialogue_engine.load_dialogue("editable")["nodes"]["greeting"]["text"] == "old text"
+
+    payload["nodes"]["greeting"]["text"] = "new text"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    stat = path.stat()
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+
+    assert dialogue_engine.load_dialogue("editable")["nodes"]["greeting"]["text"] == "new text"
+    dialogue_engine.load_dialogue.cache_clear()
+
+
+def test_dialogue_reload_environment_flag_bypasses_cache(tmp_path, monkeypatch):
+    import json
+    import dialogue_engine
+
+    path = tmp_path / "live.json"
+    payload = {
+        "id": "live", "start": "greeting",
+        "nodes": {"greeting": {"text": "first", "choices": []}},
+    }
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    monkeypatch.setattr(dialogue_engine, "_DIALOGUE_DIR", tmp_path)
+    monkeypatch.setenv("EVERWILD_RELOAD_DIALOGUES", "1")
+
+    assert dialogue_engine.load_dialogue("live")["nodes"]["greeting"]["text"] == "first"
+    payload["nodes"]["greeting"]["text"] = "second"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    assert dialogue_engine.load_dialogue("live")["nodes"]["greeting"]["text"] == "second"
+    dialogue_engine.load_dialogue.cache_clear()

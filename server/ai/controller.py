@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 
 from .states import ATTACK, CHASE, FLEE, IDLE, INVESTIGATE, PATROL, RETURN
+from .performance import without_occupancy_cells, with_occupancy_cells
 from .blackboard import build_blackboard
 from .transitions import transition
 from .utility import choose_hostile_goal
@@ -72,8 +73,7 @@ def _patrol_action(npc, grid, occupied, *, walkable, bfs_step, patrol_radius, ti
     if not route:
         transition(npc, IDLE, "no valid behavior available", tick=tick)
         return Decision(IDLE)
-    blocked = set(occupied)
-    blocked.discard((npc.x, npc.y))
+    blocked = without_occupancy_cells(occupied, (npc.x, npc.y))
     start_index = int(getattr(npc, "ai_patrol_index", 0)) % len(route)
     for offset in range(len(route)):
         index = (start_index + offset) % len(route)
@@ -101,8 +101,7 @@ def _return_action(npc, grid, occupied, *, walkable, bfs_step,
             npc, grid, occupied, walkable=walkable, bfs_step=bfs_step,
             patrol_radius=patrol_radius, tick=tick,
         )
-    blocked = set(occupied)
-    blocked.discard((npc.x, npc.y))
+    blocked = without_occupancy_cells(occupied, (npc.x, npc.y))
     step = bfs_step(grid, (npc.x, npc.y), home, blocked, max_dist=32)
     transition(npc, RETURN, "returning to home position", tick=tick)
     return Decision(RETURN, step=step)
@@ -131,8 +130,7 @@ def decide_hostile_action(
     it was observed; it never stores or receives private client state.
     """
     position = (npc.x, npc.y)
-    occupied = set(occupied)
-    occupied.discard(position)
+    occupied = without_occupancy_cells(occupied, position)
     blackboard = build_blackboard(
         npc, visible_target, tick, memory_ticks,
     )
@@ -167,7 +165,7 @@ def decide_hostile_action(
     if goal.state == CHASE:
         target_pos = blackboard.visible_target_position
         transition(npc, CHASE, goal.reason, tick=tick)
-        blocked = occupied | {target_pos}
+        blocked = with_occupancy_cells(occupied, target_pos)
         step = bfs_step(grid, position, target_pos, blocked, max_dist=12)
         return Decision(CHASE, step=step, target=visible_target, reason=goal.reason)
 
@@ -205,8 +203,7 @@ def decide_wildlife_action(
     """Choose a grazing, foraging, wandering, or fleeing action for wildlife."""
     from .states import FLEE, GRAZE, SEEK_FOOD, WANDER
     position = (npc.x, npc.y)
-    occupied = set(occupied)
-    occupied.discard(position)
+    occupied = without_occupancy_cells(occupied, position)
 
     if visible_threat is not None:
         threat_pos = (visible_threat.x, visible_threat.y)
@@ -309,8 +306,7 @@ def decide_flee_action(npc, visible_threat, grid, occupied, *,
         transition(npc, IDLE, "no valid behavior available", tick=tick)
         return Decision(IDLE)
 
-    blocked = set(occupied)
-    blocked.discard((npc.x, npc.y))
+    blocked = without_occupancy_cells(occupied, (npc.x, npc.y))
     options = []
     for step in ((1, 0), (-1, 0), (0, 1), (0, -1)):
         nx, ny = npc.x + step[0], npc.y + step[1]

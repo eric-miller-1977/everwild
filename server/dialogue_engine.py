@@ -2,23 +2,51 @@
 from __future__ import annotations
 
 import json
+import os
 from functools import lru_cache
 from pathlib import Path
 
 _DIALOGUE_DIR = Path(__file__).resolve().parent / "dialogues"
 
 
-@lru_cache(maxsize=32)
-def load_dialogue(dialogue_id: str) -> dict:
-    """Load one dialogue definition from the server/dialogues directory."""
-    if not isinstance(dialogue_id, str) or not dialogue_id.isidentifier():
-        raise ValueError("invalid dialogue id")
-    path = _DIALOGUE_DIR / f"{dialogue_id}.json"
+def _read_dialogue(path: Path, dialogue_id: str) -> dict:
     with path.open(encoding="utf-8") as stream:
         data = json.load(stream)
     if data.get("id") != dialogue_id:
         raise ValueError("dialogue id does not match its file")
     return data
+
+
+@lru_cache(maxsize=32)
+def _load_dialogue_cached(path_text: str, dialogue_id: str,
+                          mtime_ns: int, size: int) -> dict:
+    """Cache one file version; mtime/size changes naturally invalidate it."""
+    return _read_dialogue(Path(path_text), dialogue_id)
+
+
+def load_dialogue(dialogue_id: str) -> dict:
+    """Load a dialogue, reloading edited JSON files during development.
+
+    Set EVERWILD_RELOAD_DIALOGUES=1 to bypass caching on every read. Otherwise
+    the cache is keyed by path, nanosecond mtime, and file size, so editing a
+    dialogue does not require restarting the server.
+    """
+    if not isinstance(dialogue_id, str) or not dialogue_id.isidentifier():
+        raise ValueError("invalid dialogue id")
+    path = (_DIALOGUE_DIR / f"{dialogue_id}.json").resolve()
+    reload_enabled = os.environ.get("EVERWILD_RELOAD_DIALOGUES", "").strip().lower()
+    if reload_enabled in {"1", "true", "yes", "on"}:
+        _load_dialogue_cached.cache_clear()
+        return _read_dialogue(path, dialogue_id)
+    stat = path.stat()
+    return _load_dialogue_cached(
+        str(path), dialogue_id, stat.st_mtime_ns, stat.st_size,
+    )
+
+
+# Preserve the familiar cache invalidation hook for tests and tooling.
+load_dialogue.cache_clear = _load_dialogue_cached.cache_clear
+load_dialogue.cache_info = _load_dialogue_cached.cache_info
 
 
 def _choice_visible(choice: dict, context: dict | None) -> bool:

@@ -11,7 +11,9 @@ from mechanics import (angle_of, bfs_path, bfs_step, entity_at, has_los, hit, in
                        melee_cells, melee_target, ray_path, ring_cells, walkable)
 from worldgen import generate_world
 from ai.controller import decide_npc_action, perceive_target
-from ai.performance import PathfindingBudget, rotated_entities, should_update_npc
+from ai.performance import (
+    PathfindingBudget, VersionedSet, rotated_entities, should_update_npc,
+)
 from data import WILDLIFE_PROFILES
 from village_sim import (advance_day_clock, advance_village_production,
                           initialize_villages, update_villagers)
@@ -746,7 +748,7 @@ def world_tick(state):
     advance_village_production(state)
     player, lvl = state['player'], state['current']
     grid = lvl.grid
-    occupied = {(e.x, e.y) for e in lvl.entities}
+    occupied = VersionedSet((e.x, e.y) for e in lvl.entities)
     occupied.add((player.x, player.y))
     tick = state['clock']
     path_budget = PathfindingBudget(
