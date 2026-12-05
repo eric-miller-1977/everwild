@@ -109,9 +109,10 @@ class Net:
                     self.inbox.put(json.loads(line))
                 except json.JSONDecodeError:
                     pass
-        except OSError:
+        except (OSError, UnicodeDecodeError):
             pass
-        self.inbox.put({'t': '_closed'})
+        finally:
+            self.inbox.put({'t': '_closed'})
 
     def send(self, **msg):
         data = (json.dumps(msg, ensure_ascii=False) + '\n').encode()
@@ -215,7 +216,9 @@ class Client:
             if m.get('req_id') is not None:
                 self._acked_requests.add(m['req_id'])
         elif t == 'log':
-            for line in m['lines']:
+            if self._action_events is not None:
+                self._action_events.append({'t': 'log', 'lines': list(m.get('lines') or [])})
+            for line in m.get('lines') or []:
                 self.add_log(line)
         elif t == 'chat':
             self.add_log(f'<{m["from"]}> {m["text"]}')
@@ -426,6 +429,9 @@ class Client:
             scr, state, self.palette, overlay, refresh=False,
         )
 
+        # Compact controls/status line; the event journal occupies the bottom rows.
+        mode_hint = 'ПОГИБ: r — возродиться' if state['player'].hp <= 0 else HELP
+        self.put(scr, 0, 0, mode_hint, curses.A_DIM)
         # Keep the input cursor visible by following the tail of long messages.
         if self.chat is not None:
             visible = (self.chat + '_')[-max(1, w - 3):]
