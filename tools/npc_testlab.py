@@ -8,6 +8,7 @@ server process.
 import argparse
 from collections import defaultdict, deque
 import json
+import math
 import random
 import socket
 import statistics
@@ -192,9 +193,7 @@ def choose_agent_action(state, policy, rng, retreat_threshold=0.35):
         hp, max_hp = me.get("hp"), me.get("maxhp")
         if (isinstance(hp, (int, float)) and isinstance(max_hp, (int, float))
                 and max_hp > 0 and hp / max_hp <= retreat_threshold):
-            retreat = _flee_action(state, walkable, occupied)
-            if retreat is not None:
-                return retreat
+            return _flee_action(state, walkable, occupied)
 
     return _engage_action(state, walkable, occupied)
 
@@ -306,10 +305,7 @@ class ObservationMetrics:
 
     def summary(self, elapsed_seconds, policy, actions_sent, errors):
         intervals = sorted(self.state_intervals_ms)
-        p95 = (
-            intervals[max(0, int(0.95 * len(intervals) + 0.999999) - 1)]
-            if intervals else None
-        )
+        p95 = intervals[max(0, math.ceil(0.95 * len(intervals)) - 1)] if intervals else None
         return {
             "policy": policy,
             "elapsed_seconds": round(elapsed_seconds, 3),
@@ -356,6 +352,7 @@ def run_testlab(args):
     buffer = bytearray()
     welcomed = False
 
+    args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("w", encoding="utf-8") as log_stream:
         with socket.create_connection((args.host, args.port), timeout=5.0) as sock:
             sock.settimeout(1.0)
@@ -406,6 +403,10 @@ def run_testlab(args):
                         welcomed = True
                     elif kind == "error":
                         server_errors += 1
+                        if not welcomed:
+                            raise RuntimeError(
+                                message.get("text") or "server rejected the hello message"
+                            )
                     elif kind == "state":
                         metrics.observe(message, time.monotonic())
                         tick = message.get("tick")
@@ -428,6 +429,8 @@ def run_testlab(args):
                 if len(buffer) > MAX_LINE_BYTES:
                     raise RuntimeError("server line exceeded the 64 KiB protocol limit")
 
+        if not welcomed:
+            raise RuntimeError("connection closed before the welcome handshake completed")
         elapsed = time.monotonic() - started_at
         summary = metrics.summary(elapsed, args.policy, actions_sent, server_errors)
         summary["welcomed"] = welcomed
