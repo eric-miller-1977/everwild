@@ -397,7 +397,10 @@ class GameServer:
         ents = [{
             'x': e.x, 'y': e.y, 'ch': e.char, 'name': e.name,
             'hp': e.hp, 'maxhp': e.maxhp, 'kind': e.kind,
-            'att': e.attitude, 'job': getattr(e, 'profession', None),
+            'att': ('owned' if e.kind == 'livestock' and getattr(e, 'owner_account', None) == s.name
+                    else 'neutral' if e.kind == 'livestock' else e.attitude),
+            'mine': bool(e.kind == 'livestock' and getattr(e, 'owner_account', None) == s.name),
+            'job': getattr(e, 'profession', None),
             'profession_name': getattr(e, 'profession_name', None),
             'current_task': getattr(e, 'current_task', None),
             'elder': bool(getattr(e, 'elder', False)),
@@ -435,7 +438,7 @@ class GameServer:
                   for o in self.players_on(lvl)
                   if o is not s and (o.player.x, o.player.y) in vis]
         quest = None
-        if p.quest:
+        if p.quest in QUESTS:
             sync_quest_progress(p)
             q = QUESTS[p.quest]
             quest = {'id': p.quest, 'text': q['text'], 'target': q['target'],
@@ -898,7 +901,10 @@ class GameServer:
             kind = msg.get('kind')
             if kind in LIVESTOCK:
                 known = {id(e) for e in self.world.entities}
-                result = husbandry.buy_livestock(s.view, kind)
+                other_players = [other.player for other in self.players_on(self.world)
+                                 if other is not s and other.player.hp > 0]
+                result = husbandry.buy_livestock(
+                    s.view, kind, other_players=other_players)
                 for e in self.world.entities:
                     if id(e) not in known and e.kind == 'livestock':
                         e.owner_account = s.name
