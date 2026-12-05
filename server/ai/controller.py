@@ -9,6 +9,7 @@ from .performance import without_occupancy_cells, with_occupancy_cells
 from .blackboard import build_blackboard
 from .transitions import transition
 from .utility import choose_hostile_goal, choose_wildlife_goal
+from .needs import update_hunger
 
 
 @dataclass(frozen=True)
@@ -220,6 +221,7 @@ def decide_wildlife_action(
     blackboard = build_blackboard(
         npc, remembered_threat, tick, flee_ticks,
     )
+    hunger = update_hunger(npc, tick)
     if (blackboard.last_known_position is not None
             and not blackboard.memory_valid):
         npc.ai_last_seen_position = None
@@ -235,6 +237,7 @@ def decide_wildlife_action(
         memory_confidence=blackboard.memory_confidence,
         on_forage=on_forage,
         grazing_active=grazing_active,
+        hunger=hunger,
     )
 
     if goal.state == FLEE:

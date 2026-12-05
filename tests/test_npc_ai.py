@@ -16,6 +16,7 @@ from entities import Level, Player, spawn  # noqa: E402
 from logic import monsters_turn  # noqa: E402
 from mechanics import bfs_step, has_los, in_reach, walkable  # noqa: E402
 from ai.utility import choose_wildlife_goal  # noqa: E402
+from ai.needs import update_hunger  # noqa: E402
 
 
 class Actor:
@@ -151,6 +152,32 @@ def test_wildlife_utility_selects_graze_wander_and_seek_food():
         threat_memory_valid=False, memory_confidence=0.0,
         on_forage=False, grazing_active=False,
     ).state == "seek_food"
+
+
+def test_wildlife_hunger_recovers_while_grazing_and_rises_while_active():
+    rabbit = Actor(4, 3)
+    rabbit.ai_hunger = 1.0
+    rabbit.ai_needs_tick = 10
+    rabbit.ai_state = "graze"
+    rabbit.ai_graze_until = 14
+
+    assert update_hunger(rabbit, 12) == 0.5
+
+    rabbit.ai_state = "wander"
+    assert abs(update_hunger(rabbit, 22) - 0.7) < 1e-12
+
+
+def test_wildlife_hunger_changes_grazing_and_exploration_priority():
+    rabbit = Actor(4, 3)
+    rabbit.ai_hunger = 0.2
+    rabbit.ai_needs_tick = 10
+
+    first = wildlife_decide(rabbit, None, 10)
+    later = wildlife_decide(rabbit, None, 30)
+
+    assert first.state == "wander"
+    assert later.state == "graze"
+    assert abs(rabbit.ai_hunger - 0.6) < 1e-12
 
 
 def test_rabbit_flees_from_nearby_visible_player():
