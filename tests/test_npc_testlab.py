@@ -104,3 +104,17 @@ def test_observation_metrics_ignore_duplicate_snapshots_for_the_same_tick():
     metrics.observe(state, 1.2)
 
     assert metrics.snapshot_count == 1
+
+
+def test_observation_metrics_keep_changed_snapshots_within_the_same_tick():
+    metrics = ObservationMetrics()
+    before = state_with_map(["aaa", "aaa"], entities=[hostile(2, 1, hp=8)])
+    after = state_with_map(["aaa", "aaa"], entities=[hostile(2, 1, hp=3)])
+
+    metrics.observe(before, 1.0)
+    metrics.observe(after, 1.1)
+    summary = metrics.summary(0.1, "engage", 1, 0)
+
+    assert summary["snapshots"] == 2
+    assert summary["observed_entity_hp_loss_events"] == 1
+    assert summary["observed_entity_hp_lost"] == 5
