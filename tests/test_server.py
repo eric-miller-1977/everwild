@@ -300,3 +300,14 @@ def test_client_and_server_protocol_documents_are_identical():
     server_protocol = (root / "server" / "PROTOCOL.md").read_text(encoding="utf-8")
 
     assert client_protocol == server_protocol
+
+
+
+def test_rate_limit_also_applies_to_unknown_commands(game, session):
+    session.writer.messages.clear()
+
+    for _ in range(41):
+        game.handle(session, {"t": "not_a_real_command"})
+
+    assert len(session.writer.messages) == 40
+    assert all(message.get("t") == "error" for message in session.writer.messages)
