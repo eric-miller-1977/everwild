@@ -56,10 +56,10 @@ from entities import Player
 from leveling import gain_xp, xp_to_next
 from logic import (MODE_EXPLORE, _advance_crops, _ambient_step, threats_near,
                    _livestock_ai_step, _normalize_crop_state, _share_wildlife_alarm,
-                   _penned_animal_step, aim_preview, ascend, descend,
+                   _penned_animal_ai_step, aim_preview, ascend, descend,
                    farm_plot, fertilize_plot, handle_kill, new_game,
                    open_chest, player_attack, use_item, use_tool,
-                   PATROL_CHANCE, LIVESTOCK_WANDER_CHANCE)
+                   PATROL_CHANCE)
 import husbandry
 import dialogue_engine
 from ai.controller import decide_npc_action, perceive_target
@@ -1221,9 +1221,7 @@ class GameServer:
                         continue
                     step = decision.step
                 elif m.kind == 'animal' and getattr(m, 'pen_bounds', None):
-                    if RNG.random() > LIVESTOCK_WANDER_CHANCE:
-                        continue
-                    step = _penned_animal_step(m, lvl, occupied)
+                    step = _penned_animal_ai_step(m, lvl, occupied, tick, path_budget)
                 else:
                     chance = PATROL_CHANCE if m.kind == 'enemy' else PATROL_CHANCE * 1.4
                     if RNG.random() > chance:
