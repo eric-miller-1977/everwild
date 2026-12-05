@@ -469,15 +469,15 @@ def test_single_player_combat_uses_shared_hostile_controller():
 
 
 def test_wildlife_alarm_reaches_nearby_members_of_the_same_species():
-    source = spawn(4, 3, "k")
-    nearby_rabbit = spawn(9, 3, "k")
-    distant_rabbit = spawn(12, 3, "k")
+    source = spawn(4, 7, "k")
+    nearby_rabbit = spawn(4, 13, "k")
+    distant_rabbit = spawn(12, 7, "k")
     nearby_deer = spawn(5, 7, "d")
-    player = Player(5, 3)
+    player = Player(4, 1)
     entities = [source, nearby_rabbit, distant_rabbit, nearby_deer]
 
     alerted = _share_wildlife_alarm(
-        entities, player, open_grid(), tick=20,
+        entities, player, open_grid(20, 20), tick=20,
     )
 
     assert alerted == 1
