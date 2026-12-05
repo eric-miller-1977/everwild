@@ -371,12 +371,11 @@ class NetworkScreens:
         for event in events:
             if not isinstance(event, dict):
                 continue
-            if event.get('t') == 'error':
+            if event.get('t') == 'result':
+                return str(event.get('text') or '')
+        for event in events:
+            if isinstance(event, dict) and event.get('t') == 'error':
                 return str(event.get('text') or 'Ошибка сервера.')
-            if event.get('t') == 'log':
-                lines = event.get('lines') or []
-                if lines:
-                    return str(lines[-1])
         return ''
 
     def _install_hooks(self):
