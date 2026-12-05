@@ -738,45 +738,56 @@ def _share_wildlife_alarm(entities, player, grid, tick):
 
     Only direct sightings create an alarm. A recipient's remembered alarm is
     deliberately not relayed, keeping this a bounded one-hop group reaction.
+    Spatial buckets keep local broadcasts cheap in larger populations.
     """
+    members_by_cell = {}
+    for entity in entities:
+        if entity.hp <= 0 or entity.kind != 'animal':
+            continue
+        species = getattr(entity, 'wildlife_profile', None)
+        profile = WILDLIFE_PROFILES.get(species)
+        if profile is None:
+            continue
+        radius = max(1, int(profile.get('alarm_radius', profile['flee_radius'])))
+        cell = (species, entity.x // radius, entity.y // radius)
+        members_by_cell.setdefault(cell, []).append(entity)
+
     sightings = []
     for source in entities:
         if source.hp <= 0 or source.kind != 'animal':
             continue
-        profile = WILDLIFE_PROFILES.get(
-            getattr(source, 'wildlife_profile', None),
-        )
+        species = getattr(source, 'wildlife_profile', None)
+        profile = WILDLIFE_PROFILES.get(species)
         if profile is None:
+            continue
+        distance = max(abs(source.x - player.x), abs(source.y - player.y))
+        if distance > SIGHT:
             continue
         visible, distance = perceive_target(
             source, (player,), grid, SIGHT, has_los,
         )
         if visible is None or distance > profile['flee_radius']:
             continue
-        sightings.append((
-            source,
-            source.wildlife_profile,
-            (visible.x, visible.y),
-            int(profile.get('alarm_radius', profile['flee_radius'])),
-        ))
+        radius = max(1, int(profile.get('alarm_radius', profile['flee_radius'])))
+        sightings.append((source, species, (visible.x, visible.y), radius))
 
     alerts = {}
-    for source, species, threat_position, alarm_radius in sightings:
-        for receiver in entities:
-            if (receiver is source or receiver.hp <= 0
-                    or receiver.kind != 'animal'
-                    or getattr(receiver, 'wildlife_profile', None) != species):
-                continue
-            distance = max(
-                abs(receiver.x - source.x),
-                abs(receiver.y - source.y),
-            )
-            if distance > alarm_radius:
-                continue
-            candidate = (distance, source.y, source.x, threat_position)
-            previous = alerts.get(receiver)
-            if previous is None or candidate[:3] < previous[:3]:
-                alerts[receiver] = candidate
+    for source, species, threat_position, radius in sightings:
+        bucket_x, bucket_y = source.x // radius, source.y // radius
+        for offset_y in (-1, 0, 1):
+            for offset_x in (-1, 0, 1):
+                cell = (species, bucket_x + offset_x, bucket_y + offset_y)
+                for receiver in members_by_cell.get(cell, ()):
+                    if receiver is source:
+                        continue
+                    if (abs(receiver.x - source.x) > radius
+                            or abs(receiver.y - source.y) > radius):
+                        continue
+                    candidate = (abs(receiver.x - source.x),
+                                 source.y, source.x, threat_position)
+                    previous = alerts.get(receiver)
+                    if previous is None or candidate[:3] < previous[:3]:
+                        alerts[receiver] = candidate
 
     for receiver, (_distance, _source_y, _source_x, threat_position) in alerts.items():
         last_seen_tick = getattr(receiver, 'ai_last_seen_tick', None)
