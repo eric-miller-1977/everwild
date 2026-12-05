@@ -268,6 +268,30 @@ def test_ping_and_chat_do_not_build_full_state_snapshots(game, session):
     assert not any(message.get("t") == "state" for message in session.writer.messages)
 
 
+def test_action_result_is_correlated_and_sent_before_ack(game, session, monkeypatch):
+    session.writer.messages.clear()
+    monkeypatch.setattr(
+        game, "act_wait",
+        lambda current, _message: current.view["log"].append("Действие выполнено."),
+    )
+
+    game.handle(session, {"t": "wait", "req_id": "Tester:9"})
+
+    result_index = next(
+        i for i, message in enumerate(session.writer.messages)
+        if message.get("t") == "result"
+    )
+    ack_index = next(
+        i for i, message in enumerate(session.writer.messages)
+        if message.get("ack") == "Tester:9"
+        or (message.get("t") == "ack" and message.get("req_id") == "Tester:9")
+    )
+    assert session.writer.messages[result_index] == {
+        "t": "result", "req_id": "Tester:9", "text": "Действие выполнено."
+    }
+    assert result_index < ack_index
+
+
 def test_tick_flushes_sessions_even_when_a_subsystem_fails(game, session, monkeypatch):
     session.writer.messages.clear()
 
