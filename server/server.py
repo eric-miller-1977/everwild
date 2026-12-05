@@ -240,6 +240,8 @@ class Session:
         self.dialogue_node = None
         self.dialogue_npc = None
         self.profiler = None
+        self.message_window = time.monotonic()
+        self.message_count = 0
 
     @property
     def player(self):
@@ -330,14 +332,18 @@ class GameServer:
         sid = self.next_id
         self.next_id += 1
         if name in self.offline:
-            player, lvl, ret = self.offline.pop(name)
+            saved = self.offline.pop(name)
+            player, lvl, ret = saved[:3]
+            seen = saved[3] if len(saved) > 3 else {}
         else:
             player, lvl, ret = Player(*self.world.player_start), self.world, None
+            seen = {}
         view = PlayerView(self.shared, player=player, current=lvl,
                           overworld_return=ret, mode=MODE_EXPLORE,
                           combat_turn=0, calm_turns=0, log=[])
         player.account = name
         s = Session(sid, name, writer, view, half_w, half_h)
+        s.seen = seen
         s.profiler = self.profiler
         player.x, player.y = self.free_cell_near(lvl, player.x, player.y)
         self.sessions[name] = s
@@ -348,7 +354,7 @@ class GameServer:
             del self.sessions[s.name]
             if s.player.hp <= 0:
                 s.player.hp = s.player.maxhp
-            self.offline[s.name] = (s.player, s.level, s.view['overworld_return'])
+            self.offline[s.name] = (s.player, s.level, s.view['overworld_return'], s.seen)
             self.broadcast({'t': 'info', 'text': f'{s.name} вышел из игры.'})
 
     def respawn(self, s):
@@ -523,6 +529,16 @@ class GameServer:
                 s.send({'t': 'ack', 'req_id': req_id})
             return
         now = time.monotonic()
+        if now - s.message_window >= 1.0:
+            s.message_window = now
+            s.message_count = 0
+        s.message_count += 1
+        if s.message_count > 40:
+            if req_id is not None:
+                s.send({'t': 'error', 'code': 'rate_limit', 'req_id': req_id,
+                        'text': 'Слишком много команд. Подожди секунду.'})
+                s.send({'t': 'ack', 'req_id': req_id})
+            return
         wait = COOLDOWN.get(kind, DEFAULT_COOLDOWN)
         elapsed = now - s.last_action.get(kind, 0)
         if kind not in ('chat', 'ping', 'resize') and elapsed < wait:
@@ -537,8 +553,11 @@ class GameServer:
             return
         s.last_action[kind] = now
         handler(s, msg)
-        s.dirty = True
-        self.flush(s, ack=req_id)
+        if kind not in ('ping', 'chat'):
+            s.dirty = True
+            self.flush(s, ack=req_id)
+        elif req_id is not None:
+            s.send({'t': 'ack', 'req_id': req_id})
 
     @staticmethod
     def _dir(msg):
@@ -562,7 +581,8 @@ class GameServer:
             s.half_h = max(5, min(MAX_HALF_H, half_h))
 
     def act_chat(self, s, msg):
-        text = str(msg.get('text', '')).strip()[:200]
+        text = ''.join(ch for ch in str(msg.get('text', ''))
+                       if ch.isprintable()).strip()[:200]
         if text:
             self.broadcast({'t': 'chat', 'from': s.name, 'text': text})
 
@@ -598,8 +618,11 @@ class GameServer:
     def act_attack(self, s, msg):
         if 'angle' in msg:
             try:
-                angle = float(msg['angle']) % 360
-            except (TypeError, ValueError):
+                angle = float(msg['angle'])
+                if not math.isfinite(angle):
+                    return
+                angle %= 360
+            except (TypeError, ValueError, OverflowError):
                 return
         else:
             d = self._dir(msg)
@@ -654,10 +677,21 @@ class GameServer:
         else:
             s.say(f'{info["name"]}: с этим ничего не сделать.')
 
+    def invalidate_visibility(self, lvl):
+        for session in self.sessions.values():
+            if session.level is lvl:
+                session.vis_cache = None
+
     def act_tool(self, s, msg):
         d = self._dir(msg)
         if d:
+            lvl = s.level
+            x, y = s.player.x + d[0], s.player.y + d[1]
+            before = lvl.grid[y][x] if 0 <= y < lvl.h and 0 <= x < lvl.w else None
             use_tool(s.view, *d)
+            after = lvl.grid[y][x] if before is not None else None
+            if before != after:
+                self.invalidate_visibility(lvl)
 
     def act_farm(self, s, msg):
         d = self._dir(msg)
@@ -1037,41 +1071,56 @@ class GameServer:
             for s in self.sessions.values()
             if s.level is self.world and s.player.hp > 0
         }
-        self._profile_call('day_clock', advance_day_clock, sh)
-        self._profile_call('crops', _advance_crops, sh)
-        self._profile_call('livestock', advance_livestock, sh)
-        self._profile_call('villagers', update_villagers, sh, self.profiler)
-        self._profile_call('village_production', advance_village_production, sh)
+        try:
+            for name, callback, args in (
+                ('day_clock', advance_day_clock, (sh,)),
+                ('crops', _advance_crops, (sh,)),
+                ('livestock', advance_livestock, (sh,)),
+                ('villagers', update_villagers, (sh, self.profiler)),
+                ('village_production', advance_village_production, (sh,)),
+            ):
+                try:
+                    self._profile_call(name, callback, *args)
+                except Exception:
+                    log.exception('ошибка подсистемы игрового тика: %s', name)
 
-        levels = {}
-        for s in self.sessions.values():
-            levels.setdefault(id(s.level), (s.level, []))[1].append(s)
-        for lvl, group in levels.values():
-            self._profile_call('step_level', self.step_level, lvl, group)
+            levels = {}
+            for session in list(self.sessions.values()):
+                levels.setdefault(id(session.level), (session.level, []))[1].append(session)
+            for lvl, group in levels.values():
+                try:
+                    self._profile_call('step_level', self.step_level, lvl, group)
+                    if self.profiler:
+                        self.profiler.increment('level_steps')
+                except Exception:
+                    log.exception('ошибка AI уровня %s', getattr(lvl, 'name', '?'))
+
+            now = time.monotonic()
+            for session in list(self.sessions.values()):
+                try:
+                    if session.player.hp <= 0:
+                        if session.dead_at is None:
+                            session.dead_at = now
+                            session.say(f'Ты погибаешь... Возрождение через {int(RESPAWN_SECONDS)} с.')
+                        elif now - session.dead_at >= RESPAWN_SECONDS:
+                            self.respawn(session)
+                except Exception:
+                    log.exception('ошибка обработки смерти игрока %s', session.name)
+        finally:
+            global_lines, sh['log'] = sh['log'][:], []
+            for session in list(self.sessions.values()):
+                try:
+                    if global_lines:
+                        session.view['log'].extend(global_lines)
+                    session.dirty = True
+                    self.flush(session)
+                except Exception:
+                    log.exception('ошибка отправки состояния игроку %s', session.name)
             if self.profiler:
-                self.profiler.increment('level_steps')
-
-        now = time.monotonic()
-        for s in self.sessions.values():
-            if s.player.hp <= 0:
-                if s.dead_at is None:
-                    s.dead_at = now
-                    s.say(f'Ты погибаешь... Возрождение через {int(RESPAWN_SECONDS)} с.')
-                elif now - s.dead_at >= RESPAWN_SECONDS:
-                    self.respawn(s)
-
-        global_lines, sh['log'] = sh['log'][:], []
-        for s in self.sessions.values():
-            if global_lines:
-                s.view['log'].extend(global_lines)
-            s.dirty = True
-            self.flush(s)
-
-        if self.profiler:
-            self.profiler.increment('ticks')
-            self.profiler.increment('sessions_ticked', len(self.sessions))
-            self.profiler.observe('tick_total', time.perf_counter() - tick_started)
-            self.profiler.report_if_due()
+                self.profiler.increment('ticks')
+                self.profiler.increment('sessions_ticked', len(self.sessions))
+                self.profiler.observe('tick_total', time.perf_counter() - tick_started)
+                self.profiler.report_if_due()
 
     def step_level(self, lvl, group):
         """Один шаг существ уровня: срочные цели обрабатываются сразу, фоновые — по расписанию."""
@@ -1189,6 +1238,8 @@ class GameServer:
         try:
             line = await asyncio.wait_for(reader.readline(), timeout=15)
             hello = json.loads(line)
+            if not isinstance(hello, dict):
+                raise ValueError('hello должен быть JSON-объектом')
             if hello.get('t') != 'hello':
                 raise ValueError('ожидался hello')
             name = ''.join(ch for ch in str(hello.get('name', '')).strip()
@@ -1199,8 +1250,11 @@ class GameServer:
                 writer.write((json.dumps({'t': 'error', 'text': 'Это имя уже в игре.'},
                                          ensure_ascii=False) + '\n').encode())
                 return
-            half_w = max(5, min(MAX_HALF_W, int(hello.get('half_w', 30))))
-            half_h = max(5, min(MAX_HALF_H, int(hello.get('half_h', 12))))
+            try:
+                half_w = max(5, min(MAX_HALF_W, int(hello.get('half_w', 30))))
+                half_h = max(5, min(MAX_HALF_H, int(hello.get('half_h', 12))))
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValueError('некорректный размер окна') from exc
             session = self.join(name, writer, half_w, half_h)
             log.info('%s подключился (%s)', name, peer)
             self.welcome(session)
@@ -1219,7 +1273,11 @@ class GameServer:
                         self.handle(session, msg)
                     except Exception:
                         log.exception('ошибка в команде %r от %s', msg.get('t'), name)
-                        session.send({'t': 'error', 'text': 'Ошибка сервера при выполнении команды.'})
+                        req_id = msg.get('req_id')
+                        session.send({'t': 'error', 'req_id': req_id,
+                                      'text': 'Ошибка сервера при выполнении команды.'})
+                        if req_id is not None:
+                            session.send({'t': 'ack', 'req_id': req_id})
         except (asyncio.TimeoutError, ValueError, TypeError, json.JSONDecodeError,
                 ConnectionError, asyncio.LimitOverrunError) as exc:
             log.info('отключение %s: %s', peer, exc)
