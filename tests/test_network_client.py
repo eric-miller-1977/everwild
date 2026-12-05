@@ -813,11 +813,11 @@ def test_perform_action_handles_resize_and_preserves_other_modal_keys(ui_modules
     class FakeWindow:
         def __init__(self):
             self.keys = [ord("x"), curses.KEY_RESIZE, ord("y")]
-            self.nodelay_values = []
+            self.timeout_values = []
             self.reads = 0
 
-        def nodelay(self, enabled):
-            self.nodelay_values.append(enabled)
+        def timeout(self, delay):
+            self.timeout_values.append(delay)
 
         def getch(self):
             self.reads += 1
@@ -858,7 +858,7 @@ def test_perform_action_handles_resize_and_preserves_other_modal_keys(ui_modules
     assert sent == [{"t": "equip", "item": "sword", "req_id": "Tester:1"}]
     assert resized == [(30, 100)]
     assert list(client._deferred_modal_keys) == [ord("x"), ord("y")]
-    assert client._modal_window.nodelay_values == [True, False, True, False, True, False]
+    assert client._modal_window.timeout_values == [0, 50, 0, 50, 0, 50]
 
     client.pump_messages = lambda: None
     network_window = ui_modules.network_screens.NetworkWindow(
