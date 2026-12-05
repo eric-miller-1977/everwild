@@ -9,6 +9,7 @@ sys.path.insert(0, str(GAME_DIR))
 from config import FARMLAND, GRASS, OPAQUE  # noqa: E402
 from data import CROPS, FERTILIZER_YIELD_BONUS  # noqa: E402
 from entities import Level, Player  # noqa: E402
+from economy import VillageEconomy  # noqa: E402
 from inventory import Inventory  # noqa: E402
 import logic as game_logic  # noqa: E402
 from logic import (  # noqa: E402
@@ -431,3 +432,16 @@ def test_dead_player_cannot_start_combat():
 
     assert start_combat(state) is False
     assert state.get("mode") != MODE_COMBAT
+
+
+
+def test_village_ledger_retains_last_500_entries():
+    village = VillageEconomy(0, center=(4, 4), bounds=(0, 0, 8, 8))
+
+    for sequence in range(501):
+        village.ledger.append({"sequence": sequence})
+
+    assert village.ledger.maxlen == 500
+    assert len(village.ledger) == 500
+    assert village.ledger[0]["sequence"] == 1
+    assert village.ledger[-1]["sequence"] == 500
