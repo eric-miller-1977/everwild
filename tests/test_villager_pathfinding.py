@@ -207,7 +207,7 @@ def test_resident_flees_visible_and_remembered_hostile_threats(monkeypatch):
     monkeypatch.setattr(village_sim, "MOVE_CHANCE", 0.0)
     resident = SimpleNamespace(
         x=2, y=2, hp=10, profession="resident", name="Житель",
-        home=(2, 2), home_pos=(2, 2), work_pos=(7, 2), ai_state="idle",
+        home=(2, 2), home_pos=(2, 2), work_pos=(7, 2), ai_state="work",
         ai_last_seen_position=None, ai_last_seen_tick=None,
     )
     hostile = SimpleNamespace(
@@ -271,3 +271,53 @@ def test_exhausted_resident_prioritizes_returning_home_over_work(monkeypatch):
     assert resident.ai_state == "rest"
     assert resident.current_task == "возвращается отдыхать"
     assert resident.x < 4 or resident.y != 2
+
+
+
+def test_resident_does_not_perceive_hostile_through_a_wall(monkeypatch):
+    monkeypatch.setattr(village_sim, "MOVE_CHANCE", 0.0)
+    resident = SimpleNamespace(
+        x=2, y=2, hp=10, profession="resident", name="Житель",
+        home=(2, 2), home_pos=(2, 2), work_pos=(7, 2), ai_state="work",
+        ai_last_seen_position=None, ai_last_seen_tick=None,
+    )
+    hostile = SimpleNamespace(x=4, y=2, hp=10, kind="enemy", angry=False)
+    grid = [[GRASS] * 10 for _ in range(6)]
+    grid[2][3] = ROCK
+    world = SimpleNamespace(grid=grid, w=10, h=6, entities=[resident, hostile])
+
+    village_sim.update_villagers(
+        {
+            "world": world, "current": world,
+            "player": SimpleNamespace(x=0, y=0),
+            "day_phase": "day", "day_tick": 60, "clock": 10,
+        },
+    )
+
+    assert resident.ai_state == "work"
+    assert resident.ai_last_seen_position is None
+
+
+def test_resting_resident_is_interrupted_by_a_visible_threat(monkeypatch):
+    monkeypatch.setattr(village_sim, "MOVE_CHANCE", 0.0)
+    resident = SimpleNamespace(
+        x=2, y=2, hp=10, profession="resident", name="Отдыхающий житель",
+        home=(2, 2), home_pos=(2, 2), work_pos=(7, 2), ai_state="rest",
+        ai_last_seen_position=None, ai_last_seen_tick=None,
+    )
+    hostile = SimpleNamespace(x=3, y=2, hp=10, kind="enemy", angry=False)
+    world = SimpleNamespace(
+        grid=[[GRASS] * 10 for _ in range(6)],
+        w=10, h=6, entities=[resident, hostile],
+    )
+
+    village_sim.update_villagers(
+        {
+            "world": world, "current": world,
+            "player": SimpleNamespace(x=0, y=0),
+            "day_phase": "night", "day_tick": 500, "clock": 20,
+        },
+    )
+
+    assert resident.ai_state == "flee"
+    assert resident.ai_last_seen_position == (3, 2)
