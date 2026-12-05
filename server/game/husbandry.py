@@ -210,9 +210,15 @@ def advance_livestock(state):
             animal.product_progress = cfg['product_ticks']
             animal.product_ready = True
             animal.fed = False
-            state['log'].append(
+            message = (
                 f'{cfg["name"]}: продукция готова ({ITEMS[cfg["product"]]["name"].lower()}). '
-                'Нажми m, чтобы забрать её.')
+                'Нажми m, чтобы забрать её.'
+            )
+            owner = getattr(animal, 'owner_account', None)
+            if owner:
+                state.setdefault('_livestock_notifications', []).append((owner, message))
+            else:
+                state['log'].append(message)
 
 
 def livestock_status(animal):
