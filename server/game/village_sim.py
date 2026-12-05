@@ -15,10 +15,9 @@ from economy import VillageEconomy
 from caravans import advance_caravans, load_trader_cargo
 from entities import spawn
 from mechanics import has_los, walkable
-from ai.controller import decide_villager_action, perceive_target
+from ai.controller import decide_npc_action, perceive_target
 from ai.needs import update_energy
-from ai.states import FLEE, IDLE, PATROL, REST, RETURN, WORK
-from ai.transitions import transition
+from ai.states import FLEE, IDLE, PATROL, REST, RETURN
 from village_constants import (
     DAY_LENGTH_TICKS, TICKS_PER_GAME_MINUTE, START_MINUTES, PHASES,
     PHASE_LABELS, PHASE_MESSAGES, PROFESSION_NAMES, PROFESSION_TASKS,
@@ -259,26 +258,36 @@ def update_villagers(state, profiler=None):
                     profiler.increment('villager_path_searches')
                 return _find_step(
                     grid, start, goal, occupied_cells,
-                    max_dist=max_dist, profiler=profiler,
+                    max_dist=min(max_dist, MAX_PATH_LENGTH), profiler=profiler,
                 )
 
-            decision = decide_villager_action(
+            decision = decide_npc_action(
                 entity, visible_threat, world.grid, blocked, clock,
-                scheduled_state=scheduled_state,
-                scheduled_target=destination,
-                home_target=rest_destination,
-                energy=energy,
-                resting=getattr(entity, 'ai_state', IDLE) == REST,
-                memory_ticks=5,
+                villager_context={
+                    'scheduled_state': scheduled_state,
+                    'scheduled_target': destination,
+                    'home_target': rest_destination,
+                    'energy': energy,
+                    'resting': getattr(entity, 'ai_state', IDLE) == REST,
+                    'memory_ticks': 5,
+                },
                 walkable=walkable,
                 bfs_step=find_villager_step,
+                has_los=has_los,
+                in_reach=None,
+                sight=SIGHT,
             )
 
             if decision.state == FLEE:
                 task = 'убегает от угрозы'
             elif decision.state == REST:
                 task = 'отдыхает дома' if position == home else 'возвращается отдыхать'
-            entity.current_task = task if position == decision.target else f'идёт: {task}'
+            if decision.state in (FLEE, REST):
+                entity.current_task = task
+            else:
+                entity.current_task = (
+                    task if position == decision.target else f'идёт: {task}'
+                )
             entity.schedule_phase = phase
             entity.schedule_target = scheduled_target
 
