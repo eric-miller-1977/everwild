@@ -11,7 +11,7 @@ from ai.blackboard import build_blackboard  # noqa: E402
 from config import GRASS  # noqa: E402
 from entities import Level, Player, spawn  # noqa: E402
 from logic import world_tick  # noqa: E402
-from ai.states import ATTACK, CHASE, INVESTIGATE, PATROL, RETURN  # noqa: E402
+from ai.states import ATTACK, CHASE, INVESTIGATE, PATROL, REST, RETURN  # noqa: E402
 from ai.transitions import transition  # noqa: E402
 from ai.utility import Goal, choose_goal, choose_hostile_goal  # noqa: E402
 
@@ -156,6 +156,15 @@ def test_transition_records_state_reason_and_counter():
     assert npc.ai_state_since == 4
     assert npc.ai_transition_count == 1
     assert npc.ai_last_transition == ("idle", PATROL)
+
+
+def test_rest_state_allows_hostile_interrupts():
+    for next_state in (CHASE, INVESTIGATE, ATTACK):
+        npc = Actor()
+        transition(npc, REST, "recovering energy", tick=3)
+        transition(npc, next_state, "hostile event", tick=4)
+        assert npc.ai_state == next_state
+        assert npc.ai_last_transition == (REST, next_state)
 
 
 def test_transition_rejects_unknown_or_impossible_transition():

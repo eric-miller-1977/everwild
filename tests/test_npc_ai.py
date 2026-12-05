@@ -16,7 +16,7 @@ from config import GRASS  # noqa: E402
 from entities import Entity, Level, Player, spawn  # noqa: E402
 from logic import _share_wildlife_alarm, monsters_turn  # noqa: E402
 import logic as game_logic  # noqa: E402
-from mechanics import bfs_step, has_los, in_reach, walkable  # noqa: E402
+from mechanics import bfs_step, has_los, in_reach, provoke, walkable  # noqa: E402
 from ai.utility import choose_villager_goal, choose_wildlife_goal  # noqa: E402
 from ai.needs import update_energy, update_hunger  # noqa: E402
 
@@ -468,6 +468,52 @@ def test_single_player_combat_uses_shared_hostile_controller():
     assert (wolf.x, wolf.y) == (2, 1)
     assert wolf.ai_last_seen_position == (8, 1)
 
+
+
+def _provoked_resting_villager_state(player_position, attacked_position):
+    villager = Entity(
+        2, 3, "v", "Житель", 12, 2, verb="бьёт", kind="peaceful",
+    )
+    villager.ai_state = "rest"
+    attacked = Entity(
+        attacked_position[0], attacked_position[1],
+        "x", "Цель нападения", 12, 1, kind="enemy",
+    )
+    assert provoke([villager], attacked) is True
+
+    level = Level("REST interrupt test", open_grid())
+    level.entities.append(villager)
+    state = {
+        "player": Player(*player_position),
+        "current": level,
+        "log": [],
+        "clock": 10,
+    }
+    return villager, state
+
+
+def test_provoked_resting_villager_can_chase_player():
+    villager, state = _provoked_resting_villager_state(
+        player_position=(5, 3), attacked_position=(6, 3),
+    )
+
+    monsters_turn(state)
+
+    assert villager.angry is True
+    assert villager.ai_state == "chase"
+    assert villager.ai_last_seen_position == (5, 3)
+
+
+def test_provoked_resting_villager_can_attack_player():
+    villager, state = _provoked_resting_villager_state(
+        player_position=(3, 3), attacked_position=(4, 3),
+    )
+
+    monsters_turn(state)
+
+    assert villager.angry is True
+    assert villager.ai_state == "attack"
+    assert any("бьёт тебя" in entry for entry in state["log"])
 
 
 def test_wildlife_alarm_reaches_nearby_members_of_the_same_species():
