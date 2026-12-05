@@ -962,7 +962,7 @@ def test_all_network_modal_screens_share_one_lifecycle(
         ])
     expected.extend([("screen", screen_name), "pump", "refresh", "restore"])
     assert events == expected
-    assert result == "closed"
+    assert result is None
     assert network_screens.active is False
     assert client._modal_window is previous_window
 
