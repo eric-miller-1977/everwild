@@ -491,12 +491,14 @@ class GameServer:
             },
         }
 
-    def flush(self, s, ack=None):
-        """Отправляет журнал/состояние; ack связывает ответ с сетевой командой."""
+    def flush(self, s, ack=None, result_text=None):
+        """Отправляет журнал/состояние и request-correlated результат действия."""
         lines = s.view['log']
         if lines:
             s.send({'t': 'log', 'lines': lines[:]})
             lines.clear()
+        if ack is not None and result_text:
+            s.send({'t': 'result', 'req_id': ack, 'text': str(result_text)})
         if s.dirty:
             if s.profiler:
                 started = time.perf_counter()
@@ -555,10 +557,13 @@ class GameServer:
                 s.send({'t': 'ack', 'req_id': req_id})
             return
         s.last_action[kind] = now
+        log_start = len(s.view['log'])
         handler(s, msg)
+        action_lines = s.view['log'][log_start:]
+        result_text = action_lines[-1] if action_lines else None
         if kind not in ('ping', 'chat'):
             s.dirty = True
-            self.flush(s, ack=req_id)
+            self.flush(s, ack=req_id, result_text=result_text)
         elif req_id is not None:
             s.send({'t': 'ack', 'req_id': req_id})
 
