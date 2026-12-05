@@ -364,7 +364,8 @@ class Client:
                 self._poll_modal_input()
                 continue
             self.on_message(message)
-            self._poll_modal_input()
+            if req_id not in self._acked_requests:
+                self._poll_modal_input()
         self._acked_requests.discard(req_id)
         events = self._action_events or []
         self._action_events = None
