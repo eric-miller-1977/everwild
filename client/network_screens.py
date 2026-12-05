@@ -369,6 +369,8 @@ class NetworkScreens:
         # Read the response event, not the last visible log line: identical
         # consecutive messages and concurrent chat must not hide the result.
         for event in events:
+            if event.get('t') == 'error':
+                return str(event.get('text') or 'Ошибка сервера.')
             if event.get('t') == 'log':
                 lines = event.get('lines') or []
                 if lines:
