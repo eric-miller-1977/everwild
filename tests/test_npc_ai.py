@@ -525,7 +525,7 @@ def test_wildlife_alarm_reaches_nearby_members_of_the_same_species():
     entities = [source, nearby_rabbit, distant_rabbit, nearby_deer]
 
     alerted = _share_wildlife_alarm(
-        entities, player, open_grid(20, 20), tick=20,
+        entities, (player,), open_grid(20, 20), tick=20,
     )
 
     assert alerted == 1
@@ -547,11 +547,39 @@ def test_wildlife_alarm_does_not_relay_a_recipients_old_memory():
     player = Player(11, 7)
 
     alerted = _share_wildlife_alarm(
-        [alerted_rabbit, nearby_rabbit], player, open_grid(), tick=11,
+        [alerted_rabbit, nearby_rabbit], (player,), open_grid(), tick=11,
     )
 
     assert alerted == 0
     assert nearby_rabbit.ai_last_seen_position is None
+
+
+def test_livestock_shared_step_avoids_cells_adjacent_to_every_player(monkeypatch):
+    livestock = Entity(5, 5, "C", "Корова", 10, (1, 1), kind="livestock")
+    livestock.home = (5, 5)
+    first_player = Player(4, 5)
+    second_player = Player(7, 4)
+    level = Level("Multi-player livestock safety", open_grid(12, 12))
+    occupied = {(5, 5), (4, 5), (7, 4)}
+
+    monkeypatch.setattr(
+        game_logic, "RNG",
+        SimpleNamespace(shuffle=lambda _items: None,
+                        choice=lambda options: options[0]),
+    )
+    path_budget = SimpleNamespace(for_npc=lambda *_args: bfs_step)
+
+    step = game_logic._livestock_ai_step(
+        livestock, level, occupied, (first_player, second_player),
+        tick=10, path_budget=path_budget,
+    )
+
+    assert step == (1, 1)
+    destination = (livestock.x + step[0], livestock.y + step[1])
+    assert max(abs(destination[0] - first_player.x),
+               abs(destination[1] - first_player.y)) > 1
+    assert max(abs(destination[0] - second_player.x),
+               abs(destination[1] - second_player.y)) > 1
 
 
 def test_world_tick_runs_wildlife_ai_for_livestock_and_penned_animals(monkeypatch):

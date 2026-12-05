@@ -55,11 +55,11 @@ import entities
 from entities import Player
 from leveling import gain_xp, xp_to_next
 from logic import (MODE_EXPLORE, _advance_crops, _ambient_step, threats_near,
-                   _livestock_step, _normalize_crop_state,
-                   _penned_animal_step, aim_preview, ascend, descend,
+                   _livestock_ai_step, _normalize_crop_state, _share_wildlife_alarm,
+                   _penned_animal_ai_step, aim_preview, ascend, descend,
                    farm_plot, fertilize_plot, handle_kill, new_game,
                    open_chest, player_attack, use_item, use_tool,
-                   PATROL_CHANCE, LIVESTOCK_WANDER_CHANCE)
+                   PATROL_CHANCE)
 import husbandry
 import dialogue_engine
 from ai.controller import decide_npc_action, perceive_target
@@ -1146,6 +1146,8 @@ class GameServer:
         alive = [s for s in group if s.player.hp > 0]
         occupied = self.occupied(lvl)
         tick = self.shared.get('clock', 0)
+        players = tuple(session.player for session in alive)
+        _share_wildlife_alarm(lvl.entities, players, grid, tick)
         path_budget = PathfindingBudget(
             bfs_step,
             max_requests=max(16, min(64, 8 + len(lvl.entities) // 8 + len(alive) * 4)),
@@ -1169,7 +1171,14 @@ class GameServer:
                          for s in alive),
                         default=10 ** 9,
                     )
-                    if not should_update_npc(m, tick, nearest_distance, SIGHT):
+                    urgent_alarm = (
+                        m.kind == 'animal'
+                        and getattr(m, 'wildlife_profile', None) is not None
+                        and getattr(m, 'ai_last_seen_tick', None) == tick
+                    )
+                    if not should_update_npc(
+                        m, tick, nearest_distance, SIGHT, urgent=urgent_alarm,
+                    ):
                         path_budget.decision_skips += 1
                         step = path_budget.cached_step(
                             m, grid, (m.x, m.y), occupied, walkable,
@@ -1191,13 +1200,9 @@ class GameServer:
                 profile = WILDLIFE_PROFILES.get(getattr(m, 'wildlife_profile', None))
 
                 if m.kind == 'livestock':
-                    if RNG.random() > LIVESTOCK_WANDER_CHANCE:
-                        continue
-                    near = min(group, key=lambda s: max(abs(m.x - s.player.x),
-                                                         abs(m.y - s.player.y)),
-                               default=None)
-                    step = _livestock_step(m, lvl, occupied,
-                                           near.player if near else self.ghost)
+                    step = _livestock_ai_step(
+                        m, lvl, occupied, players, tick, path_budget,
+                    )
                 elif (hostile or profile is not None
                       or (getattr(m, 'skittish', False) and visible_player is not None and _best <= 4)
                       or (m.kind == 'animal' and m.angry and visible_player is not None)):
@@ -1216,9 +1221,7 @@ class GameServer:
                         continue
                     step = decision.step
                 elif m.kind == 'animal' and getattr(m, 'pen_bounds', None):
-                    if RNG.random() > LIVESTOCK_WANDER_CHANCE:
-                        continue
-                    step = _penned_animal_step(m, lvl, occupied)
+                    step = _penned_animal_ai_step(m, lvl, occupied, tick, path_budget)
                 else:
                     chance = PATROL_CHANCE if m.kind == 'enemy' else PATROL_CHANCE * 1.4
                     if RNG.random() > chance:

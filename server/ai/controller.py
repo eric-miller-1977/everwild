@@ -148,7 +148,7 @@ def decide_hostile_action(
     blackboard = build_blackboard(
         npc, visible_target, tick, memory_ticks,
     )
-    if (visible_target is None and blackboard.last_known_position is not None
+    if (blackboard.last_known_position is not None
             and not blackboard.memory_valid):
         npc.ai_last_seen_position = None
         npc.ai_last_seen_tick = None
@@ -192,11 +192,6 @@ def decide_hostile_action(
             return Decision(INVESTIGATE, reason=goal.reason)
         step = bfs_step(grid, position, last_position, occupied, max_dist=12)
         return Decision(INVESTIGATE, step=step, reason=goal.reason)
-
-    if blackboard.last_known_position is not None and not blackboard.memory_valid:
-        npc.ai_last_seen_position = None
-        npc.ai_last_seen_tick = None
-        npc.ai_returning_home = True
 
     if goal.state == RETURN:
         return _return_action(

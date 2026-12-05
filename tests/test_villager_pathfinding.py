@@ -127,6 +127,48 @@ def test_angry_villager_is_not_also_moved_by_schedule(monkeypatch):
 
 
 
+def test_update_villagers_continues_after_one_resident_fails(monkeypatch, caplog):
+    monkeypatch.setattr(village_sim, "MOVE_CHANCE", 2.0)
+    bad = SimpleNamespace(
+        name="Broken resident", x=1, y=1, hp=10, profession="resident",
+        home=(1, 1), home_pos=(1, 1), work_pos=(2, 1), ai_state="idle",
+    )
+    healthy = SimpleNamespace(
+        name="Healthy resident", x=2, y=2, hp=10, profession="resident",
+        home=(2, 2), home_pos=(2, 2), work_pos=(4, 2), ai_state="idle",
+    )
+    world = SimpleNamespace(
+        grid=[[GRASS] * 6 for _ in range(5)],
+        w=6, h=5, entities=[bad, healthy],
+    )
+    profiler = Profiler()
+
+    def schedule(entity, _phase, _day_tick):
+        if entity is bad:
+            raise RuntimeError("broken schedule data")
+        return "работает", (4, 2)
+
+    monkeypatch.setattr(village_sim, "_schedule_for", schedule)
+
+    village_sim.update_villagers(
+        {
+            "world": world,
+            "current": world,
+            "player": SimpleNamespace(x=0, y=0),
+            "day_phase": "day",
+            "day_tick": 60,
+            "clock": 60,
+        },
+        profiler=profiler,
+    )
+
+    assert (bad.x, bad.y) == (1, 1)
+    assert (healthy.x, healthy.y) != (2, 2)
+    assert profiler.counters["villager_population_sum"] == 2
+    assert "ошибка обновления жителя Broken resident" in caplog.text
+
+
+
 def test_village_sim_facade_reexports_extracted_subsystems():
     assert village_sim.initialize_villages.__module__ == "village_layout"
     assert village_sim.advance_village_production.__module__ == "village_production"
