@@ -757,3 +757,42 @@ def test_diagonal_movement_uses_dedicated_navigation_keys(key, direction):
 @pytest.mark.parametrize("key", ["й", "у", "я", "с", "b", "n"])
 def test_diagonal_aliases_do_not_shadow_gameplay_hotkeys(key):
     assert ord(key) not in CLIENT_MODULE.MOVES
+
+def test_network_player_keeps_story_quest_out_of_ordinary_quest_registry(ui_modules):
+    screens = ui_modules.network_screens.NetworkScreens.__new__(
+        ui_modules.network_screens.NetworkScreens
+    )
+    screens.client = SimpleNamespace(name="StoryPlayer")
+    screens.data = ui_modules.data
+    player = ui_modules.entities.Player(0, 0)
+
+    screens._update_player(player, {
+        "quest": {"id": "lost_caravan", "text": "Поговорить с торговцем",
+                  "target": 1, "progress": 0},
+        "story_quest": {"id": "lost_caravan", "stage": "find_trader",
+                        "text": "Поговорить с торговцем"},
+    })
+
+    assert player.quest is None
+    assert player.quest_progress == 0
+    assert player.story_quest["id"] == "lost_caravan"
+    assert player.story_quests_done == set()
+
+def test_trade_screen_displays_story_quest_without_treating_it_as_board_quest(ui_modules):
+    screens_module = importlib.import_module("screens")
+    player = ui_modules.entities.Player(0, 0)
+    player.story_quest = {
+        "id": "lost_caravan",
+        "stage": "find_trader",
+        "text": "Поговорить с торговцем",
+    }
+    elder = SimpleNamespace(
+        elder=True, name="Старейшина",
+        profession_name="Старейшина", current_task="принимает посетителей",
+    )
+
+    lines = screens_module._trade_lines(player, elder, "Готов выслушать.")
+
+    assert any("Сюжет: Поговорить с торговцем" in line for line in lines)
+    assert player.quest is None
+

@@ -43,6 +43,10 @@ def _trade_lines(player, npc, msg):
     if npc.elder:
         lines.append(' [v] Состояние деревни')
         lines.append('')
+        story_quest = getattr(player, 'story_quest', None)
+        if isinstance(story_quest, dict):
+            story_text = story_quest.get('text') or 'Активно сюжетное задание.'
+            lines.append(f' Сюжет: {story_text}')
         if player.quest is None:
             quest_id = next_quest(player)
             if quest_id:
@@ -711,16 +715,22 @@ def elder_dialog_screen(stdscr, state, elder):
         else:
             put(stdscr, 7, 2, 'Экономические данные деревни пока недоступны.', curses.A_DIM)
         put(stdscr, 10, 2, '[v] Состояние и экономика деревни')
+        story_quest = getattr(state.get('player'), 'story_quest', None)
+        quest_row = 11
+        if isinstance(story_quest, dict):
+            story_text = story_quest.get('text') or 'Активно сюжетное задание.'
+            put(stdscr, quest_row, 2, f'Сюжет: {story_text}')
+            quest_row += 1
         if state.get('player') and state['player'].quest is None:
             quest_id = next_quest(state['player'])
             if quest_id:
-                put(stdscr, 11, 2, f'[5] Взять задание: {QUESTS[quest_id]["text"]}')
+                put(stdscr, quest_row, 2, f'[5] Взять задание: {QUESTS[quest_id]["text"]}')
             else:
-                put(stdscr, 11, 2, 'Все задания выполнены.', curses.A_DIM)
+                put(stdscr, quest_row, 2, 'Все задания выполнены.', curses.A_DIM)
         else:
             q = QUESTS[state['player'].quest]
             progress = min(state['player'].quest_progress, q['target'])
-            put(stdscr, 11, 2,
+            put(stdscr, quest_row, 2,
                 f'[5] Задание: {q["text"]} [{progress}/{q["target"]}]')
         # Старейшина доступен для торговли весь световой рабочий день.
         # Не требуем, чтобы ИИ уже успел обновить current_task после старта

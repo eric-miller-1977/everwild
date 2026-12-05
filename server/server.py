@@ -352,8 +352,13 @@ class GameServer:
     def leave(self, s):
         if self.sessions.get(s.name) is s:
             del self.sessions[s.name]
-            if s.player.hp <= 0:
-                s.player.hp = s.player.maxhp
+            # Disconnecting during combat is a logout penalty: the character
+            # remains subject to the normal death/respawn flow instead of
+            # escaping an active fight by disappearing from the world.
+            if s.view['mode'] == MODE_COMBAT and s.player.hp > 0:
+                s.player.hp = 0
+            # Preserve dead characters as dead while offline. Reconnecting
+            # must not silently bypass the regular respawn flow.
             self.offline[s.name] = (s.player, s.level, s.view['overworld_return'], s.seen)
             self.broadcast({'t': 'info', 'text': f'{s.name} вышел из игры.'})
 
@@ -443,14 +448,8 @@ class GameServer:
             q = QUESTS[p.quest]
             quest = {'id': p.quest, 'text': q['text'], 'target': q['target'],
                      'progress': min(p.quest_progress, q['target'])}
-        elif p.story_quest:
-            ready = p.story_quest['stage'] == 'report'
-            quest = {
-                'id': p.story_quest['id'],
-                'text': ('Поговорить с торговцем' if not ready
-                         else 'Вернуться к Старейшине'),
-                'target': 1, 'progress': 1 if ready else 0,
-            }
+        # Story progress has its own wire field below. Never encode a story
+        # quest ID in the ordinary QUESTS-backed "quest" field.
         return {
             't': 'state',
             'tick': self.shared.get('clock', 0),

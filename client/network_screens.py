@@ -120,9 +120,19 @@ class NetworkScreens:
         p.selected_crop = me.get('crop', 'wheat')
         p.watering_can_uses = int(me.get('water', 0))
         quest = me.get('quest')
-        p.quest = quest.get('id') if isinstance(quest, dict) else None
-        p.quest_progress = int(quest.get('progress', 0)) if isinstance(quest, dict) else 0
+        quest_id = quest.get('id') if isinstance(quest, dict) else None
+        # The ordinary quest ID is always resolved against the ordinary quest
+        # registry. Older servers may have put a story quest in this field.
+        p.quest = (quest_id if isinstance(quest_id, str)
+                   and quest_id in self.data.QUESTS else None)
+        p.quest_progress = (
+            max(0, int(quest.get('progress', 0)))
+            if p.quest is not None else 0
+        )
+        story_quest = me.get('story_quest')
+        p.story_quest = dict(story_quest) if isinstance(story_quest, dict) else None
         p.quests_done = set(me.get('quests_done') or [])
+        p.story_quests_done = set(me.get('story_quests_done') or [])
         p.account = self.client.name
         p.won = False
 
