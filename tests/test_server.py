@@ -258,7 +258,9 @@ def test_visibility_cache_can_be_invalidated_for_changed_level(game, session):
     assert session.vis_cache is None
 
 
-@pytest.mark.parametrize("angle", [float("nan"), float("inf"), "90", True])
+@pytest.mark.parametrize(
+    "angle", [float("nan"), float("inf"), "90", True, 10 ** 400],
+)
 def test_invalid_attack_angle_is_rejected(game, session, monkeypatch, angle):
     called = []
     monkeypatch.setattr(
