@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 from .states import (
     ATTACK, CHASE, FLEE, GRAZE, INVESTIGATE, PATROL, REST, RETURN,
-    SEEK_FOOD, WANDER, WORK,
+    SEEK_FOOD, WANDER,
 )
 
 
