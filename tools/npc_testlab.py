@@ -214,6 +214,7 @@ class ObservationMetrics:
         self.unique_entity_signatures = set()
         self.last_tick = None
         self.last_state_at = None
+        self._last_state_signature = None
         self.state_intervals_ms = []
         self.player_hp_min = None
         self.player_hp_max = None
@@ -223,15 +224,28 @@ class ObservationMetrics:
 
     def observe(self, state, received_at):
         tick = state.get("tick")
-        if isinstance(tick, int) and tick == self.last_tick:
+        me = state.get("me") or {}
+        entity_signature = tuple(sorted(
+            json.dumps(item, sort_keys=True, ensure_ascii=True)
+            for item in state.get("entities", ()) if isinstance(item, dict)
+        ))
+        state_signature = (
+            me.get("x"), me.get("y"), me.get("hp"), me.get("maxhp"),
+            bool(state.get("dead")), entity_signature,
+        )
+        same_tick = isinstance(tick, int) and tick == self.last_tick
+        if same_tick and state_signature == self._last_state_signature:
             return
-        if self.last_state_at is not None:
-            self.state_intervals_ms.append((received_at - self.last_state_at) * 1000.0)
-        self.last_state_at = received_at
-        self.last_tick = tick if isinstance(tick, int) else self.last_tick
+        if not same_tick:
+            if self.last_state_at is not None:
+                self.state_intervals_ms.append(
+                    (received_at - self.last_state_at) * 1000.0
+                )
+            self.last_state_at = received_at
+            self.last_tick = tick if isinstance(tick, int) else self.last_tick
+        self._last_state_signature = state_signature
         self.snapshot_count += 1
 
-        me = state.get("me") or {}
         hp = me.get("hp")
         if isinstance(hp, (int, float)):
             self.player_hp_min = hp if self.player_hp_min is None else min(self.player_hp_min, hp)
