@@ -270,6 +270,7 @@ def update_villagers(state, profiler=None):
                     'energy': energy,
                     'resting': getattr(entity, 'ai_state', IDLE) == REST,
                     'memory_ticks': 5,
+                    'defer_pathfinding': True,
                 },
                 walkable=walkable,
                 bfs_step=find_villager_step,
@@ -301,6 +302,10 @@ def update_villagers(state, profiler=None):
             if profiler:
                 profiler.increment('villager_move_attempts')
             step = decision.step
+            if step is None and decision.state != FLEE:
+                step = find_villager_step(
+                    world.grid, position, decision.target, blocked,
+                )
             if step is None:
                 if profiler:
                     profiler.increment('villager_path_failures')
