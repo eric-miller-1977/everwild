@@ -8,16 +8,16 @@ from collections import deque
 import logging
 
 from config import (
-    DOOR, FARMLAND, FENCE, FENCE_GATE, FLOOR, GRASS, ROAD, RNG, WALKABLE,
+    DOOR, FARMLAND, FENCE, FENCE_GATE, FLOOR, GRASS, ROAD, RNG, SIGHT, WALKABLE,
 )
 from data import CROPS, LIVESTOCK
 from economy import VillageEconomy
 from caravans import advance_caravans, load_trader_cargo
 from entities import spawn
+from mechanics import has_los, walkable
+from ai.controller import decide_npc_action, perceive_target
 from ai.needs import update_energy
-from ai.states import IDLE, PATROL, REST, RETURN
-from ai.transitions import transition
-from ai.utility import choose_villager_goal
+from ai.states import FLEE, IDLE, PATROL, REST, RETURN
 from village_constants import (
     DAY_LENGTH_TICKS, TICKS_PER_GAME_MINUTE, START_MINUTES, PHASES,
     PHASE_LABELS, PHASE_MESSAGES, PROFESSION_NAMES, PROFESSION_TASKS,
@@ -176,7 +176,7 @@ def _nearest_free_destination(grid, target, occupied, radius=2):
 
 
 def update_villagers(state, profiler=None):
-    """Обновляет работу и движение жителей на поверхности независимо от игрока."""
+    """Update residents through shared perception, memory, Utility AI and FSM."""
     world = state['world']
     phase = state.get('day_phase', phase_for_tick(state.get('day_tick', 0)))
     day_tick = int(state.get('day_tick', 0))
@@ -190,9 +190,29 @@ def update_villagers(state, profiler=None):
     ]
     occupied = {(entity.x, entity.y) for entity in world.entities if entity.hp > 0}
     occupied.update(state.get('player_cells', ()))
-    # Совместимость с одиночным режимом и старыми вызывающими сторонами.
+    # Compatibility with single-player mode and older callers.
     if player_on_surface and not state.get('player_cells'):
         occupied.add((player.x, player.y))
+
+    threats = tuple(
+        entity for entity in world.entities
+        if entity.hp > 0 and (
+            getattr(entity, 'kind', None) == 'enemy'
+            or (getattr(entity, 'kind', None) == 'peaceful'
+                and getattr(entity, 'angry', False))
+            or (getattr(entity, 'kind', None) == 'animal'
+                and getattr(entity, 'angry', False))
+        )
+    )
+
+    def find_villager_step(grid, start, goal, occupied_cells,
+                           max_dist=MAX_PATH_LENGTH):
+        if profiler:
+            profiler.increment('villager_path_searches')
+        return _find_step(
+            grid, start, goal, occupied_cells,
+            max_dist=min(max_dist, MAX_PATH_LENGTH), profiler=profiler,
+        )
 
     moving = at_target = caravans = 0
     for entity in villagers:
@@ -200,62 +220,97 @@ def update_villagers(state, profiler=None):
             if getattr(entity, 'caravan_status', None) in ('outbound', 'returning'):
                 caravans += 1
                 continue
-            task, target = _schedule_for(entity, phase, day_tick)
+
+            task, scheduled_target = _schedule_for(entity, phase, day_tick)
             position = (entity.x, entity.y)
-            home = tuple(getattr(entity, 'home_pos', getattr(entity, 'home', position)))
+            home = tuple(getattr(
+                entity, 'home_pos', getattr(entity, 'home', position),
+            ))
+            scheduled_target = tuple(scheduled_target)
             clock = int(state.get('clock', day_tick))
-            resting_at_home = position == home and (
-                phase == 'night' or getattr(entity, 'ai_state', IDLE) == REST
+
+            visible_threat, _distance = perceive_target(
+                entity, threats, world.grid, SIGHT, has_los,
+            )
+            resting_at_home = (
+                position == home
+                and (phase == 'night' or getattr(entity, 'ai_state', IDLE) == REST)
+                and visible_threat is None
+                and getattr(entity, 'ai_state', IDLE) != FLEE
             )
             energy = update_energy(entity, clock, resting=resting_at_home)
 
             if getattr(entity, 'profession', None) == 'guard':
                 scheduled_state = PATROL
-            elif target == home and position != target:
+            elif scheduled_target == home and position != home:
                 scheduled_state = RETURN
+            elif scheduled_target == home:
+                scheduled_state = REST if phase == 'night' or 'отдыхает' in task else IDLE
             else:
-                scheduled_state = IDLE
+                scheduled_state = WORK
 
-            goal = choose_villager_goal(
-                scheduled_state=scheduled_state,
-                energy=energy,
-                resting=getattr(entity, 'ai_state', IDLE) == REST,
+            blocked = occupied - {position}
+            destination = _nearest_free_destination(
+                world.grid, scheduled_target, blocked,
             )
-            if goal.state == REST:
+            if destination is None:
+                destination = position
+            rest_destination = _nearest_free_destination(
+                world.grid, home, blocked,
+            )
+            if rest_destination is None:
+                rest_destination = position
+
+            decision = decide_npc_action(
+                entity, visible_threat, world.grid, blocked, clock,
+                villager_context={
+                    'scheduled_state': scheduled_state,
+                    'scheduled_target': destination,
+                    'home_target': rest_destination,
+                    'energy': energy,
+                    'resting': getattr(entity, 'ai_state', IDLE) == REST,
+                    'memory_ticks': 5,
+                    'defer_pathfinding': True,
+                },
+                walkable=walkable,
+                bfs_step=find_villager_step,
+                has_los=has_los,
+                in_reach=None,
+                sight=SIGHT,
+            )
+
+            if decision.state == FLEE:
+                task = 'убегает от угрозы'
+            elif decision.state == REST:
                 task = 'отдыхает дома' if position == home else 'возвращается отдыхать'
-                target = home
-                transition(entity, REST, goal.reason, tick=clock)
+            if decision.state in (FLEE, REST):
+                entity.current_task = task
             else:
-                transition(
-                    entity, scheduled_state,
-                    f'following schedule: {task}', tick=clock,
+                entity.current_task = (
+                    task if position == decision.target else f'идёт: {task}'
                 )
-            entity.current_task = task if position == target else f'идёт: {task}'
             entity.schedule_phase = phase
-            entity.schedule_target = target
-            if (entity.x, entity.y) == target:
+            entity.schedule_target = scheduled_target
+
+            if position == decision.target:
                 at_target += 1
                 continue
             moving += 1
-            if RNG.random() > MOVE_CHANCE:
+            if decision.state != FLEE and RNG.random() > MOVE_CHANCE:
                 continue
 
             if profiler:
                 profiler.increment('villager_move_attempts')
-            blocked = occupied - {(entity.x, entity.y)}
-            destination = _nearest_free_destination(world.grid, target, blocked)
-            if destination is None:
-                if profiler:
-                    profiler.increment('villager_destination_blocked')
-                continue
-            if profiler:
-                profiler.increment('villager_path_searches')
-            step = _find_step(world.grid, (entity.x, entity.y), destination, blocked,
-                              profiler=profiler)
+            step = decision.step
+            if step is None and decision.state != FLEE:
+                step = find_villager_step(
+                    world.grid, position, decision.target, blocked,
+                )
             if step is None:
                 if profiler:
                     profiler.increment('villager_path_failures')
                 continue
+
             nx, ny = entity.x + step[0], entity.y + step[1]
             if (nx, ny) in blocked or not (0 <= ny < world.h and 0 <= nx < world.w):
                 if profiler:
@@ -267,7 +322,7 @@ def update_villagers(state, profiler=None):
             occupied.add((nx, ny))
             if profiler:
                 profiler.increment('villager_moves')
-            if (nx, ny) == target:
+            if (nx, ny) == decision.target:
                 entity.current_task = task
         except Exception:
             logging.getLogger(__name__).exception(

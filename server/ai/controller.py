@@ -8,7 +8,9 @@ from .states import (
 from .performance import without_occupancy_cells, with_occupancy_cells
 from .blackboard import build_blackboard
 from .transitions import transition
-from .utility import choose_hostile_goal, choose_wildlife_goal
+from .utility import (
+    choose_hostile_goal, choose_villager_goal, choose_wildlife_goal,
+)
 from .needs import update_hunger
 
 
@@ -366,17 +368,89 @@ def decide_flee_action(npc, visible_threat, grid, occupied, *,
     return Decision(FLEE, step=best_steps[index])
 
 
+def decide_villager_action(
+    npc, visible_threat, grid, occupied, tick, *,
+    scheduled_state, scheduled_target, home_target, energy, resting=False,
+    memory_ticks=5, walkable, bfs_step, defer_pathfinding=False,
+):
+    """Choose a resident's next intention through shared memory and Utility AI.
+
+    Profession and time-of-day provide a preferred state and destination.
+    Recovery can override that preference, while a visible or remembered
+    hostile threat has the highest priority. Movement remains a single
+    cardinal step supplied by the calling simulation.
+    """
+    position = (npc.x, npc.y)
+    occupied = without_occupancy_cells(occupied, position)
+    blackboard = build_blackboard(
+        npc, visible_threat, tick, memory_ticks,
+    )
+    if (blackboard.last_known_position is not None
+            and not blackboard.memory_valid):
+        npc.ai_last_seen_position = None
+        npc.ai_last_seen_tick = None
+
+    goal = choose_villager_goal(
+        scheduled_state=scheduled_state,
+        energy=energy,
+        resting=resting,
+        threat_memory_valid=blackboard.memory_valid,
+        memory_confidence=blackboard.memory_confidence,
+    )
+
+    if goal.state == FLEE:
+        threat_position = blackboard.last_known_position
+        options = []
+        if threat_position is not None:
+            current_distance = max(
+                abs(position[0] - threat_position[0]),
+                abs(position[1] - threat_position[1]),
+            )
+            for step in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                nx, ny = position[0] + step[0], position[1] + step[1]
+                if not walkable(grid, nx, ny) or (nx, ny) in occupied:
+                    continue
+                distance = max(
+                    abs(nx - threat_position[0]),
+                    abs(ny - threat_position[1]),
+                )
+                if distance > current_distance:
+                    options.append((distance, step))
+        transition(npc, FLEE, goal.reason, tick=tick)
+        if not options:
+            return Decision(FLEE, target=threat_position, reason=goal.reason)
+        best_distance = max(distance for distance, _step in options)
+        best_steps = sorted(
+            step for distance, step in options if distance == best_distance
+        )
+        index = (tick + npc.x * 31 + npc.y * 17) % len(best_steps)
+        return Decision(
+            FLEE, step=best_steps[index], target=threat_position,
+            reason=goal.reason,
+        )
+
+    target = home_target if goal.state == REST else scheduled_target
+    target = tuple(target) if target is not None else position
+    transition(npc, goal.state, goal.reason, tick=tick)
+    if target == position or defer_pathfinding:
+        return Decision(goal.state, target=target, reason=goal.reason)
+
+    step = bfs_step(grid, position, target, occupied, max_dist=32)
+    return Decision(goal.state, step=step, target=target, reason=goal.reason)
+
+
 def decide_npc_action(
     npc, visible_target, grid, occupied, tick, *,
-    hostile=False, wildlife_profile=None, forage_tiles=(),
-    walkable, bfs_step, has_los, in_reach, sight, memory_ticks=5,
+    hostile=False, wildlife_profile=None, villager_context=None, forage_tiles=(),
+    walkable, bfs_step, has_los=None, in_reach=None, sight=0, memory_ticks=5,
     flee_radius=4,
 ):
     """Shared NPC decision entry point used by every game mode.
 
-    Perception is supplied by the caller; this function only chooses an
-    intention and a single movement/combat action. Profession schedules and
-    player-owned livestock remain in their dedicated simulation systems.
+    Perception is supplied by the caller. Hostile, wildlife, and villager
+    profiles share Blackboard memory, Utility AI, and FSM execution; schedule
+    targets are contextual preferences rather than a separate decision path.
+    Player-owned livestock retain their husbandry-specific execution.
     """
     if hostile:
         return decide_hostile_action(
@@ -390,6 +464,11 @@ def decide_npc_action(
             npc, visible_target, grid, occupied, tick,
             **wildlife_profile, forage_tiles=forage_tiles,
             walkable=walkable, bfs_step=bfs_step,
+        )
+    if villager_context is not None:
+        return decide_villager_action(
+            npc, visible_target, grid, occupied, tick,
+            **villager_context, walkable=walkable, bfs_step=bfs_step,
         )
     if getattr(npc, "skittish", False) or (
         getattr(npc, "kind", None) == "animal" and getattr(npc, "angry", False)

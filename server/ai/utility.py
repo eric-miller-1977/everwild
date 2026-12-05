@@ -91,19 +91,33 @@ def choose_wildlife_goal(*, threat_memory_valid, memory_confidence,
 
 
 
-def choose_villager_goal(*, scheduled_state, energy, resting):
-    """Keep the village schedule unless the resident needs recovery."""
+def choose_villager_goal(
+    *, scheduled_state, energy, resting,
+    threat_memory_valid=False, memory_confidence=0.0,
+):
+    """Score a resident's schedule, recovery need, and remembered danger.
+
+    The schedule supplies a preferred destination/state; it is not a separate
+    decision engine. A remembered nearby threat outranks both work and rest.
+    """
     energy = min(1.0, max(0.0, float(energy)))
     candidates = [
         Goal(scheduled_state, 40.0, "following the village schedule"),
     ]
-    if energy <= 0.2:
+    if energy <= 0.2 and scheduled_state != REST:
         candidates.append(Goal(
             REST, 80.0 + (0.2 - energy) * 50.0,
             "resting because energy is critically low",
         ))
-    elif resting and energy < 0.8:
+    elif resting and energy < 0.8 and scheduled_state != REST:
         candidates.append(Goal(
             REST, 80.0, "recovering energy before resuming the schedule",
+        ))
+
+    if threat_memory_valid:
+        confidence = min(1.0, max(0.0, float(memory_confidence)))
+        candidates.append(Goal(
+            FLEE, 100.0 + 30.0 * confidence,
+            "escaping a remembered threat",
         ))
     return choose_goal(candidates)

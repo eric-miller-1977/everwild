@@ -1,25 +1,26 @@
 """Validated and observable NPC finite-state transitions."""
 from .states import (
     ATTACK, CHASE, FLEE, GRAZE, IDLE, INVESTIGATE, PATROL,
-    RETURN, REST, SEEK_FOOD, WANDER,
+    RETURN, REST, SEEK_FOOD, WANDER, WORK,
 )
 
-# The graph allows interrupts (for example, a visible threat while patrolling)
-# but prevents wildlife-only states from leaking into hostile combat states.
+# The shared graph permits urgent interrupts while each controller and profile
+# limits which goals an NPC can actually select.
 _ALLOWED = {
     IDLE: {IDLE, PATROL, CHASE, INVESTIGATE, ATTACK, FLEE, RETURN,
-           GRAZE, SEEK_FOOD, WANDER, REST},
-    PATROL: {PATROL, CHASE, INVESTIGATE, ATTACK, FLEE, RETURN, IDLE, REST},
+           GRAZE, SEEK_FOOD, WANDER, REST, WORK},
+    PATROL: {PATROL, CHASE, INVESTIGATE, ATTACK, FLEE, RETURN, IDLE, REST, WORK},
     CHASE: {CHASE, ATTACK, INVESTIGATE, RETURN, FLEE, PATROL},
     INVESTIGATE: {INVESTIGATE, CHASE, ATTACK, RETURN, FLEE, PATROL},
     ATTACK: {ATTACK, CHASE, INVESTIGATE, RETURN, FLEE, PATROL},
-    RETURN: {RETURN, PATROL, CHASE, INVESTIGATE, ATTACK, FLEE, IDLE, REST},
-    FLEE: {FLEE, GRAZE, WANDER, SEEK_FOOD, IDLE, REST},
+    RETURN: {RETURN, PATROL, CHASE, INVESTIGATE, ATTACK, FLEE, IDLE, REST, WORK},
+    FLEE: {FLEE, GRAZE, WANDER, SEEK_FOOD, IDLE, REST, RETURN, PATROL, WORK, CHASE, INVESTIGATE, ATTACK},
     GRAZE: {GRAZE, WANDER, SEEK_FOOD, FLEE, IDLE, REST},
     WANDER: {WANDER, GRAZE, SEEK_FOOD, FLEE, IDLE, REST},
     SEEK_FOOD: {SEEK_FOOD, GRAZE, WANDER, FLEE, IDLE, REST},
     # Rest is a schedule/needs state, not immunity to hostile events.
-    REST: {REST, IDLE, PATROL, CHASE, INVESTIGATE, ATTACK, RETURN},
+    REST: {REST, IDLE, PATROL, CHASE, INVESTIGATE, ATTACK, RETURN, FLEE, WORK},
+    WORK: {WORK, IDLE, PATROL, RETURN, REST, FLEE, CHASE, INVESTIGATE, ATTACK},
 }
 
 

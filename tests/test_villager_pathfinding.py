@@ -91,9 +91,9 @@ def test_villager_can_select_its_current_cell_as_fallback_destination(monkeypatc
         profiler=profiler,
     )
 
-    assert profiler.counters["villager_path_searches"] == 1
-    assert profiler.counters["villager_path_same_position"] == 1
-    assert profiler.counters["villager_path_failures"] == 1
+    assert profiler.counters["villager_path_searches"] == 0
+    assert profiler.counters["villager_path_same_position"] == 0
+    assert profiler.counters["villager_path_failures"] == 0
     assert (villager.x, villager.y) == (2, 2)
 
 
@@ -174,3 +174,153 @@ def test_village_sim_facade_reexports_extracted_subsystems():
     assert village_sim.advance_village_production.__module__ == "village_production"
     assert village_sim._prepare_local_herd.__module__ == "village_layout"
     assert village_sim._advance_village_herd.__module__ == "village_production"
+
+
+
+def test_resident_uses_shared_work_state_and_blackboard(monkeypatch):
+    monkeypatch.setattr(village_sim, "MOVE_CHANCE", 0.0)
+    resident = SimpleNamespace(
+        x=2, y=2, hp=10, profession="resident", name="Работник",
+        home=(2, 2), home_pos=(2, 2), work_pos=(5, 2), ai_state="idle",
+    )
+    world = SimpleNamespace(
+        grid=[[GRASS] * 8 for _ in range(5)],
+        w=8, h=5, entities=[resident],
+    )
+
+    profiler = Profiler()
+    village_sim.update_villagers(
+        {
+            "world": world, "current": world,
+            "player": SimpleNamespace(x=0, y=0),
+            "day_phase": "day", "day_tick": 60, "clock": 10,
+        },
+        profiler=profiler,
+    )
+
+    assert profiler.counters["villager_path_searches"] == 0
+    assert resident.ai_state == "work"
+    assert resident.ai_last_seen_position is None
+    assert resident.ai_memory_confidence == 0.0
+    assert resident.schedule_target == (5, 2)
+    assert resident.current_task == "идёт: занимается делами деревни"
+
+
+def test_resident_flees_visible_and_remembered_hostile_threats(monkeypatch):
+    monkeypatch.setattr(village_sim, "MOVE_CHANCE", 0.0)
+    resident = SimpleNamespace(
+        x=2, y=2, hp=10, profession="resident", name="Житель",
+        home=(2, 2), home_pos=(2, 2), work_pos=(7, 2), ai_state="work",
+        ai_last_seen_position=None, ai_last_seen_tick=None,
+    )
+    hostile = SimpleNamespace(
+        x=3, y=2, hp=10, kind="enemy", angry=False,
+    )
+    world = SimpleNamespace(
+        grid=[[GRASS] * 10 for _ in range(6)],
+        w=10, h=6, entities=[resident, hostile],
+    )
+    state = {
+        "world": world, "current": world,
+        "player": SimpleNamespace(x=0, y=0),
+        "day_phase": "day", "day_tick": 60, "clock": 10,
+    }
+
+    village_sim.update_villagers(state)
+
+    assert resident.ai_state == "flee"
+    assert resident.ai_last_seen_position == (3, 2)
+    assert max(abs(resident.x - 3), abs(resident.y - 2)) > 1
+    assert resident.current_task == "убегает от угрозы"
+
+    world.entities.remove(hostile)
+    state["clock"] = 11
+    state["day_tick"] = 61
+    village_sim.update_villagers(state)
+
+    assert resident.ai_state == "flee"
+    assert resident.ai_last_seen_position == (3, 2)
+    assert 0.0 < resident.ai_memory_confidence < 1.0
+
+    state["clock"] = 16
+    state["day_tick"] = 66
+    village_sim.update_villagers(state)
+
+    assert resident.ai_state == "work"
+    assert resident.ai_last_seen_position is None
+    assert resident.ai_memory_confidence == 0.0
+
+
+def test_exhausted_resident_prioritizes_returning_home_over_work(monkeypatch):
+    monkeypatch.setattr(village_sim, "MOVE_CHANCE", 2.0)
+    resident = SimpleNamespace(
+        x=4, y=2, hp=10, profession="resident", name="Уставший житель",
+        home=(1, 2), home_pos=(1, 2), work_pos=(7, 2),
+        ai_state="work", ai_energy=0.1, ai_energy_tick=10,
+    )
+    world = SimpleNamespace(
+        grid=[[GRASS] * 9 for _ in range(5)],
+        w=9, h=5, entities=[resident],
+    )
+
+    village_sim.update_villagers(
+        {
+            "world": world, "current": world,
+            "player": SimpleNamespace(x=0, y=0),
+            "day_phase": "day", "day_tick": 60, "clock": 10,
+        },
+    )
+
+    assert resident.ai_state == "rest"
+    assert resident.current_task == "возвращается отдыхать"
+    assert resident.x < 4 or resident.y != 2
+
+
+
+def test_resident_does_not_perceive_hostile_through_a_wall(monkeypatch):
+    monkeypatch.setattr(village_sim, "MOVE_CHANCE", 0.0)
+    resident = SimpleNamespace(
+        x=2, y=2, hp=10, profession="resident", name="Житель",
+        home=(2, 2), home_pos=(2, 2), work_pos=(7, 2), ai_state="work",
+        ai_last_seen_position=None, ai_last_seen_tick=None,
+    )
+    hostile = SimpleNamespace(x=4, y=2, hp=10, kind="enemy", angry=False)
+    grid = [[GRASS] * 10 for _ in range(6)]
+    grid[2][3] = ROCK
+    world = SimpleNamespace(grid=grid, w=10, h=6, entities=[resident, hostile])
+
+    village_sim.update_villagers(
+        {
+            "world": world, "current": world,
+            "player": SimpleNamespace(x=0, y=0),
+            "day_phase": "day", "day_tick": 60, "clock": 10,
+        },
+    )
+
+    assert resident.ai_state == "work"
+    assert resident.ai_last_seen_position is None
+
+
+def test_resting_resident_is_interrupted_by_a_visible_threat(monkeypatch):
+    monkeypatch.setattr(village_sim, "MOVE_CHANCE", 0.0)
+    resident = SimpleNamespace(
+        x=2, y=2, hp=10, profession="resident", name="Отдыхающий житель",
+        home=(2, 2), home_pos=(2, 2), work_pos=(7, 2), ai_state="rest",
+        ai_last_seen_position=None, ai_last_seen_tick=None,
+    )
+    hostile = SimpleNamespace(x=3, y=2, hp=10, kind="enemy", angry=False)
+    world = SimpleNamespace(
+        grid=[[GRASS] * 10 for _ in range(6)],
+        w=10, h=6, entities=[resident, hostile],
+    )
+
+    village_sim.update_villagers(
+        {
+            "world": world, "current": world,
+            "player": SimpleNamespace(x=0, y=0),
+            "day_phase": "night", "day_tick": 500, "clock": 20,
+        },
+    )
+
+    assert resident.ai_state == "flee"
+    assert resident.ai_last_seen_position == (3, 2)
