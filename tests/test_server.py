@@ -406,3 +406,34 @@ def test_session_send_closes_writer_after_write_failure(game):
 
     assert session.closed
     assert writer.closed
+
+
+
+def test_network_livestock_purchase_assigns_owner_when_created(
+    game, session, monkeypatch,
+):
+    session.player.gold = 10000
+    monkeypatch.setattr(
+        server_module.husbandry, "_player_village",
+        lambda *_args: (1, 1, 20, 20),
+    )
+    monkeypatch.setattr(
+        server_module.husbandry, "_free_animal_tile",
+        lambda *_args: (session.player.x + 5, session.player.y + 5),
+    )
+    livestock_id = next(iter(server_module.LIVESTOCK))
+    existing_ids = {id(entity) for entity in game.world.entities}
+
+    game.act_livestock(session, {"action": "buy", "kind": livestock_id})
+
+    created = [
+        entity for entity in game.world.entities
+        if id(entity) not in existing_ids and entity.kind == "livestock"
+    ]
+    assert len(created) == 1
+    animal = created[0]
+    assert animal.owner_account == session.name
+    assert animal.owner_name == session.name
+    assert server_module.husbandry.owned_livestock(
+        session.view, account=session.name,
+    ) == [animal]
