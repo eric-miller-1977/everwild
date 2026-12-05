@@ -486,7 +486,7 @@ def test_wildlife_alarm_reaches_nearby_members_of_the_same_species():
     assert distant_rabbit.ai_last_seen_position is None
     assert nearby_deer.ai_last_seen_position is None
 
-    response = wildlife_decide(nearby_rabbit, None, 21)
+    response = wildlife_decide(nearby_rabbit, None, 21, grid=open_grid(20, 20))
     assert response.state == "flee"
     assert response.step is not None
 
