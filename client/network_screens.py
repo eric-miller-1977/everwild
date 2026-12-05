@@ -667,14 +667,15 @@ class NetworkScreens:
     def run(self, scr, kind):
         # Keep screen-specific behavior in the original screen functions; only
         # their lifecycle is shared here.
-        handlers = {
-            'inventory': self.screens.inventory_screen,
-            'cooking': self.screens.cooking_screen,
-            'skills': self.screens.skills_screen,
-            'livestock': self.screens.livestock_screen,
-            'interact': self.screens.interaction_screen,
+        handler_names = {
+            'inventory': 'inventory_screen',
+            'cooking': 'cooking_screen',
+            'skills': 'skills_screen',
+            'livestock': 'livestock_screen',
+            'interact': 'interaction_screen',
         }
-        handler = handlers.get(kind)
+        handler_name = handler_names.get(kind)
+        handler = getattr(self.screens, handler_name, None) if handler_name else None
         if handler is None:
             return None
 
