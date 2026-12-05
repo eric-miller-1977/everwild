@@ -154,6 +154,20 @@ def test_wildlife_utility_selects_graze_wander_and_seek_food():
     ).state == "seek_food"
 
 
+def test_sated_wildlife_wanders_instead_of_seeking_food():
+    sated = choose_wildlife_goal(
+        threat_memory_valid=False, memory_confidence=0.0,
+        on_forage=False, grazing_active=False, hunger=0.0,
+    )
+    hungry = choose_wildlife_goal(
+        threat_memory_valid=False, memory_confidence=0.0,
+        on_forage=False, grazing_active=False, hunger=1.0,
+    )
+
+    assert sated.state == "wander"
+    assert hungry.state == "seek_food"
+
+
 def test_wildlife_hunger_recovers_while_grazing_and_rises_while_active():
     rabbit = Actor(4, 3)
     rabbit.ai_hunger = 1.0
