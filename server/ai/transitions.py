@@ -18,7 +18,8 @@ _ALLOWED = {
     GRAZE: {GRAZE, WANDER, SEEK_FOOD, FLEE, IDLE, REST},
     WANDER: {WANDER, GRAZE, SEEK_FOOD, FLEE, IDLE, REST},
     SEEK_FOOD: {SEEK_FOOD, GRAZE, WANDER, FLEE, IDLE, REST},
-    REST: {REST, IDLE, PATROL, RETURN},
+    # Rest is a schedule/needs state, not immunity to hostile events.
+    REST: {REST, IDLE, PATROL, CHASE, INVESTIGATE, ATTACK, RETURN},
 }
 
 
