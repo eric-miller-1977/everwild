@@ -520,6 +520,7 @@ def test_client_draw_uses_one_erase_and_one_refresh():
     screen = SimpleNamespace(
         getmaxyx=lambda: (40, 120),
         erase=lambda: calls.append("erase"),
+        addstr=lambda *_args: None,
         refresh=lambda: calls.append("refresh"),
     )
 
