@@ -34,12 +34,13 @@ def player():
 
 @pytest.fixture
 def state(player):
-    # Food recipes now require an actual nearby production station.
-    campfire = SimpleNamespace(type="campfire", x=11, y=10)
-    return {
-        "player": player, "log": [],
-        "current": SimpleNamespace(structures=[campfire]),
-    }
+    return {"player": player, "log": []}
+
+
+def add_campfire(state):
+    state["current"] = SimpleNamespace(structures=[
+        SimpleNamespace(type="campfire", x=11, y=10),
+    ])
 
 
 def test_inventory_add_remove_and_zero_stack(player):
@@ -102,6 +103,7 @@ def test_weapon_upgrade_without_gold_changes_nothing(state, player):
 
 
 def test_craft_food_consumes_exact_ingredients(state, player):
+    add_campfire(state)
     player.inventory.add("wheat", 3)
     player.inventory.add("wood", 2)
     result = craft_food(state, "bread")
@@ -112,6 +114,7 @@ def test_craft_food_consumes_exact_ingredients(state, player):
 
 
 def test_craft_food_missing_ingredient_preserves_inventory(state, player):
+    add_campfire(state)
     player.inventory.add("wheat", 2)
     before = dict(player.inventory._items)
     assert craft_food(state, "bread").startswith("Не хватает:")
