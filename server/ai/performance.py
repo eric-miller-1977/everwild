@@ -4,6 +4,88 @@ from time import perf_counter
 from .states import ATTACK, CHASE, FLEE, INVESTIGATE, RETURN
 
 
+class VersionedSet(set):
+    """A set whose generation changes whenever its contents may change."""
+
+    def __init__(self, iterable=()):
+        super().__init__(iterable)
+        self.version = 0
+
+    def add(self, value):
+        if value not in self:
+            super().add(value)
+            self.version += 1
+
+    def discard(self, value):
+        if value in self:
+            super().discard(value)
+            self.version += 1
+
+    def remove(self, value):
+        super().remove(value)
+        self.version += 1
+
+    def pop(self):
+        value = super().pop()
+        self.version += 1
+        return value
+
+    def clear(self):
+        if self:
+            super().clear()
+            self.version += 1
+
+    def update(self, *others):
+        for other in others:
+            for value in other:
+                self.add(value)
+
+    def difference_update(self, *others):
+        for other in others:
+            for value in other:
+                self.discard(value)
+
+    def intersection_update(self, *others):
+        keep = set(self)
+        for other in others:
+            keep.intersection_update(other)
+        for value in tuple(self):
+            if value not in keep:
+                self.discard(value)
+
+    def symmetric_difference_update(self, other):
+        for value in set(other):
+            if value in self:
+                self.discard(value)
+            else:
+                self.add(value)
+
+    def __ior__(self, other):
+        self.update(other)
+        return self
+
+    def __iand__(self, other):
+        self.intersection_update(other)
+        return self
+
+    def __isub__(self, other):
+        self.difference_update(other)
+        return self
+
+    def __ixor__(self, other):
+        self.symmetric_difference_update(other)
+        return self
+
+
+def _blocked_cache_token(blocked):
+    version = getattr(blocked, "version", None)
+    if type(version) is int:
+        return ("version", id(blocked), version)
+    # Keep exact deduplication for generic callers. The production NPC tick
+    # uses VersionedSet, so this O(N) fallback is off the hot path.
+    return ("snapshot", frozenset(blocked))
+
+
 class PathfindingBudget:
     """Per-level path query budget with exact-input, per-tick deduplication.
 
@@ -30,7 +112,10 @@ class PathfindingBudget:
         # Occupancy changes as NPCs move during a tick. Keep the cache key
         # independent of the potentially-large blocked set, then validate the
         # cached first step against current occupancy before reusing it.
-        key = ("step", id(grid), start, goal, int(max_dist))
+        key = (
+            "step", id(grid), start, goal, _blocked_cache_token(blocked),
+            int(max_dist),
+        )
         cached = self._cache.get(key)
         if cached is not None:
             dx, dy = cached
@@ -106,7 +191,10 @@ class PathfindingBudget:
         # Do not hash the complete occupancy set for every path request.
         # A cached route is reusable if every remaining cell is still legal;
         # newly opened shortcuts need not invalidate a still-valid route.
-        key = ("path", id(grid), start, goal, int(max_dist))
+        key = (
+            "path", id(grid), start, goal, _blocked_cache_token(blocked),
+            int(max_dist),
+        )
         cached_path = self._cache.get(key)
         path = list(cached_path) if cached_path else None
         if path is not None:
