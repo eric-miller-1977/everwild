@@ -106,7 +106,12 @@ def buy_livestock(state, livestock_id, *, other_players=(), account=None):
     cfg = LIVESTOCK.get(livestock_id)
     if cfg is None:
         return 'Неизвестный вид животного.'
-    animals = owned_livestock(state, account=account)
+    # Keep the quota lookup and new animal ownership on the same account.
+    # In single-player mode, owned_livestock retains the owner_net_id fallback.
+    owner_account = account
+    if owner_account is None:
+        owner_account = getattr(player, 'account', None)
+    animals = owned_livestock(state, account=owner_account)
     if len(animals) >= MAX_LIVESTOCK:
         return f'На ферме уже максимум животных: {MAX_LIVESTOCK}.'
     village = _player_village(world, player)
@@ -122,7 +127,9 @@ def buy_livestock(state, livestock_id, *, other_players=(), account=None):
     animal = spawn(*position, cfg['char'])
     animal.kind = 'livestock'
     animal.owner = 'player'
-    animal.owner_name = 'Ты'
+    animal.owner_name = owner_account or 'Ты'
+    if owner_account is not None:
+        animal.owner_account = owner_account
     animal.home = position
     animal.livestock_type = livestock_id
     animal.fed = False
