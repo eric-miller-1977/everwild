@@ -54,7 +54,7 @@ from data import (CROP_SEED_TO_ID, CROPS, FOOD_RECIPES, ITEMS, QUESTS,
 import entities
 from entities import Player
 from leveling import gain_xp, xp_to_next
-from logic import (MODE_COMBAT, MODE_EXPLORE, _advance_crops, _ambient_step,
+from logic import (MODE_EXPLORE, _advance_crops, _ambient_step, threats_near,
                    _livestock_step, _normalize_crop_state,
                    _penned_animal_step, aim_preview, ascend, descend,
                    farm_plot, fertilize_plot, handle_kill, new_game,
@@ -352,10 +352,11 @@ class GameServer:
     def leave(self, s):
         if self.sessions.get(s.name) is s:
             del self.sessions[s.name]
-            # Disconnecting during combat is a logout penalty: the character
-            # remains subject to the normal death/respawn flow instead of
-            # escaping an active fight by disappearing from the world.
-            if s.view['mode'] == MODE_COMBAT and s.player.hp > 0:
+            # The network simulation does not maintain the single-player
+            # MODE_COMBAT state. Determine combat logout from the authoritative
+            # world state: a living hostile NPC is close enough and has line of
+            # sight to threaten this player.
+            if s.player.hp > 0 and threats_near(s.view):
                 s.player.hp = 0
             # Preserve dead characters as dead while offline. Reconnecting
             # must not silently bypass the regular respawn flow.
