@@ -16,7 +16,7 @@ from actions import (buy_livestock, collect_all_livestock, collect_livestock,
                      owned_livestock, ascend, check_threats, descend,
                      leave_combat, open_chest, use_item, spend_skill_point,
                      armor_upgrade_cost, buy_potion, next_quest, quest_action,
-                     craft_recipe, reward_text, sell_item, sell_meat,
+                     build_station, craft_recipe, reward_text, sell_item, sell_meat,
                      upgrade_armor, upgrade_weapon, weapon_upgrade_cost)
 from ui import put
 
@@ -429,43 +429,169 @@ def inventory_screen(stdscr, state):
                 msg = state['log'][-1]
 
 
-# ---------- Единый крафт ----------
+# ---------- Единый крафт и производственные станции ----------
+def _craft_has_station(state, station_id):
+    player = state['player']
+    level = state['current']
+    station = CRAFTING_STATIONS.get(station_id, {})
+    reach = station.get('range', 1)
+    if type(reach) is not int or reach < 0:
+        return False
+    for structure in getattr(level, 'structures', ()) or ():
+        if isinstance(structure, dict):
+            kind = structure.get('type')
+            x, y = structure.get('x'), structure.get('y')
+        else:
+            kind = getattr(structure, 'type', None)
+            x, y = getattr(structure, 'x', None), getattr(structure, 'y', None)
+        if (kind == station_id and type(x) is int and type(y) is int
+                and max(abs(x - player.x), abs(y - player.y)) <= reach):
+            return True
+    return False
+
+
+def _craft_recipe_status(state, recipe):
+    station_id = recipe.get('station')
+    if station_id and not _craft_has_station(state, station_id):
+        name = CRAFTING_STATIONS.get(station_id, {}).get('name', station_id)
+        return f'Нужна станция: {name}'
+    missing = [
+        ITEMS[item_id]['name']
+        for item_id, amount in recipe.get('ingredients', {}).items()
+        if not state['player'].inventory.has(item_id, amount)
+    ]
+    if missing:
+        return 'Не хватает: ' + ', '.join(missing)
+    return 'Можно изготовить'
+
+
+def _craft_cost_text(cost):
+    return ', '.join(
+        f'{ITEMS[item_id]["name"]} x{amount}'
+        for item_id, amount in cost.items()
+    )
+
+
 def crafting_screen(stdscr, state):
-    """Общий список рецептов: еда, материалы и будущие изделия."""
+    """Каталог рецептов и установка станций через серверные действия."""
     recipes = list(RECIPES.items())
+    stations = list(CRAFTING_STATIONS.items())
+    tab = 'recipes'
+    recipe_cursor = 0
+    station_cursor = 0
+    placing = False
     msg = ''
+
+    directions = {
+        curses.KEY_UP: (0, -1), ord('w'): (0, -1), ord('ц'): (0, -1),
+        curses.KEY_DOWN: (0, 1), ord('s'): (0, 1), ord('ы'): (0, 1),
+        curses.KEY_LEFT: (-1, 0), ord('a'): (-1, 0), ord('ф'): (-1, 0),
+        curses.KEY_RIGHT: (1, 0), ord('d'): (1, 0), ord('в'): (1, 0),
+    }
+
     while True:
         stdscr.erase()
-        put(stdscr, 1, 2, '=== Ремесло и изготовление ===', curses.A_BOLD)
-        for index, (recipe_id, recipe) in enumerate(recipes, 1):
-            y = 4 + (index - 1) * 3
-            ingredients = ', '.join(
-                f'{ITEMS[item_id]["name"]} x{amount}'
-                for item_id, amount in recipe['ingredients'].items())
-            result = ITEMS[recipe['result']]['name']
-            amount = recipe.get('amount', 1)
-            category = RECIPE_CATEGORIES.get(recipe.get('category'), 'Разное')
-            put(stdscr, y, 2,
-                f'[{index}] {recipe["name"]} → {result} x{amount} · {category}',
-                curses.A_BOLD)
-            put(stdscr, y + 1, 4, f'Нужно: {ingredients}')
-            station_id = recipe.get('station')
-            if station_id:
-                station_name = CRAFTING_STATIONS.get(
-                    station_id, {}).get('name', station_id)
-                put(stdscr, y + 2, 4, f'Станция: {station_name}')
-        put(stdscr, stdscr.getmaxyx()[0] - 4, 2, msg)
-        put(stdscr, stdscr.getmaxyx()[0] - 2, 2,
-            ' 1..9: изготовить   Esc/q/c: закрыть', curses.A_DIM)
+        height, _width = stdscr.getmaxyx()
+        if tab == 'recipes':
+            put(stdscr, 1, 2, '=== Ремесло: рецепты ===', curses.A_BOLD)
+            put(stdscr, 2, 2, 'Tab: производственные станции', curses.A_DIM)
+            visible_count = max(1, (height - 9) // 2)
+            first = max(0, min(
+                recipe_cursor - visible_count + 1,
+                len(recipes) - visible_count,
+            ))
+            for index in range(first, min(len(recipes), first + visible_count)):
+                recipe_id, recipe = recipes[index]
+                y = 4 + (index - first) * 2
+                category = RECIPE_CATEGORIES.get(recipe.get('category'), 'Разное')
+                result = ITEMS[recipe['result']]['name']
+                amount = recipe.get('amount', 1)
+                marker = '▶' if index == recipe_cursor else ' '
+                attr = curses.A_BOLD | (curses.A_REVERSE if index == recipe_cursor else 0)
+                put(stdscr, y, 2,
+                    f'{marker} {recipe["name"]} → {result} x{amount} · {category}',
+                    attr)
+                ingredients = _craft_cost_text(recipe['ingredients'])
+                station_id = recipe.get('station')
+                station_name = (
+                    CRAFTING_STATIONS.get(station_id, {}).get('name')
+                    if station_id else 'Не требуется'
+                )
+                status = _craft_recipe_status(state, recipe)
+                put(stdscr, y + 1, 4,
+                    f'Нужно: {ingredients} · Станция: {station_name} · {status}')
+            put(stdscr, height - 4, 2, msg)
+            put(stdscr, height - 2, 2,
+                '↑/↓: выбор   Enter: изготовить   Tab: станции   Esc/q/c: закрыть',
+                curses.A_DIM)
+        else:
+            put(stdscr, 1, 2, '=== Ремесло: производственные станции ===', curses.A_BOLD)
+            put(stdscr, 2, 2, 'Установи станцию на соседней свободной клетке', curses.A_DIM)
+            for index, (station_id, station) in enumerate(stations):
+                y = 4 + index * 3
+                installed = sum(
+                    1 for structure in getattr(state['current'], 'structures', ()) or ()
+                    if isinstance(structure, dict)
+                    and structure.get('type') == station_id
+                )
+                marker = '▶' if index == station_cursor else ' '
+                attr = curses.A_BOLD | (curses.A_REVERSE if index == station_cursor else 0)
+                put(stdscr, y, 2,
+                    f'{marker} {station["name"]} · радиус работы: {station.get("range", 1)}',
+                    attr)
+                put(stdscr, y + 1, 4,
+                    f'Материалы: {_craft_cost_text(station["cost"])}')
+                put(stdscr, y + 2, 4, f'Установлено в этом мире: {installed}')
+            prompt = (
+                'Выбери направление стрелкой или WASD; Esc — отмена'
+                if placing else 'Enter: выбрать место установки   Tab: рецепты'
+            )
+            put(stdscr, height - 4, 2, msg or prompt)
+            put(stdscr, height - 2, 2,
+                '↑/↓: выбор станции   Enter: установить   Tab: рецепты   Esc/q/c: закрыть',
+                curses.A_DIM)
         stdscr.refresh()
+
         key = stdscr.getch()
+        if placing:
+            if key in (27, ord('q'), ord('c'), 9):
+                placing = False
+                msg = 'Установка отменена.'
+            elif key in directions:
+                station_id = stations[station_cursor][0]
+                dx, dy = directions[key]
+                msg = build_station(state, station_id, dx, dy)
+                placing = False
+            continue
+
         if key in (27, ord('q'), ord('c')):
             return
-        if ord('1') <= key <= ord('9'):
-            index = key - ord('1')
-            if 0 <= index < len(recipes):
-                recipe_id = recipes[index][0]
+        if key == 9:
+            tab = 'stations' if tab == 'recipes' else 'recipes'
+            msg = ''
+            continue
+        if key in (curses.KEY_UP, ord('w'), ord('k')):
+            if tab == 'recipes':
+                recipe_cursor = max(0, recipe_cursor - 1)
+            else:
+                station_cursor = max(0, station_cursor - 1)
+            msg = ''
+        elif key in (curses.KEY_DOWN, ord('s'), ord('j')):
+            if tab == 'recipes':
+                recipe_cursor = min(len(recipes) - 1, recipe_cursor + 1)
+            else:
+                station_cursor = min(len(stations) - 1, station_cursor + 1)
+            msg = ''
+        elif key in (10, 13, curses.KEY_ENTER, ord(' ')):
+            if tab == 'recipes' and recipes:
+                recipe_id = recipes[recipe_cursor][0]
                 msg = craft_recipe(state, recipe_id)
+            elif tab == 'stations' and stations:
+                placing = True
+                msg = (
+                    f'Куда установить «{stations[station_cursor][1]["name"]}»? '
+                    'Нажми направление.'
+                )
 
 
 # Совместимое имя для существующих модальных вызовов.
