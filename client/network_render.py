@@ -174,7 +174,7 @@ def draw_network_frame(
     )
     # Reserve three rows for the event journal and one for the HUD.
     vh = min(
-        max(1, maxy - 5), level.h,
+        max(1, maxy - 6), level.h,
         getattr(level, 'network_view_height', level.h),
     )
     camx = max(0, min(player.x - vw // 2, level.w - vw))
@@ -212,7 +212,7 @@ def draw_network_frame(
     # Keep recent combat, reward, chat and error messages visible above the HUD.
     log_lines = state.get('log', [])[-3:]
     for index, line in enumerate(log_lines):
-        game_render.put(scr, max(1, maxy - 4 + index), 0, str(line), curses.A_DIM)
+        game_render.put(scr, max(1, maxy - 5 + index), 0, str(line), curses.A_DIM)
     game_render._draw_hud(scr, state, palette)
     if refresh:
         scr.refresh()
