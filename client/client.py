@@ -23,6 +23,11 @@ LOG_KEEP = 80
 PROTOCOL_VERSION = 1
 MAX_CHAT_LENGTH = 200
 MIN_VIEW_HALF, MAX_VIEW_HALF = 5, 40
+REQUIRED_UI_FILES = (
+    'config.py', 'data.py', 'entities.py', 'inventory.py', 'leveling.py',
+    'logic.py', 'mechanics.py', 'render.py', 'screens.py', 'theme.py',
+    'ui.py', 'village_sim.py', 'actions.py',
+)
 
 
 def viewport_half_size(rows, cols):
@@ -57,19 +62,15 @@ def load_visual_runtime(ui_dir_arg=None):
         candidates.append(Path(os.environ['CLIENT_UI_DIR']).expanduser())
     here = Path(__file__).resolve().parent
     candidates.extend((here / 'client_ui', here / 'game', Path.cwd()))
-    ui_dir = next((p.resolve() for p in candidates
-                   if (p / 'config.py').is_file()
-                   and (p / 'render.py').is_file()
-                   and (p / 'theme.py').is_file()
-                   and (p / 'ui.py').is_file()
-                   and (p / 'screens.py').is_file()
-                   and (p / 'entities.py').is_file()
-                   and (p / 'data.py').is_file()
-                   and (p / 'logic.py').is_file()), None)
+    ui_dir = next((
+        p.resolve() for p in candidates
+        if all((p / filename).is_file() for filename in REQUIRED_UI_FILES)
+    ), None)
     if ui_dir is None:
+        required = ', '.join(REQUIRED_UI_FILES)
         raise FileNotFoundError(
-            'Не найден пакет client_ui с модулями интерфейса. '
-            'Распакуй его рядом с client.py или укажи --ui-dir.')
+            'Не найден полный пакет client_ui. Обязательные файлы: '
+            f'{required}. Распакуй пакет рядом с client.py или укажи --ui-dir.')
     # Keep adapter modules (client/) and their UI dependencies on sys.path in
     # deterministic order, even when loaded by an external launcher.
     client_dir_text = str(here)
@@ -98,6 +99,7 @@ class Net:
         self.sock.settimeout(None)
         self.inbox = queue.Queue()
         self.lock = threading.Lock()
+        self._closed = False
         threading.Thread(target=self._reader, daemon=True).start()
 
     def _reader(self):
@@ -115,9 +117,26 @@ class Net:
         data = (json.dumps(msg, ensure_ascii=False) + '\n').encode()
         try:
             with self.lock:
+                if self._closed:
+                    return
                 self.sock.sendall(data)
         except OSError:
             self.inbox.put({'t': '_closed'})
+
+    def close(self):
+        """Close the transport once and unblock the background reader."""
+        with self.lock:
+            if self._closed:
+                return
+            self._closed = True
+            try:
+                self.sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            try:
+                self.sock.close()
+            except OSError:
+                pass
 
 
 class Client:
@@ -137,6 +156,7 @@ class Client:
         self.chat = None         # строка ввода чата или None
         self.farm = None
         self.village_data = None
+        self.active_village_id = 0
         self.closed = False
         self.colors = {}
         self._request_seq = 0
@@ -160,7 +180,11 @@ class Client:
         return self.render_state
 
     def _refresh_screen_ui(self):
-        """Refresh the full modal-screen snapshot only while a screen is open."""
+        """Refresh the modal snapshot only while it owns the UI loop.
+
+        The main map draw loop is suspended while a modal screen runs, so the
+        two state adapters are never rebuilt concurrently for the same frame.
+        """
         screen_ui = self.screen_ui
         if screen_ui is not None and getattr(screen_ui, 'active', False):
             screen_ui.refresh()
@@ -176,6 +200,9 @@ class Client:
                 )
                 self.add_log('! ' + self.protocol_error)
                 self.closed = True
+                close = getattr(getattr(self, 'net', None), 'close', None)
+                if close is not None:
+                    close()
                 return
             self.welcome = m
         elif t == 'state':
@@ -244,7 +271,11 @@ class Client:
             self.on_message(message)
 
     def perform_action(self, kind, **payload):
-        """Send one modal-screen action and wait for its matching server ack."""
+        """Send one modal-screen action and wait for its matching server ack.
+
+        This method is UI-thread-only and intentionally non-reentrant. The
+        socket reader only enqueues messages; this call consumes them itself.
+        """
         self._request_seq += 1
         req_id = f'{self.name}:{self._request_seq}'
         self._acked_requests.discard(req_id)
@@ -395,9 +426,10 @@ class Client:
             scr, state, self.palette, overlay, refresh=False,
         )
 
-        # Чат и сетевые меню остаются поверх оригинального игрового экрана.
+        # Keep the input cursor visible by following the tail of long messages.
         if self.chat is not None:
-            self.put(scr, h - 1, 0, '> ' + self.chat + '_', curses.A_BOLD)
+            visible = (self.chat + '_')[-max(1, w - 3):]
+            self.put(scr, h - 1, 0, '> ' + visible, curses.A_BOLD)
         scr.refresh()
 
     # ---------- Главный цикл ----------
@@ -409,24 +441,29 @@ class Client:
         scr.timeout(50)
         scr.keypad(True)
         self.palette = self.visual.Palette()
-        while not self.closed:
-            self.pump_messages()
-            self.draw(scr)
-            try:
-                key = scr.get_wch()
-            except curses.error:
-                key = -1
-            if key == curses.KEY_RESIZE:
-                self.resize_viewport(*scr.getmaxyx())
-                continue
-            if (key in (ord('q'), 'q') and self.chat is None
-                    and not self.pending and self.aim_angle is None):
-                break
-            if key in (27, '\x1b') and self.pending:
-                self.pending = None
-            elif key != -1 and self.state:
-                self.key(key, scr)
-        return self.closed
+        try:
+            while not self.closed:
+                self.pump_messages()
+                self.draw(scr)
+                try:
+                    key = scr.get_wch()
+                except curses.error:
+                    key = -1
+                if key == curses.KEY_RESIZE:
+                    self.resize_viewport(*scr.getmaxyx())
+                    continue
+                if (key in (ord('q'), 'q') and self.chat is None
+                        and not self.pending and self.aim_angle is None):
+                    break
+                if key in (27, '\x1b') and self.pending:
+                    self.pending = None
+                elif key != -1 and self.state:
+                    self.key(key, scr)
+            return self.closed
+        finally:
+            close = getattr(getattr(self, 'net', None), 'close', None)
+            if close is not None:
+                close()
 
 
 def main():

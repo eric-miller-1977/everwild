@@ -219,3 +219,14 @@ def test_resize_ignores_boolean_and_non_integer_dimensions(game, session):
     game.act_resize(session, {"half_w": True, "half_h": "18"})
 
     assert (session.half_w, session.half_h) == original
+
+
+
+def test_state_packet_contains_authoritative_session_mode_and_combat_turn(game, session):
+    session.view["mode"] = "combat"
+    session.view["combat_turn"] = 7
+
+    packet = game.build_state(session)
+
+    assert packet["mode"] == "combat"
+    assert packet["combat_turn"] == 7

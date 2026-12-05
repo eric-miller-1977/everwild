@@ -99,10 +99,12 @@ def _inventory_property(item_id):
 
 
 class Player(Entity):
-    def __init__(self, x, y):
+    def __init__(self, x, y, *, debug_items=None):
         super().__init__(x, y, '@', 'Ты', 20, (3, 5), 'бьёшь', 'player')
         self.inventory = Inventory({'gold': 10, 'potion': 1, 'sword': 1})
-        if DEBUG_ALL_ITEMS:
+        if debug_items is None:
+            debug_items = DEBUG_ALL_ITEMS
+        if debug_items:
             for item_id, info in ITEMS.items():
                 kind = info['kind']
                 if kind == 'currency':
