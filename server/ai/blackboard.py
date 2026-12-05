@@ -1,4 +1,5 @@
 """Typed, per-decision working memory shared by all NPC simulation modes."""
+import math
 from dataclasses import dataclass
 
 
@@ -15,6 +16,19 @@ class Blackboard:
     home_distance: int
 
 
+def _memory_confidence(age, memory_ticks):
+    """Return exponentially decayed confidence within the configured memory window.
+
+    The confidence half-life is half of the allowed memory window. This keeps
+    memory useful shortly after sight is lost while reducing stale evidence
+    smoothly instead of linearly.
+    """
+    if age is None or age < 0 or age > memory_ticks:
+        return 0.0
+    half_life = max(1.0, float(memory_ticks) / 2.0)
+    return math.exp(-math.log(2.0) * age / half_life)
+
+
 def build_blackboard(npc, visible_target, tick, memory_ticks):
     """Update target memory and return an immutable snapshot for this decision."""
     position = (npc.x, npc.y)
@@ -28,7 +42,6 @@ def build_blackboard(npc, visible_target, tick, memory_ticks):
         visible_position = (visible_target.x, visible_target.y)
         npc.ai_last_seen_position = visible_position
         npc.ai_last_seen_tick = tick
-        npc.ai_memory_confidence = 1.0
 
     last_position = getattr(npc, "ai_last_seen_position", None)
     last_tick = getattr(npc, "ai_last_seen_tick", None)
@@ -37,9 +50,7 @@ def build_blackboard(npc, visible_target, tick, memory_ticks):
         last_position is not None and age is not None
         and 0 <= age <= memory_ticks
     )
-    confidence = 0.0
-    if valid:
-        confidence = max(0.0, 1.0 - age / max(1, memory_ticks + 1))
+    confidence = _memory_confidence(age, memory_ticks) if valid else 0.0
     npc.ai_memory_confidence = confidence
 
     return Blackboard(

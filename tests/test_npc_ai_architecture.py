@@ -132,3 +132,44 @@ def test_single_player_world_tick_uses_shared_hostile_decision_core():
     assert wolf.ai_state == CHASE
     assert (wolf.x, wolf.y) == (2, 1)
     assert state["mode"] == "combat"
+
+
+
+def test_memory_confidence_uses_exponential_half_life():
+    npc = Actor()
+    target = Actor(8, 3)
+    build_blackboard(npc, target, 10, 6)
+
+    half_life = build_blackboard(npc, None, 13, 6)
+    full_window = build_blackboard(npc, None, 16, 6)
+
+    assert abs(half_life.memory_confidence - 0.5) < 1e-12
+    assert full_window.memory_valid
+    assert abs(full_window.memory_confidence - 0.25) < 1e-12
+
+
+def test_memory_confidence_is_monotonic_and_zero_after_expiration():
+    npc = Actor()
+    target = Actor(8, 3)
+    build_blackboard(npc, target, 10, 6)
+
+    confidences = [
+        build_blackboard(npc, None, tick, 6).memory_confidence
+        for tick in range(10, 17)
+    ]
+
+    assert confidences == sorted(confidences, reverse=True)
+    assert confidences[-1] == 0.0
+
+
+def test_visible_target_refreshes_exponential_memory_to_full_confidence():
+    npc = Actor()
+    old_target, new_target = Actor(8, 3), Actor(6, 4)
+    build_blackboard(npc, old_target, 10, 6)
+    build_blackboard(npc, None, 13, 6)
+
+    refreshed = build_blackboard(npc, new_target, 14, 6)
+
+    assert abs(refreshed.memory_confidence - 1.0) < 1e-12
+    assert refreshed.last_known_position == (6, 4)
+    assert refreshed.last_seen_tick == 14
