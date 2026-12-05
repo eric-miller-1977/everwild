@@ -291,3 +291,12 @@ def test_seen_cells_survive_disconnect_and_reconnect(game):
     restored = game.join("FogUser", FakeWriter(), 10, 8)
 
     assert restored.seen is seen
+
+
+
+def test_client_and_server_protocol_documents_are_identical():
+    root = Path(__file__).resolve().parents[1]
+    client_protocol = (root / "client" / "PROTOCOL.md").read_text(encoding="utf-8")
+    server_protocol = (root / "server" / "PROTOCOL.md").read_text(encoding="utf-8")
+
+    assert client_protocol == server_protocol
