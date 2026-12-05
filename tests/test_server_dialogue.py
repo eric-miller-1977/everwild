@@ -116,7 +116,16 @@ def test_trader_interaction_advances_caravan_quest():
     game.act_dialogue(session, {"choice": "trouble"})
     game.act_dialogue(session, {"choice": "accept_caravan"})
 
-    session.level.entities.remove(elder)
+    # Procedural world generation may place other NPCs next to the player.
+    # Keep this interaction test deterministic: the trader must be the only
+    # selectable nearby entity.
+    session.level.entities[:] = [
+        entity for entity in session.level.entities
+        if max(
+            abs(entity.x - session.player.x),
+            abs(entity.y - session.player.y),
+        ) > 1
+    ]
     trader = server_module.entities.Entity(
         session.player.x + 1, session.player.y, "T", "Торговец",
         10, (0, 0), "", "peaceful",
