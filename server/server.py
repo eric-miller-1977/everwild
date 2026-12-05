@@ -201,10 +201,11 @@ class PlayerView(MutableMapping):
             del self._shared[key]
 
     def __iter__(self):
-        yield from {*self._shared, *self._own}
+        yield from self._shared
+        yield from (key for key in self._own if key not in self._shared)
 
     def __len__(self):
-        return len({*self._shared, *self._own})
+        return len(self._shared) + sum(key not in self._shared for key in self._own)
 
 
 class Session:
@@ -617,8 +618,11 @@ class GameServer:
 
     def act_attack(self, s, msg):
         if 'angle' in msg:
+            raw_angle = msg['angle']
+            if isinstance(raw_angle, bool) or not isinstance(raw_angle, (int, float)):
+                return
             try:
-                angle = float(msg['angle'])
+                angle = float(raw_angle)
                 if not math.isfinite(angle):
                     return
                 angle %= 360
@@ -833,6 +837,7 @@ class GameServer:
                     'text': 'Этот вариант ответа недоступен.'})
             return
         except OSError:
+            log.exception('failed to load dialogue %s', s.dialogue_id)
             s.dialogue_id = s.dialogue_node = s.dialogue_npc = None
             s.send({'t': 'error', 'code': 'invalid_dialogue_choice',
                     'text': 'Не удалось загрузить диалог.'})
@@ -848,7 +853,10 @@ class GameServer:
         try:
             node = dialogue_engine.get_node(
                 s.dialogue_id, next_node, self.dialogue_context(s))
-        except (ValueError, OSError):
+        except OSError:
+            log.exception('failed to load dialogue %s', s.dialogue_id)
+            node = None
+        except ValueError:
             node = None
         if node is None:
             s.dialogue_id = s.dialogue_node = s.dialogue_npc = None
