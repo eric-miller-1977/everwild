@@ -1,4 +1,5 @@
 from pathlib import Path
+import random
 import sys
 
 
@@ -52,7 +53,7 @@ def test_engage_policy_moves_toward_the_nearest_hostile():
         ["aaaaa", "aaaaa", "aaaaa"], x=0, y=1, entities=[hostile(3, 1)],
     )
 
-    action = choose_agent_action(state, "engage", __import__("random").Random(1))
+    action = choose_agent_action(state, "engage", random.Random(1))
 
     assert action == {"t": "move", "dx": 1, "dy": 0}
 
@@ -69,8 +70,6 @@ def test_survive_policy_increases_distance_from_a_hostile_when_low_on_health():
 
 
 def test_wander_policy_is_reproducible_for_the_same_seed():
-    import random
-
     state = state_with_map(["aaaa", "aaaa", "aaaa"], x=1, y=1)
 
     first = choose_agent_action(state, "wander", random.Random(42))
