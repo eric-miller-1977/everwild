@@ -6,6 +6,7 @@ Run from the repository root with:
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -458,3 +459,45 @@ def test_network_livestock_purchase_assigns_owner_when_created(
     assert server_module.husbandry.owned_livestock(
         session.view, account=session.name,
     ) == [animal]
+
+def test_step_level_uses_versioned_occupancy_for_shared_ai(game, session, monkeypatch):
+    level = server_module.entities.Level(
+        "Versioned occupancy test",
+        [[server_module.GRASS for _ in range(16)] for _ in range(16)],
+    )
+    session.view["current"] = level
+    session.player.x, session.player.y = 2, 2
+    wolf = server_module.entities.Entity(
+        6, 6, "s", "Волк", 10, 2, kind="enemy",
+    )
+    level.entities.append(wolf)
+
+    captured = {}
+
+    def fake_decide(_npc, _visible, _grid, occupied, _tick, **_kwargs):
+        captured["occupied"] = occupied
+        captured["version_before_move"] = occupied.version
+        return SimpleNamespace(
+            should_attack=False, step=(1, 0), target=None,
+        )
+
+    monkeypatch.setattr(
+        server_module, "should_update_npc", lambda *_args, **_kwargs: True,
+    )
+    monkeypatch.setattr(
+        server_module, "perceive_target",
+        lambda *_args, **_kwargs: (None, float("inf")),
+    )
+    monkeypatch.setattr(server_module, "decide_npc_action", fake_decide)
+
+    game.step_level(level, [session])
+
+    occupied = captured["occupied"]
+    assert isinstance(occupied, server_module.VersionedSet)
+    assert captured["version_before_move"] == 0
+    assert occupied.version == 2
+    assert (2, 2) in occupied  # The living player remains part of occupancy.
+    assert (6, 6) not in occupied
+    assert (7, 6) in occupied
+    assert (wolf.x, wolf.y) == (7, 6)
+
