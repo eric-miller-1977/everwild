@@ -2,6 +2,7 @@
 import curses
 import importlib
 import importlib.util
+import queue
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -84,6 +85,39 @@ def test_chat_ignores_arrow_key_codes(key):
 
     assert client.chat == "hello"
     assert sent == []
+
+
+def test_move_keys_do_not_shadow_hotkeys():
+    hotkeys = {ord(char) for char in "tpercibmfvgzn.q"}
+
+    assert not set(CLIENT_MODULE.MOVES) & hotkeys
+
+
+def test_pump_messages_sends_keepalive_during_modal_ui(monkeypatch):
+    sent = []
+    client = CLIENT_MODULE.Client.__new__(CLIENT_MODULE.Client)
+    client.net = SimpleNamespace(send=lambda **message: sent.append(message),
+                                 inbox=queue.Queue())
+    client._last_ping = 0.0
+    monkeypatch.setattr(CLIENT_MODULE.time, "monotonic", lambda: 31.0)
+
+    client.pump_messages()
+
+    assert sent == [{"t": "ping"}]
+    assert client._last_ping == 31.0
+
+
+def test_client_ignores_result_for_another_request():
+    client = CLIENT_MODULE.Client.__new__(CLIENT_MODULE.Client)
+    client._action_events = []
+    client._active_req_id = "Tester:2"
+
+    client.on_message({"t": "result", "req_id": "Tester:1", "text": "stale"})
+    client.on_message({"t": "result", "req_id": "Tester:2", "text": "current"})
+
+    assert client._action_events == [
+        {"t": "result", "req_id": "Tester:2", "text": "current"}
+    ]
 
 
 def test_chat_accepts_ascii_and_unicode_text():
@@ -681,13 +715,14 @@ def test_required_ui_file_list_includes_runtime_adapter_dependencies():
 
 
 
-def test_modal_action_result_uses_response_events_not_log_tail(ui_modules):
+def test_modal_action_result_uses_request_correlated_result(ui_modules):
     screens = ui_modules.network_screens.NetworkScreens.__new__(
         ui_modules.network_screens.NetworkScreens
     )
-    screens.client = SimpleNamespace(log=["Куплено зелье лечения."])
+    screens.client = SimpleNamespace(log=["Волк кусает тебя."])
     screens.perform = lambda *_args, **_kwargs: [
-        {"t": "log", "lines": ["Куплено зелье лечения."]}
+        {"t": "log", "lines": ["Волк кусает тебя."]},
+        {"t": "result", "req_id": "Tester:4", "text": "Куплено зелье лечения."},
     ]
 
     assert screens._result("trade", action="buy_potion") == "Куплено зелье лечения."
