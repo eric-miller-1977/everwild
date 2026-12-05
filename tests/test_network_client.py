@@ -900,3 +900,100 @@ def test_theme_tile_tables_have_matching_coverage(ui_modules):
 
     assert set(theme._STYLE) == set(theme.GLYPH_PIXEL)
     assert set(theme._STYLE) == set(theme.GLYPH_CLASSIC)
+
+
+@pytest.mark.parametrize(
+    ("kind", "screen_name"),
+    [
+        ("inventory", "inventory_screen"),
+        ("cooking", "cooking_screen"),
+        ("skills", "skills_screen"),
+        ("livestock", "livestock_screen"),
+        ("interact", "interaction_screen"),
+    ],
+)
+def test_all_network_modal_screens_share_one_lifecycle(
+        ui_modules, kind, screen_name):
+    events = []
+    raw_window = object()
+    previous_window = object()
+    state = {"snapshot": "ready"}
+    client = SimpleNamespace(
+        _modal_window=previous_window,
+        pump_messages=lambda: events.append("pump"),
+        restore_modal_input=lambda: events.append("restore"),
+    )
+    network_screens = ui_modules.network_screens.NetworkScreens.__new__(
+        ui_modules.network_screens.NetworkScreens
+    )
+    network_screens.client = client
+    network_screens.active = False
+    network_screens.state = state
+    network_screens.refresh = lambda: events.append("refresh")
+    network_screens.perform = (
+        lambda action, **payload: events.append(("perform", action, payload))
+    )
+
+    def enter_screen(window, received_state):
+        assert isinstance(window, ui_modules.network_screens.NetworkWindow)
+        assert window._window is raw_window
+        assert received_state is state
+        assert network_screens.active is True
+        assert client._modal_window is raw_window
+        events.append(("screen", screen_name))
+        return "closed"
+
+    screen_functions = {
+        name: enter_screen
+        for name in (
+            "inventory_screen", "cooking_screen", "skills_screen",
+            "livestock_screen", "interaction_screen",
+        )
+    }
+    network_screens.screens = SimpleNamespace(**screen_functions)
+
+    result = network_screens.run(raw_window, kind)
+
+    expected = ["refresh"]
+    if kind == "livestock":
+        expected.extend([
+            ("perform", "livestock", {"action": "list"}),
+            "refresh",
+        ])
+    expected.extend([("screen", screen_name), "pump", "refresh", "restore"])
+    assert events == expected
+    assert result is None
+    assert network_screens.active is False
+    assert client._modal_window is previous_window
+
+
+def test_modal_lifecycle_restores_previous_window_when_screen_raises(ui_modules):
+    events = []
+    previous_window = object()
+    client = SimpleNamespace(
+        _modal_window=previous_window,
+        pump_messages=lambda: events.append("pump"),
+        restore_modal_input=lambda: events.append("restore"),
+    )
+    network_screens = ui_modules.network_screens.NetworkScreens.__new__(
+        ui_modules.network_screens.NetworkScreens
+    )
+    network_screens.client = client
+    network_screens.active = True
+    network_screens.state = {}
+    network_screens.refresh = lambda: events.append("refresh")
+
+    def broken_screen(_window, _state):
+        assert network_screens.active is True
+        assert client._modal_window is not previous_window
+        raise RuntimeError("screen failed")
+
+    network_screens.screens = SimpleNamespace(inventory_screen=broken_screen)
+
+    with pytest.raises(RuntimeError, match="screen failed"):
+        network_screens.run(object(), "inventory")
+
+    assert events == ["refresh", "restore"]
+    assert network_screens.active is True
+    assert client._modal_window is previous_window
+
