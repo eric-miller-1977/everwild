@@ -20,7 +20,8 @@ import time
 os.environ.setdefault('ESCDELAY', '25')
 
 MIN_H, MIN_W = 18, 60
-LOG_KEEP = 80
+LOG_KEEP = 8
+UI_POLL_INTERVAL_MS = 500
 PROTOCOL_VERSION = 1
 MAX_CHAT_LENGTH = 200
 MIN_VIEW_HALF, MAX_VIEW_HALF = 5, 40
@@ -308,11 +309,14 @@ class Client:
         if window is None:
             return
         try:
-            window.nodelay(True)
+            # Poll without blocking, then restore the game's short input timeout.
+            # nodelay(False) would switch to an infinite wait (-1 ms), starving
+            # the main loop and modal message pump of incoming network updates.
+            window.timeout(0)
             try:
                 key = window.getch()
             finally:
-                window.nodelay(False)
+                window.timeout(UI_POLL_INTERVAL_MS)
         except (AttributeError, curses.error):
             return
         if key == curses.ERR:
@@ -523,7 +527,7 @@ class Client:
             curses.curs_set(0)
         except curses.error:
             pass
-        scr.timeout(50)
+        scr.timeout(UI_POLL_INTERVAL_MS)
         scr.keypad(True)
         self.palette = self.visual.Palette()
         try:
