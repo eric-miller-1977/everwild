@@ -153,13 +153,15 @@ def test_memory_confidence_is_monotonic_and_zero_after_expiration():
     target = Actor(8, 3)
     build_blackboard(npc, target, 10, 6)
 
-    confidences = [
-        build_blackboard(npc, None, tick, 6).memory_confidence
-        for tick in range(10, 17)
+    boards = [
+        build_blackboard(npc, None, tick, 6)
+        for tick in range(10, 18)
     ]
+    confidences = [board.memory_confidence for board in boards]
 
     assert confidences == sorted(confidences, reverse=True)
     assert confidences[-1] == 0.0
+    assert not boards[-1].memory_valid
 
 
 def test_visible_target_refreshes_exponential_memory_to_full_confidence():
