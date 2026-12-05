@@ -241,10 +241,12 @@ def make_skill_screen_harness(ui_modules, mutate_player, log_message):
     screens.client = client
     screens.data = ui_modules.data
     screens.screens = SimpleNamespace()
-    screens.perform = lambda kind, **payload: (
-        mutate_player(player, kind, payload),
-        client.log.append(log_message),
-    )
+    def perform(kind, **payload):
+        mutate_player(player, kind, payload)
+        client.log.append(log_message)
+        return [{"t": "result", "req_id": "Tester:1", "text": log_message}]
+
+    screens.perform = perform
     screens._install_hooks()
     return screens, player
 
@@ -733,8 +735,25 @@ def test_modal_action_result_uses_request_correlated_result(ui_modules):
     ("key", "direction"),
     [
         ("ц", (0, -1)), ("ы", (0, 1)), ("ф", (-1, 0)), ("в", (1, 0)),
-        ("й", (-1, -1)), ("у", (1, -1)), ("я", (-1, 1)), ("с", (1, 1)),
     ],
 )
-def test_russian_keyboard_and_diagonal_movement(key, direction):
+def test_russian_keyboard_cardinal_movement(key, direction):
     assert CLIENT_MODULE.MOVES[ord(key)] == direction
+
+
+@pytest.mark.parametrize(
+    ("key", "direction"),
+    [
+        (curses.KEY_HOME, (-1, -1)),
+        (curses.KEY_PPAGE, (1, -1)),
+        (curses.KEY_END, (-1, 1)),
+        (curses.KEY_NPAGE, (1, 1)),
+    ],
+)
+def test_diagonal_movement_uses_dedicated_navigation_keys(key, direction):
+    assert CLIENT_MODULE.MOVES[key] == direction
+
+
+@pytest.mark.parametrize("key", ["й", "у", "я", "с", "b", "n"])
+def test_diagonal_aliases_do_not_shadow_gameplay_hotkeys(key):
+    assert ord(key) not in CLIENT_MODULE.MOVES
