@@ -48,7 +48,7 @@ def choose_hostile_goal(*, visible_target, can_attack, memory_valid,
 
 
 def choose_wildlife_goal(*, threat_memory_valid, memory_confidence,
-                         on_forage, grazing_active):
+                         on_forage, grazing_active, hunger=1.0):
     """Score wildlife needs using the shared, deterministic goal selector.
 
     A remembered threat remains the top priority for its configured memory
@@ -63,11 +63,22 @@ def choose_wildlife_goal(*, threat_memory_valid, memory_confidence,
             FLEE, flee_score, "escaping a remembered threat",
         ))
 
+    hunger = min(1.0, max(0.0, float(hunger)))
     if on_forage and grazing_active:
-        candidates.append(Goal(GRAZE, 60.0, "grazing on forage"))
+        # Grazing competes with wandering: a well-fed animal explores,
+        # while a hungry one prioritizes feeding.
+        candidates.append(Goal(
+            GRAZE, 20.0 + 40.0 * hunger, "grazing on forage",
+        ))
+        candidates.append(Goal(
+            WANDER, 35.0, "wandering despite available forage",
+        ))
     elif on_forage:
         candidates.append(Goal(WANDER, 40.0, "leaving a grazed forage tile"))
     else:
-        candidates.append(Goal(SEEK_FOOD, 50.0, "searching for forage"))
+        candidates.append(Goal(
+            SEEK_FOOD, 30.0 + 20.0 * hunger,
+            "searching for forage",
+        ))
 
     return choose_goal(candidates)
