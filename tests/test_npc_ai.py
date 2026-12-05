@@ -192,6 +192,31 @@ def test_energy_drains_while_active_and_recovers_at_rest():
     assert abs(rested - 0.78) < 1e-12
 
 
+def test_shared_controller_sends_exhausted_villager_home_to_rest():
+    resident = Entity(
+        2, 2, "v", "Уставший житель", 12, (2, 2), kind="peaceful",
+    )
+    decision = decide_npc_action(
+        resident, None, open_grid(), set(), tick=10,
+        villager_context={
+            "scheduled_state": "work",
+            "scheduled_target": (5, 2),
+            "home_target": (2, 2),
+            "energy": 0.1,
+            "resting": False,
+        },
+        walkable=walkable,
+        bfs_step=bfs_step,
+        has_los=has_los,
+        in_reach=in_reach,
+        sight=8,
+    )
+
+    assert decision.state == "rest"
+    assert resident.ai_state == "rest"
+    assert decision.target == (2, 2)
+
+
 def test_villager_utility_interrupts_schedule_when_exhausted():
     exhausted = choose_villager_goal(
         scheduled_state="patrol", energy=0.1, resting=False,
