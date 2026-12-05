@@ -487,6 +487,10 @@ def crafting_screen(stdscr, state):
         curses.KEY_DOWN: (0, 1), ord('s'): (0, 1), ord('ы'): (0, 1),
         curses.KEY_LEFT: (-1, 0), ord('a'): (-1, 0), ord('ф'): (-1, 0),
         curses.KEY_RIGHT: (1, 0), ord('d'): (1, 0), ord('в'): (1, 0),
+        curses.KEY_HOME: (-1, -1), ord('y'): (-1, -1), ord('н'): (-1, -1),
+        curses.KEY_PPAGE: (1, -1), ord('u'): (1, -1), ord('г'): (1, -1),
+        curses.KEY_END: (-1, 1), ord('b'): (-1, 1), ord('и'): (-1, 1),
+        curses.KEY_NPAGE: (1, 1), ord('n'): (1, 1), ord('т'): (1, 1),
     }
 
     while True:
@@ -541,9 +545,9 @@ def crafting_screen(stdscr, state):
                     attr)
                 put(stdscr, y + 1, 4,
                     f'Материалы: {_craft_cost_text(station["cost"])}')
-                put(stdscr, y + 2, 4, f'Установлено в этом мире: {installed}')
+                put(stdscr, y + 2, 4, f'Установлено на уровне: {installed}')
             prompt = (
-                'Выбери направление стрелкой или WASD; Esc — отмена'
+                'Стрелки/WASD или Y/U/B/N: направление; Esc — отмена'
                 if placing else 'Enter: выбрать место установки   Tab: рецепты'
             )
             put(stdscr, height - 4, 2, msg or prompt)
