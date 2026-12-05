@@ -192,3 +192,76 @@ def test_cached_route_keeps_moving_between_decision_ticks():
     assert first == second == (1, 0)
     assert budget.requests == 0
     assert budget.route_reuses == 2
+
+
+
+def test_step_cache_revalidates_when_a_cached_first_step_becomes_blocked():
+    calls = []
+    answers = iter(((1, 0), (0, 1)))
+
+    def bfs(_grid, _start, _goal, _blocked, max_dist=12):
+        calls.append(max_dist)
+        return next(answers)
+
+    grid = [[0] * 4 for _ in range(3)]
+    budget = PathfindingBudget(bfs, max_requests=3)
+    blocked = set()
+
+    assert budget.step(grid, (0, 0), (3, 0), blocked) == (1, 0)
+    blocked.add((1, 0))
+    assert budget.step(grid, (0, 0), (3, 0), blocked) == (0, 1)
+
+    assert len(calls) == 2
+    assert budget.requests == 2
+
+
+def test_step_cache_does_not_iterate_the_blocked_collection():
+    class MembershipOnly:
+        def __contains__(self, _cell):
+            return False
+
+        def __iter__(self):
+            raise AssertionError("cache lookup must not scan blocked cells")
+
+    calls = []
+    budget = PathfindingBudget(
+        lambda *_args, **_kwargs: calls.append(True) or (1, 0),
+        max_requests=2,
+    )
+    grid = [[0] * 4 for _ in range(2)]
+    blocked = MembershipOnly()
+
+    assert budget.step(grid, (0, 0), (3, 0), blocked) == (1, 0)
+    assert budget.step(grid, (0, 0), (3, 0), blocked) == (1, 0)
+    assert len(calls) == 1
+    assert budget.cache_hits == 1
+
+
+def test_path_cache_recomputes_when_a_later_cell_becomes_blocked():
+    calls = []
+    paths = iter((
+        [(1, 0), (2, 0), (3, 0)],
+        [(0, 1), (1, 1), (2, 1), (3, 0)],
+    ))
+
+    def bfs_path(_grid, _start, _goal, _blocked, max_dist=12):
+        calls.append(True)
+        return next(paths)
+
+    first = Actor(0, 0)
+    second = Actor(0, 0)
+    grid = [[0] * 4 for _ in range(2)]
+    budget = PathfindingBudget(
+        lambda *_args, **_kwargs: None, max_requests=3, bfs_path=bfs_path,
+    )
+    can_walk = lambda _grid, x, y: 0 <= x < 4 and 0 <= y < 2
+
+    assert budget.step_for_npc(
+        first, grid, (0, 0), (3, 0), set(), walkable=can_walk,
+    ) == (1, 0)
+    assert budget.step_for_npc(
+        second, grid, (0, 0), (3, 0), {(2, 0)}, walkable=can_walk,
+    ) == (0, 1)
+
+    assert len(calls) == 2
+    assert budget.requests == 2
