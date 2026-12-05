@@ -136,11 +136,14 @@ WILDLIFE_PROFILES = {
     'deer': dict(flee_radius=8, flee_ticks=5, graze_ticks=8, forage_radius=8, alarm_radius=8),
 }
 
-# Производственные станции. Постройки уровня будут хранить type из этого справочника.
+# Производственные станции. Размещение и стоимость проверяются сервером.
 CRAFTING_STATIONS = {
-    'campfire': dict(name='Костёр', range=1),
-    'workbench': dict(name='Верстак', range=1),
-    'forge': dict(name='Кузница', range=1),
+    'campfire': dict(name='Костёр', range=1, glyph='🔥',
+                     cost={'wood': 4, 'stone': 2}),
+    'workbench': dict(name='Верстак', range=1, glyph='🛠',
+                      cost={'wood': 6, 'stone': 2}),
+    'forge': dict(name='Кузница', range=1, glyph='⚒',
+                  cost={'board': 4, 'stone': 6, 'iron_ore': 3}),
 }
 
 RECIPE_CATEGORIES = {
@@ -151,19 +154,48 @@ RECIPE_CATEGORIES = {
     'construction': 'Строительство',
 }
 
-# Единый реестр рецептов. Поле station необязательно: без него рецепт
-# доступен для изготовления вручную; при наличии требуется близкая постройка.
+# Общий каталог рецептов. Все рецепты готовки используют костёр;
+# обработка материалов и изготовление инструментов требуют мастерскую/кузницу.
 RECIPES = {
     'bread': dict(name='Испечь хлеб', category='cooking',
                   ingredients={'wheat': 2, 'wood': 1},
-                  result='bread', amount=1),
+                  result='bread', amount=1, station='campfire'),
     'vegetable_stew': dict(
         name='Приготовить овощное рагу', category='cooking',
         ingredients={'carrot': 1, 'potato': 1, 'wood': 1},
-        result='vegetable_stew', amount=1),
+        result='vegetable_stew', amount=1, station='campfire'),
     'wooden_board': dict(
         name='Изготовить доску', category='materials',
-        ingredients={'wood': 2}, result='board', amount=1),
+        ingredients={'wood': 2}, result='board', amount=1,
+        station='workbench'),
+    'arrows': dict(
+        name='Изготовить стрелы', category='equipment',
+        ingredients={'board': 1, 'stone': 1},
+        result='arrow', amount=3, station='workbench'),
+    'bolts': dict(
+        name='Изготовить болты', category='equipment',
+        ingredients={'board': 1, 'iron_ore': 1},
+        result='bolt', amount=2, station='workbench'),
+    'hatchet': dict(
+        name='Сделать топор лесоруба', category='tools',
+        ingredients={'board': 2, 'stone': 2},
+        result='hatchet', amount=1, station='workbench'),
+    'shovel': dict(
+        name='Сделать лопату', category='tools',
+        ingredients={'board': 1, 'iron_ore': 1},
+        result='shovel', amount=1, station='workbench'),
+    'rake': dict(
+        name='Сделать грабли', category='tools',
+        ingredients={'board': 1, 'stone': 1},
+        result='rake', amount=1, station='workbench'),
+    'pickaxe': dict(
+        name='Сделать кирку', category='tools',
+        ingredients={'board': 2, 'iron_ore': 3},
+        result='pickaxe', amount=1, station='forge'),
+    'sword': dict(
+        name='Ковать меч', category='equipment',
+        ingredients={'board': 2, 'iron_ore': 4},
+        result='sword', amount=1, station='forge'),
 }
 
 # Совместимость со старыми экранами и внешними модулями, использовавшими
