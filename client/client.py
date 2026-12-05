@@ -170,6 +170,8 @@ class Client:
         self._acked_requests = set()
         self._action_events = None
         self._active_req_id = None
+        self._modal_window = None
+        self._deferred_modal_key = None
         self._last_ping = time.monotonic()
         from network_screens import NetworkScreens
         self.screen_ui = NetworkScreens(self)
@@ -294,11 +296,39 @@ class Client:
                 break
             self.on_message(message)
 
+    def _poll_modal_input(self):
+        """Handle terminal resize while an action waits for its server ack.
+
+        Non-resize keys are preserved for the modal screen's next getch() call.
+        """
+        window = getattr(self, '_modal_window', None)
+        if window is None or getattr(self, '_deferred_modal_key', None) is not None:
+            return
+        try:
+            window.nodelay(True)
+            try:
+                key = window.getch()
+            finally:
+                window.nodelay(False)
+        except (AttributeError, curses.error):
+            return
+        if key == curses.ERR:
+            return
+        if key == curses.KEY_RESIZE:
+            try:
+                self.resize_viewport(*window.getmaxyx())
+            except (AttributeError, curses.error, TypeError, ValueError):
+                pass
+        else:
+            self._deferred_modal_key = key
+
     def perform_action(self, kind, **payload):
         """Send one modal-screen action and wait for its matching server ack.
 
         This method is UI-thread-only and intentionally non-reentrant. The
         socket reader only enqueues messages; this call consumes them itself.
+        The active modal window is polled without blocking so KEY_RESIZE is
+        handled promptly and ordinary keys are preserved for the next getch().
         """
         self._request_seq += 1
         req_id = f'{self.name}:{self._request_seq}'
@@ -315,6 +345,7 @@ class Client:
             try:
                 message = self.net.inbox.get(timeout=min(0.10, remaining))
             except queue.Empty:
+                self._poll_modal_input()
                 continue
             self.on_message(message)
         self._acked_requests.discard(req_id)
