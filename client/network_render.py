@@ -133,6 +133,7 @@ def build_render_state(packet: dict, log_lines: list[str]):
         view_radius=int(level_data.get('view_radius', 22)),
         biomes=biomes, villages=villages,
         crops=crops, entities=entities, seen=seen,
+        structures=list(level_data.get('structures') or []),
         network_visible=visible,
         network_view_width=view_width,
         network_view_height=view_height,

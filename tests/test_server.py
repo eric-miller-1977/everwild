@@ -578,6 +578,9 @@ def test_craft_command_uses_generic_recipe_and_returns_request_result(game, sess
     player = session.player
     player.inventory._items.clear()
     player.inventory.add("wood", 2)
+    session.level.structures.append({
+        "type": "workbench", "x": player.x + 1, "y": player.y,
+    })
 
     game.handle(session, {
         "t": "craft", "recipe": "wooden_board", "req_id": "craft-board-1",
@@ -602,6 +605,9 @@ def test_legacy_cook_handler_delegates_to_generic_recipe_engine(game, session):
     player.inventory._items.clear()
     player.inventory.add("wheat", 2)
     player.inventory.add("wood", 1)
+    session.level.structures.append({
+        "type": "campfire", "x": player.x + 1, "y": player.y,
+    })
 
     game.act_cook(session, {"recipe": "bread"})
 
@@ -609,3 +615,40 @@ def test_legacy_cook_handler_delegates_to_generic_recipe_engine(game, session):
     assert player.inventory.count("wood") == 0
     assert player.inventory.count("bread") == 1
     assert session.view["log"][-1] == "Приготовлено: Хлеб x1."
+
+
+
+def test_build_command_places_station_and_includes_it_in_state_packet(game, session):
+    player = session.player
+    level = session.level
+    x, y = player.x + 1, player.y
+    level.grid[y][x] = server_module.config.GRASS
+    level.entities[:] = [
+        entity for entity in level.entities if (entity.x, entity.y) != (x, y)
+    ]
+    player.inventory._items.clear()
+    player.inventory.add("wood", 4)
+    player.inventory.add("stone", 2)
+
+    game.handle(session, {
+        "t": "build", "station": "campfire",
+        "dx": 1, "dy": 0, "req_id": "build-campfire-1",
+    })
+
+    assert level.structures == [{
+        "type": "campfire", "x": x, "y": y,
+        "name": "Костёр", "glyph": "🔥",
+    }]
+    assert player.inventory.count("wood") == 0
+    assert player.inventory.count("stone") == 0
+    assert any(
+        message.get("t") == "result"
+        and message.get("req_id") == "build-campfire-1"
+        and message.get("text") == "Установлена станция: Костёр."
+        for message in session.writer.messages
+    )
+    packet = game.build_state(session)
+    assert packet["level"]["structures"] == [{
+        "type": "campfire", "x": x, "y": y,
+        "name": "Костёр", "glyph": "🔥",
+    }]

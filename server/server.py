@@ -51,7 +51,7 @@ from config import (GLYPH, GRASS, OPAQUE, RNG, SIGHT, STAIRS_DOWN, STAIRS_UP,
                     WALKABLE)
 from data import (CRAFTING_STATIONS, CROP_SEED_TO_ID, CROPS, ITEMS, QUESTS,
                   RECIPES, SKILLS)
-from crafting import craft_recipe
+from crafting import craft_recipe, place_station
 import entities
 from entities import Player
 from leveling import gain_xp, xp_to_next
@@ -78,7 +78,7 @@ from trading import (buy_potion, quest_action, sell_item,
 from village_sim import (PROFESSION_NAMES, advance_day_clock,
                          advance_village_production, update_villagers)
 
-PROTOCOL_VERSION = 2
+PROTOCOL_VERSION = 3
 MAX_LINE = 64 * 1024
 MAX_NAME = 20
 MAX_HALF_W, MAX_HALF_H = 40, 40
@@ -87,7 +87,7 @@ RESPAWN_SECONDS = 5.0
 # Минимальная пауза между действиями одного игрока (сек).
 COOLDOWN = {'move': 0.12, 'attack': 0.45, 'tool': 0.3, 'farm': 0.3,
             'fertilize': 0.3, 'use': 0.3, 'interact': 0.3,
-            'craft': 0.3, 'cook': 0.3, 'dialogue': 0.0}
+            'craft': 0.3, 'cook': 0.3, 'build': 0.3, 'dialogue': 0.0}
 DEFAULT_COOLDOWN = 0.2
 
 # Состояние, которое у каждого игрока своё. Всё остальное — общее для мира.
@@ -435,6 +435,23 @@ class GameServer:
                 crops.append({'x': cx, 'y': cy, 'crop': c['crop_id'],
                               'growth': c['growth'], 'limit': limit,
                               'ready': c['growth'] >= limit})
+        structures = []
+        for structure in getattr(lvl, 'structures', ()) or ():
+            if isinstance(structure, dict):
+                station_id, sx, sy = structure.get('type'), structure.get('x'), structure.get('y')
+            else:
+                station_id = getattr(structure, 'type', None)
+                sx, sy = getattr(structure, 'x', None), getattr(structure, 'y', None)
+            station = CRAFTING_STATIONS.get(station_id)
+            if (not isinstance(station, dict) or type(sx) is not int
+                    or type(sy) is not int or (sx, sy) not in seen
+                    or not (x0 <= sx <= x1 and y0 <= sy <= y1)):
+                continue
+            structures.append({
+                'type': station_id, 'x': sx, 'y': sy,
+                'name': station['name'],
+                'glyph': station.get('glyph', '?'),
+            })
         others = [{'id': o.id, 'name': o.name, 'x': o.player.x, 'y': o.player.y,
                    'hp': o.player.hp, 'maxhp': o.player.maxhp,
                    'level': o.player.level}
@@ -460,7 +477,8 @@ class GameServer:
                       'dungeon': lvl.is_dungeon, 'w': lvl.w, 'h': lvl.h,
                       'view_radius': lvl.view_radius,
                       'biome': (lvl.biomes[p.y][p.x] if lvl.biomes else 0),
-                      'villages': [list(v) for v in lvl.villages]},
+                      'villages': [list(v) for v in lvl.villages],
+                      'structures': structures},
             'view': {'x0': x0, 'y0': y0, 'rows': rows},
             'entities': ents,
             'crops': crops,
@@ -719,6 +737,22 @@ class GameServer:
     def act_cook(self, s, msg):
         """Старая команда остаётся совместимой и делегирует общий крафт."""
         self.act_craft(s, msg)
+
+    def act_build(self, s, msg):
+        """Размещает станцию на соседней клетке с серверной проверкой."""
+        direction = self._dir(msg)
+        if direction is None:
+            s.say('Для установки станции укажи соседнее направление.')
+            return
+        occupied_players = {
+            (other.player.x, other.player.y)
+            for other in self.players_on(s.level)
+            if other is not s and other.player.hp > 0
+        }
+        s.say(place_station(
+            s.view, msg.get('station'), *direction,
+            occupied=occupied_players,
+        ))
 
     def act_skill(self, s, msg):
         skill = msg.get('id')
@@ -1269,6 +1303,15 @@ class GameServer:
             },
             'stations': {station_id: cfg['name']
                          for station_id, cfg in CRAFTING_STATIONS.items()},
+            'station_details': {
+                station_id: {
+                    'name': cfg['name'],
+                    'range': cfg.get('range', 1),
+                    'glyph': cfg.get('glyph', '?'),
+                    'cost': dict(cfg.get('cost') or {}),
+                }
+                for station_id, cfg in CRAFTING_STATIONS.items()
+            },
             'skills': {k: v['name'] for k, v in SKILLS.items()},
         })
         self.flush(s)
