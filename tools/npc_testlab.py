@@ -17,12 +17,13 @@ from pathlib import Path
 
 
 PROTOCOL_VERSION = 1
-MAX_LINE_BYTES = 64 * 1024
+# The server's 64 KiB input cap does not constrain outbound state snapshots.
+MAX_LINE_BYTES = 4 * 1024 * 1024
 WALKABLE_TILES = {0, 3, 7, 8, 9, 10, 11, 12, 14}
 NEIGHBORS = ((0, -1), (1, 0), (0, 1), (-1, 0))
 
 
-def visible_walkable_cells(state):
+def visible_walkable_cells(state, walkable_tiles=WALKABLE_TILES):
     """Decode currently visible walkable cells from a protocol state packet."""
     view = state.get("view") or {}
     rows = view.get("rows") or ()
@@ -38,7 +39,7 @@ def visible_walkable_cells(state):
         for column_index, symbol in enumerate(row):
             if "a" <= symbol <= "o":
                 tile = ord(symbol) - ord("a")
-                if tile in WALKABLE_TILES:
+                if tile in walkable_tiles:
                     cells.add((x0 + column_index, y0 + row_index))
     me = state.get("me") or {}
     if isinstance(me.get("x"), int) and isinstance(me.get("y"), int):
@@ -166,12 +167,13 @@ def _flee_action(state, walkable, occupied):
     return {"t": "move", "dx": dx, "dy": dy}
 
 
-def choose_agent_action(state, policy, rng, retreat_threshold=0.35):
+def choose_agent_action(state, policy, rng, retreat_threshold=0.35,
+                        walkable_tiles=WALKABLE_TILES):
     """Return one deterministic client command for the selected policy."""
     if policy == "observe":
         return None
 
-    walkable = visible_walkable_cells(state)
+    walkable = visible_walkable_cells(state, walkable_tiles)
     occupied = _occupied_cells(state)
     me = state.get("me") or {}
 
@@ -351,6 +353,7 @@ def run_testlab(args):
     rng = random.Random(args.seed)
     buffer = bytearray()
     welcomed = False
+    walkable_tiles = WALKABLE_TILES
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("w", encoding="utf-8") as log_stream:
@@ -400,6 +403,17 @@ def run_testlab(args):
                                 "protocol version mismatch: "
                                 f"server={message.get('version')}, client={PROTOCOL_VERSION}"
                             )
+                        server_tiles = message.get("tiles")
+                        if isinstance(server_tiles, list):
+                            advertised = {
+                                tile.get("id") for tile in server_tiles
+                                if isinstance(tile, dict)
+                                and isinstance(tile.get("id"), int)
+                                and not isinstance(tile.get("id"), bool)
+                                and tile.get("walkable") is True
+                            }
+                            if advertised:
+                                walkable_tiles = advertised
                         welcomed = True
                     elif kind == "error":
                         server_errors += 1
@@ -415,6 +429,7 @@ def run_testlab(args):
                                 and not message.get("dead")):
                             action = choose_agent_action(
                                 message, args.policy, rng, args.retreat_threshold,
+                                walkable_tiles=walkable_tiles,
                             )
                             if action is not None:
                                 request_number += 1
@@ -427,7 +442,7 @@ def run_testlab(args):
                             last_action_tick = tick
 
                 if len(buffer) > MAX_LINE_BYTES:
-                    raise RuntimeError("server line exceeded the 64 KiB protocol limit")
+                    raise RuntimeError("server snapshot exceeded the 4 MiB TestLab safety limit")
 
         if not welcomed:
             raise RuntimeError("connection closed before the welcome handshake completed")
