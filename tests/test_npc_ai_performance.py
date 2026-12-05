@@ -6,7 +6,8 @@ SERVER_DIR = Path(__file__).resolve().parents[1] / "server"
 sys.path.insert(0, str(SERVER_DIR))
 
 from ai.performance import (  # noqa: E402
-    PathfindingBudget, decision_interval, rotated_entities, should_update_npc,
+    PathfindingBudget, VersionedSet, decision_interval, rotated_entities,
+    should_update_npc,
 )
 
 
@@ -263,5 +264,33 @@ def test_path_cache_recomputes_when_a_later_cell_becomes_blocked():
         second, grid, (0, 0), (3, 0), {(2, 0)}, walkable=can_walk,
     ) == (0, 1)
 
+    assert len(calls) == 2
+    assert budget.requests == 2
+
+
+
+def test_versioned_occupancy_invalidates_cached_query_without_iteration():
+    class NoIterVersionedSet(VersionedSet):
+        def __iter__(self):
+            raise AssertionError("versioned cache token must not iterate occupancy")
+
+    calls = []
+    answers = iter(((1, 0), (0, 1)))
+
+    def bfs(_grid, _start, _goal, _blocked, max_dist=12):
+        calls.append(True)
+        return next(answers)
+
+    grid = [[0] * 4 for _ in range(3)]
+    budget = PathfindingBudget(bfs, max_requests=3)
+    blocked = NoIterVersionedSet()
+
+    assert budget.step(grid, (0, 0), (3, 0), blocked) == (1, 0)
+    assert budget.step(grid, (0, 0), (3, 0), blocked) == (1, 0)
+    assert len(calls) == 1
+    assert budget.cache_hits == 1
+
+    blocked.add((1, 0))
+    assert budget.step(grid, (0, 0), (3, 0), blocked) == (0, 1)
     assert len(calls) == 2
     assert budget.requests == 2
