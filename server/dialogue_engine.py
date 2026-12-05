@@ -46,6 +46,7 @@ def load_dialogue(dialogue_id: str) -> dict:
 
 # Preserve the familiar cache invalidation hook for tests and tooling.
 load_dialogue.cache_clear = _load_dialogue_cached.cache_clear
+load_dialogue.cache_info = _load_dialogue_cached.cache_info
 
 
 def _choice_visible(choice: dict, context: dict | None) -> bool:
