@@ -368,7 +368,9 @@ class PathfindingBudget:
         if profiler is not None:
             for name, value in values.items():
                 profiler.increment(name, value)
-            profiler.observe("ai_pathfinding", self.elapsed_ms / 1000.0)
+            observe = getattr(profiler, "observe", None)
+            if callable(observe):
+                observe("ai_pathfinding", self.elapsed_ms / 1000.0)
         if metrics is not None:
             for name, value in values.items():
                 metrics[name] = metrics.get(name, 0) + value
