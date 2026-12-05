@@ -22,7 +22,7 @@ os.environ.setdefault('ESCDELAY', '25')
 MIN_H, MIN_W = 18, 60
 LOG_KEEP = 80
 UI_POLL_INTERVAL_MS = 50
-PROTOCOL_VERSION = 2
+PROTOCOL_VERSION = 3
 MAX_CHAT_LENGTH = 200
 MIN_VIEW_HALF, MAX_VIEW_HALF = 5, 40
 # This is a file manifest, not package __all__: --ui-dir also supports flat
