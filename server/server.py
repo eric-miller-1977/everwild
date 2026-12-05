@@ -906,15 +906,10 @@ class GameServer:
         if action == 'buy':
             kind = msg.get('kind')
             if kind in LIVESTOCK:
-                known = {id(e) for e in self.world.entities}
                 other_players = [other.player for other in self.players_on(self.world)
                                  if other is not s and other.player.hp > 0]
                 result = husbandry.buy_livestock(
                     s.view, kind, other_players=other_players, account=s.name)
-                for e in self.world.entities:
-                    if id(e) not in known and e.kind == 'livestock':
-                        e.owner_account = s.name
-                        e.owner_name = s.name
         elif action == 'feed' and animal:
             result = husbandry.feed_livestock(s.view, animal)
         elif action == 'feed_all':
