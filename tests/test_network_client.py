@@ -940,7 +940,7 @@ def test_all_network_modal_screens_share_one_lifecycle(
         assert received_state is state
         assert network_screens.active is True
         assert client._modal_window is raw_window
-        events.append(("screen", kind))
+        events.append(("screen", screen_name))
         return "closed"
 
     screen_functions = {
@@ -960,7 +960,7 @@ def test_all_network_modal_screens_share_one_lifecycle(
             ("perform", "livestock", {"action": "list"}),
             "refresh",
         ])
-    expected.extend([("screen", kind), "pump", "refresh", "restore"])
+    expected.extend([("screen", screen_name), "pump", "refresh", "restore"])
     assert events == expected
     assert result == "closed"
     assert network_screens.active is False
