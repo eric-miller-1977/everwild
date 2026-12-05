@@ -460,9 +460,16 @@ def decide_npc_action(
             walkable=walkable,
         )
     if wildlife_profile is not None:
+        # alarm_radius is consumed by the social-alarm broadcaster, not by
+        # the individual wildlife decision function.
+        decision_profile = {
+            key: wildlife_profile[key]
+            for key in ("flee_radius", "flee_ticks", "graze_ticks", "forage_radius")
+            if key in wildlife_profile
+        }
         return decide_wildlife_action(
             npc, visible_target, grid, occupied, tick,
-            **wildlife_profile, forage_tiles=forage_tiles,
+            **decision_profile, forage_tiles=forage_tiles,
             walkable=walkable, bfs_step=bfs_step,
         )
     if villager_context is not None:
