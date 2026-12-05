@@ -34,7 +34,12 @@ def player():
 
 @pytest.fixture
 def state(player):
-    return {"player": player, "log": []}
+    # Food recipes now require an actual nearby production station.
+    campfire = SimpleNamespace(type="campfire", x=11, y=10)
+    return {
+        "player": player, "log": [],
+        "current": SimpleNamespace(structures=[campfire]),
+    }
 
 
 def test_inventory_add_remove_and_zero_stack(player):
