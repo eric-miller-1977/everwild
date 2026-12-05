@@ -371,7 +371,7 @@ def decide_flee_action(npc, visible_threat, grid, occupied, *,
 def decide_villager_action(
     npc, visible_threat, grid, occupied, tick, *,
     scheduled_state, scheduled_target, home_target, energy, resting=False,
-    memory_ticks=5, walkable, bfs_step,
+    memory_ticks=5, walkable, bfs_step, defer_pathfinding=False,
 ):
     """Choose a resident's next intention through shared memory and Utility AI.
 
@@ -432,7 +432,7 @@ def decide_villager_action(
     target = home_target if goal.state == REST else scheduled_target
     target = tuple(target) if target is not None else position
     transition(npc, goal.state, goal.reason, tick=tick)
-    if target == position:
+    if target == position or defer_pathfinding:
         return Decision(goal.state, target=target, reason=goal.reason)
 
     step = bfs_step(grid, position, target, occupied, max_dist=32)
