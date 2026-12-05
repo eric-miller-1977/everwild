@@ -1,6 +1,7 @@
 """Unit tests for the grid-based NPC finite-state controller."""
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 
 SERVER_DIR = Path(__file__).resolve().parents[1] / "server"
 GAME_DIR = SERVER_DIR / "game"
@@ -12,8 +13,9 @@ from ai.controller import (  # noqa: E402
     perceive_target,
 )
 from config import GRASS  # noqa: E402
-from entities import Level, Player, spawn  # noqa: E402
+from entities import Entity, Level, Player, spawn  # noqa: E402
 from logic import _share_wildlife_alarm, monsters_turn  # noqa: E402
+import logic as game_logic  # noqa: E402
 from mechanics import bfs_step, has_los, in_reach, walkable  # noqa: E402
 from ai.utility import choose_villager_goal, choose_wildlife_goal  # noqa: E402
 from ai.needs import update_energy, update_hunger  # noqa: E402
@@ -504,3 +506,40 @@ def test_wildlife_alarm_does_not_relay_a_recipients_old_memory():
 
     assert alerted == 0
     assert nearby_rabbit.ai_last_seen_position is None
+
+
+def test_world_tick_runs_wildlife_ai_for_livestock_and_penned_animals(monkeypatch):
+    livestock = Entity(3, 3, "C", "Корова", 10, 2, kind="livestock")
+    penned_animal = Entity(8, 8, "A", "Животное в загоне", 10, 2, kind="animal")
+    penned_animal.pen_bounds = (7, 7, 9, 9)
+
+    level = Level("World tick AI test", open_grid(12, 12))
+    level.entities.extend((livestock, penned_animal))
+    state = {
+        "player": Player(1, 1),
+        "world": level,
+        "current": level,
+        "mode": game_logic.MODE_EXPLORE,
+        "clock": 0,
+        "log": [],
+    }
+
+    # Keep the test focused on world_tick's dispatch and the real AI controller.
+    for name in (
+        "advance_day_clock",
+        "_advance_crops",
+        "advance_livestock",
+        "update_villagers",
+        "advance_village_production",
+    ):
+        monkeypatch.setattr(game_logic, name, lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(game_logic, "should_update_npc", lambda *_args, **_kwargs: True)
+    monkeypatch.setattr(
+        game_logic, "RNG", SimpleNamespace(random=lambda: 0.0),
+    )
+
+    game_logic.world_tick(state)
+
+    assert livestock.ai_state == "graze"
+    assert penned_animal.ai_state == "graze"
+
