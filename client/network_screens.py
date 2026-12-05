@@ -72,6 +72,10 @@ class NetworkScreens:
                 owner = getattr(player_self, '_network_owner', None)
                 if owner is None or getattr(player_self, '_network_syncing', False):
                     return
+                # Distinct equipment changes are authoritative, ordered actions.
+                # Debouncing could discard an intentional intermediate selection;
+                # refresh echoes and repeated identical assignments are already
+                # suppressed by _network_syncing and the equality check above.
                 if old == value:
                     return
                 if key == 'selected_crop':
