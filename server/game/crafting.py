@@ -46,14 +46,18 @@ def craft_recipe(state, recipe_id):
     recipe = RECIPES.get(recipe_id)
     if recipe is None:
         return 'Неизвестный рецепт.'
+    if not isinstance(recipe, dict):
+        return 'Рецепт настроен некорректно.'
 
     ingredients = recipe.get('ingredients')
     result_id = recipe.get('result')
     amount = recipe.get('amount', 1)
     if (not isinstance(ingredients, dict)
             or not ingredients
-            or any(item_id not in ITEMS or type(required) is not int or required < 1
+            or any(not isinstance(item_id, str) or item_id not in ITEMS
+                   or type(required) is not int or required < 1
                    for item_id, required in ingredients.items())
+            or not isinstance(result_id, str)
             or result_id not in ITEMS
             or type(amount) is not int
             or amount < 1):
