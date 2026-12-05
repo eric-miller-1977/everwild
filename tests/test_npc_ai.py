@@ -15,6 +15,7 @@ from config import GRASS  # noqa: E402
 from entities import Level, Player, spawn  # noqa: E402
 from logic import monsters_turn  # noqa: E402
 from mechanics import bfs_step, has_los, in_reach, walkable  # noqa: E402
+from ai.utility import choose_wildlife_goal  # noqa: E402
 
 
 class Actor:
@@ -23,8 +24,9 @@ class Actor:
         self.y = y
         self.reach = reach
         self.ai_state = 'idle'
-        self.ai_flee_from = None
-        self.ai_flee_until = -1
+        self.ai_last_seen_position = None
+        self.ai_last_seen_tick = None
+        self.ai_memory_confidence = 0.0
         self.ai_graze_until = 0
 
 
@@ -119,12 +121,59 @@ def wildlife_decide(npc, threat, tick, occupied=(), grid=None, **overrides):
     return decide_wildlife_action(npc, threat, grid or open_grid(), occupied, tick, **profile)
 
 
+def test_wildlife_utility_prioritizes_threat_memory_and_fades_urgency():
+    fresh_threat = choose_wildlife_goal(
+        threat_memory_valid=True, memory_confidence=1.0,
+        on_forage=True, grazing_active=True,
+    )
+    fading_threat = choose_wildlife_goal(
+        threat_memory_valid=True, memory_confidence=0.25,
+        on_forage=True, grazing_active=True,
+    )
+
+    assert fresh_threat.state == "flee"
+    assert fresh_threat.score == 100.0
+    assert fading_threat.state == "flee"
+    assert fading_threat.score == 77.5
+    assert fading_threat.score > 60.0  # Flee window remains species-defined.
+
+
+def test_wildlife_utility_selects_graze_wander_and_seek_food():
+    assert choose_wildlife_goal(
+        threat_memory_valid=False, memory_confidence=0.0,
+        on_forage=True, grazing_active=True,
+    ).state == "graze"
+    assert choose_wildlife_goal(
+        threat_memory_valid=False, memory_confidence=0.0,
+        on_forage=True, grazing_active=False,
+    ).state == "wander"
+    assert choose_wildlife_goal(
+        threat_memory_valid=False, memory_confidence=0.0,
+        on_forage=False, grazing_active=False,
+    ).state == "seek_food"
+
+
 def test_rabbit_flees_from_nearby_visible_player():
     rabbit, player = Actor(4, 3), Actor(5, 3)
     result = wildlife_decide(rabbit, player, 10)
     assert result.state == "flee"
     assert result.step == (-1, 0)
-    assert rabbit.ai_flee_from == (5, 3)
+    assert rabbit.ai_last_seen_position == (5, 3)
+    assert rabbit.ai_last_seen_tick == 10
+    assert rabbit.ai_memory_confidence == 1.0
+
+
+def test_wildlife_refreshes_shared_memory_when_threat_is_seen_again():
+    rabbit, player = Actor(4, 3), Actor(5, 3)
+    wildlife_decide(rabbit, player, 10)
+
+    player.x = 6
+    refreshed = wildlife_decide(rabbit, player, 12)
+
+    assert refreshed.state == "flee"
+    assert rabbit.ai_last_seen_position == (6, 3)
+    assert rabbit.ai_last_seen_tick == 12
+    assert rabbit.ai_memory_confidence == 1.0
 
 
 def test_wildlife_continues_fleeing_briefly_after_losing_sight():
@@ -206,8 +255,9 @@ def test_deer_uses_its_larger_flee_radius():
 
     assert result.state == "flee"
     assert result.step == (-1, 0)
-    assert deer.ai_flee_from == (11, 3)
-    assert deer.ai_flee_until == 15
+    assert deer.ai_last_seen_position == (11, 3)
+    assert deer.ai_last_seen_tick == 10
+    assert deer.ai_memory_confidence == 1.0
 
 
 def test_rabbit_does_not_flee_from_threat_outside_its_radius():
@@ -217,7 +267,8 @@ def test_rabbit_does_not_flee_from_threat_outside_its_radius():
 
     assert result.state == "graze"
     assert result.step is None
-    assert rabbit.ai_flee_from is None
+    assert rabbit.ai_last_seen_position is None
+    assert rabbit.ai_last_seen_tick is None
 
 
 def test_wildlife_leaves_flee_state_after_timer_expires():
@@ -229,8 +280,9 @@ def test_wildlife_leaves_flee_state_after_timer_expires():
     assert first.state == "flee"
     assert at_deadline.state == "flee"
     assert after_deadline.state == "graze"
-    assert rabbit.ai_flee_from is None
-    assert rabbit.ai_flee_until == -1
+    assert rabbit.ai_last_seen_position is None
+    assert rabbit.ai_last_seen_tick is None
+    assert rabbit.ai_memory_confidence == 0.0
 
 
 def test_wildlife_fsm_progresses_from_flee_to_graze_to_wander():

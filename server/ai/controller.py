@@ -1,11 +1,14 @@
 """Shared grid-based finite-state decision pipeline for NPCs."""
 from dataclasses import dataclass
 
-from .states import ATTACK, CHASE, FLEE, IDLE, INVESTIGATE, PATROL, RETURN
+from .states import (
+    ATTACK, CHASE, FLEE, GRAZE, IDLE, INVESTIGATE, PATROL,
+    RETURN, SEEK_FOOD, WANDER,
+)
 from .performance import without_occupancy_cells, with_occupancy_cells
 from .blackboard import build_blackboard
 from .transitions import transition
-from .utility import choose_hostile_goal
+from .utility import choose_hostile_goal, choose_wildlife_goal
 
 
 @dataclass(frozen=True)
@@ -201,60 +204,88 @@ def decide_wildlife_action(
     flee_radius, flee_ticks, graze_ticks, forage_radius, forage_tiles,
     walkable, bfs_step,
 ):
-    """Choose a grazing, foraging, wandering, or fleeing action for wildlife."""
-    from .states import FLEE, GRAZE, SEEK_FOOD, WANDER
+    """Choose wildlife behavior through the shared Blackboard and Utility AI."""
     position = (npc.x, npc.y)
     occupied = without_occupancy_cells(occupied, position)
 
+    remembered_threat = None
     if visible_threat is not None:
-        threat_pos = (visible_threat.x, visible_threat.y)
-        distance = max(abs(threat_pos[0] - npc.x), abs(threat_pos[1] - npc.y))
+        distance = max(
+            abs(visible_threat.x - npc.x),
+            abs(visible_threat.y - npc.y),
+        )
         if distance <= flee_radius:
-            npc.ai_flee_from = threat_pos
-            npc.ai_flee_until = tick + flee_ticks
+            remembered_threat = visible_threat
 
-    flee_from = getattr(npc, "ai_flee_from", None)
-    if flee_from is not None and tick <= getattr(npc, "ai_flee_until", -1):
-        transition(npc, FLEE, "escaping visible threat", tick=tick)
-        current_distance = max(abs(npc.x - flee_from[0]), abs(npc.y - flee_from[1]))
+    blackboard = build_blackboard(
+        npc, remembered_threat, tick, flee_ticks,
+    )
+    if (blackboard.last_known_position is not None
+            and not blackboard.memory_valid):
+        npc.ai_last_seen_position = None
+        npc.ai_last_seen_tick = None
+
+    on_forage = grid[npc.y][npc.x] in forage_tiles
+    grazing_active = on_forage and (
+        npc.ai_state != GRAZE
+        or tick < getattr(npc, "ai_graze_until", tick)
+    )
+    goal = choose_wildlife_goal(
+        threat_memory_valid=blackboard.memory_valid,
+        memory_confidence=blackboard.memory_confidence,
+        on_forage=on_forage,
+        grazing_active=grazing_active,
+    )
+
+    if goal.state == FLEE:
+        threat_position = blackboard.last_known_position
+        transition(npc, FLEE, goal.reason, tick=tick)
+        current_distance = max(
+            abs(npc.x - threat_position[0]),
+            abs(npc.y - threat_position[1]),
+        )
         options = []
         for step in ((1, 0), (-1, 0), (0, 1), (0, -1)):
             nx, ny = npc.x + step[0], npc.y + step[1]
             if not walkable(grid, nx, ny) or (nx, ny) in occupied:
                 continue
-            distance = max(abs(nx - flee_from[0]), abs(ny - flee_from[1]))
+            distance = max(
+                abs(nx - threat_position[0]),
+                abs(ny - threat_position[1]),
+            )
             if distance > current_distance:
                 options.append((distance, step))
         if options:
             best_distance = max(distance for distance, _ in options)
-            best_steps = sorted(step for distance, step in options if distance == best_distance)
+            best_steps = sorted(
+                step for distance, step in options
+                if distance == best_distance
+            )
             index = (tick + npc.x * 31 + npc.y * 17) % len(best_steps)
-            return Decision(FLEE, step=best_steps[index])
-        return Decision(FLEE)
+            return Decision(FLEE, step=best_steps[index], reason=goal.reason)
+        return Decision(FLEE, reason=goal.reason)
 
-    npc.ai_flee_from = None
-    npc.ai_flee_until = -1
-    if grid[npc.y][npc.x] in forage_tiles:
+    if goal.state == GRAZE:
         if npc.ai_state != GRAZE:
-            transition(npc, GRAZE, "grazing on forage tile", tick=tick)
+            transition(npc, GRAZE, goal.reason, tick=tick)
             npc.ai_graze_until = tick + graze_ticks
-            return Decision(GRAZE)
-        if tick < getattr(npc, "ai_graze_until", tick):
-            return Decision(GRAZE)
+        return Decision(GRAZE, reason=goal.reason)
+
+    if goal.state == WANDER:
         options = []
         for step in ((1, 0), (-1, 0), (0, 1), (0, -1)):
             nx, ny = npc.x + step[0], npc.y + step[1]
             if walkable(grid, nx, ny) and (nx, ny) not in occupied:
                 options.append(step)
-        transition(npc, WANDER, "leaving forage tile", tick=tick)
+        transition(npc, WANDER, goal.reason, tick=tick)
         npc.ai_graze_until = tick + graze_ticks
         if not options:
-            return Decision(WANDER)
+            return Decision(WANDER, reason=goal.reason)
         options.sort()
         index = (tick + npc.x * 31 + npc.y * 17) % len(options)
-        return Decision(WANDER, step=options[index])
+        return Decision(WANDER, step=options[index], reason=goal.reason)
 
-    transition(npc, SEEK_FOOD, "searching for forage", tick=tick)
+    transition(npc, SEEK_FOOD, goal.reason, tick=tick)
     goals = []
     y0, y1 = max(0, npc.y - forage_radius), min(len(grid), npc.y + forage_radius + 1)
     x0, x1 = max(0, npc.x - forage_radius), min(len(grid[0]), npc.x + forage_radius + 1)
@@ -265,8 +296,8 @@ def decide_wildlife_action(
     for _, y, x in sorted(goals):
         step = bfs_step(grid, position, (x, y), occupied, max_dist=forage_radius)
         if step is not None:
-            return Decision(SEEK_FOOD, step=step)
-    return Decision(SEEK_FOOD)
+            return Decision(SEEK_FOOD, step=step, reason=goal.reason)
+    return Decision(SEEK_FOOD, reason=goal.reason)
 
 
 

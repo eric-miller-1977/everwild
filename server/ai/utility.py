@@ -1,7 +1,10 @@
-"""Small deterministic Utility AI scorer for high-level hostile NPC goals."""
+"""Small deterministic Utility AI scorers for NPC behavior goals."""
 from dataclasses import dataclass
 
-from .states import ATTACK, CHASE, INVESTIGATE, PATROL, RETURN
+from .states import (
+    ATTACK, CHASE, FLEE, GRAZE, INVESTIGATE, PATROL, RETURN,
+    SEEK_FOOD, WANDER,
+)
 
 
 @dataclass(frozen=True)
@@ -41,4 +44,30 @@ def choose_hostile_goal(*, visible_target, can_attack, memory_valid,
             RETURN, 60.0 if returning_home else 65.0,
             "returning to home after pursuit or leash break",
         ))
+    return choose_goal(candidates)
+
+
+def choose_wildlife_goal(*, threat_memory_valid, memory_confidence,
+                         on_forage, grazing_active):
+    """Score wildlife needs using the shared, deterministic goal selector.
+
+    A remembered threat remains the top priority for its configured memory
+    window. Its urgency fades with confidence, while preserving the species'
+    existing flee duration. Forage behavior competes underneath that priority.
+    """
+    candidates = []
+    if threat_memory_valid:
+        confidence = min(1.0, max(0.0, memory_confidence))
+        flee_score = 70.0 + 30.0 * confidence
+        candidates.append(Goal(
+            FLEE, flee_score, "escaping a remembered threat",
+        ))
+
+    if on_forage and grazing_active:
+        candidates.append(Goal(GRAZE, 60.0, "grazing on forage"))
+    elif on_forage:
+        candidates.append(Goal(WANDER, 40.0, "leaving a grazed forage tile"))
+    else:
+        candidates.append(Goal(SEEK_FOOD, 50.0, "searching for forage"))
+
     return choose_goal(candidates)
