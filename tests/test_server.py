@@ -79,6 +79,21 @@ def test_player_view_keeps_personal_state_separate(game):
     assert game.shared["log"] is shared_log
 
 
+def test_player_view_iteration_does_not_duplicate_shadowed_shared_keys():
+    shared = {"world": object(), "clock": 10}
+    view = server_module.PlayerView(
+        shared, player="local", clock=20, log=[],
+    )
+
+    keys = list(view)
+
+    assert keys == ["world", "clock", "player", "log"]
+    assert len(view) == len(keys)
+    assert dict(view) == {
+        "world": shared["world"], "clock": 20, "player": "local", "log": [],
+    }
+
+
 @pytest.mark.parametrize(
     ("message", "expected"),
     [
@@ -243,15 +258,17 @@ def test_visibility_cache_can_be_invalidated_for_changed_level(game, session):
     assert session.vis_cache is None
 
 
-def test_non_finite_attack_angle_is_rejected(game, session, monkeypatch):
+@pytest.mark.parametrize(
+    "angle", [float("nan"), float("inf"), "90", True, 10 ** 400],
+)
+def test_invalid_attack_angle_is_rejected(game, session, monkeypatch, angle):
     called = []
     monkeypatch.setattr(
         server_module, "aim_preview",
         lambda *_args: called.append(True),
     )
 
-    game.act_attack(session, {"angle": float("nan")})
-    game.act_attack(session, {"angle": float("inf")})
+    game.act_attack(session, {"angle": angle})
 
     assert called == []
 
