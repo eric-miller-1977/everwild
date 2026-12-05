@@ -11,9 +11,7 @@ from mechanics import (angle_of, bfs_path, bfs_step, entity_at, has_los, hit, in
                        melee_cells, melee_target, ray_path, ring_cells, walkable)
 from worldgen import generate_world
 from ai.controller import decide_npc_action, perceive_target
-from ai.performance import (
-    PathfindingBudget, VersionedSet, rotated_entities, should_update_npc,
-)
+from ai.performance import PathfindingBudget, rotated_entities, should_update_npc
 from data import WILDLIFE_PROFILES
 from village_sim import (advance_day_clock, advance_village_production,
                           initialize_villages, update_villagers)
@@ -735,6 +733,61 @@ def _penned_animal_step(animal, lvl, occupied):
     return None
 
 
+def _share_wildlife_alarm(entities, player, grid, tick):
+    """Share fresh visual threats with nearby members of the same wildlife species.
+
+    Only direct sightings create an alarm. A recipient's remembered alarm is
+    deliberately not relayed, keeping this a bounded one-hop group reaction.
+    """
+    sightings = []
+    for source in entities:
+        if source.hp <= 0 or source.kind != 'animal':
+            continue
+        profile = WILDLIFE_PROFILES.get(
+            getattr(source, 'wildlife_profile', None),
+        )
+        if profile is None:
+            continue
+        visible, distance = perceive_target(
+            source, (player,), grid, SIGHT, has_los,
+        )
+        if visible is None or distance > profile['flee_radius']:
+            continue
+        sightings.append((
+            source,
+            source.wildlife_profile,
+            (visible.x, visible.y),
+            int(profile.get('alarm_radius', profile['flee_radius'])),
+        ))
+
+    alerts = {}
+    for source, species, threat_position, alarm_radius in sightings:
+        for receiver in entities:
+            if (receiver is source or receiver.hp <= 0
+                    or receiver.kind != 'animal'
+                    or getattr(receiver, 'wildlife_profile', None) != species):
+                continue
+            distance = max(
+                abs(receiver.x - source.x),
+                abs(receiver.y - source.y),
+            )
+            if distance > alarm_radius:
+                continue
+            candidate = (distance, source.y, source.x, threat_position)
+            previous = alerts.get(receiver)
+            if previous is None or candidate[:3] < previous[:3]:
+                alerts[receiver] = candidate
+
+    for receiver, (_distance, _source_y, _source_x, threat_position) in alerts.items():
+        last_seen_tick = getattr(receiver, 'ai_last_seen_tick', None)
+        if last_seen_tick is not None and last_seen_tick > tick:
+            continue
+        receiver.ai_last_seen_position = threat_position
+        receiver.ai_last_seen_tick = tick
+
+    return len(alerts)
+
+
 def world_tick(state):
     """Один тик живого мира: существа бродят, но никого не бьют."""
     if is_combat(state) or state['player'].hp <= 0:
@@ -748,9 +801,10 @@ def world_tick(state):
     advance_village_production(state)
     player, lvl = state['player'], state['current']
     grid = lvl.grid
-    occupied = VersionedSet((e.x, e.y) for e in lvl.entities)
+    occupied = {(e.x, e.y) for e in lvl.entities}
     occupied.add((player.x, player.y))
     tick = state['clock']
+    _share_wildlife_alarm(lvl.entities, player, grid, tick)
     path_budget = PathfindingBudget(
         bfs_step, max_requests=max(16, min(64, 8 + len(lvl.entities) // 8)),
         bfs_path=bfs_path,
@@ -791,37 +845,10 @@ def world_tick(state):
 
         if m.kind == 'livestock':
             near_player = max(abs(m.x - player.x), abs(m.y - player.y)) <= 1
-            # Сохраняем немедленное освобождение соседних с игроком клеток.
-            if near_player:
-                step = _livestock_step(m, lvl, occupied, player)
-            elif RNG.random() > LIVESTOCK_WANDER_CHANCE:
+            # Старые животные, окружившие игрока, отходят без случайной задержки.
+            if not near_player and RNG.random() > LIVESTOCK_WANDER_CHANCE:
                 continue
-            else:
-                home_x, home_y = m.home
-
-                def livestock_walkable(_grid, x, y):
-                    if not walkable(lvl.grid, x, y):
-                        return False
-                    if lvl.grid[y][x] not in (GRASS, ROAD):
-                        return False
-                    if (x, y) in getattr(lvl, 'crops', {}):
-                        return False
-                    if max(abs(x - home_x), abs(y - home_y)) > LIVESTOCK_HOME_RADIUS:
-                        return False
-                    if max(abs(x - player.x), abs(y - player.y)) <= 1:
-                        return False
-                    return True
-
-                decision = decide_wildlife_action(
-                    m, None, lvl.grid, occupied, tick,
-                    flee_radius=0, flee_ticks=0, graze_ticks=4,
-                    forage_radius=LIVESTOCK_HOME_RADIUS,
-                    forage_tiles=(GRASS,), walkable=livestock_walkable,
-                    bfs_step=path_budget.for_npc(m, livestock_walkable),
-                )
-                step = decision.step
-                if step is None and decision.state != 'graze':
-                    step = _livestock_step(m, lvl, occupied, player)
+            step = _livestock_step(m, lvl, occupied, player)
         elif uses_shared_ai:
             decision = decide_npc_action(
                 m, visible, grid, occupied, tick,
@@ -838,26 +865,7 @@ def world_tick(state):
         elif m.kind == 'animal' and getattr(m, 'pen_bounds', None):
             if RNG.random() > LIVESTOCK_WANDER_CHANCE:
                 continue
-            x0, y0, x1, y1 = m.pen_bounds
-
-            def pen_walkable(_grid, x, y):
-                return (
-                    x0 <= x <= x1 and y0 <= y <= y1
-                    and walkable(lvl.grid, x, y)
-                    and lvl.grid[y][x] == GRASS
-                    and (x, y) not in getattr(lvl, 'crops', {})
-                )
-
-            decision = decide_wildlife_action(
-                m, None, lvl.grid, occupied, tick,
-                flee_radius=0, flee_ticks=0, graze_ticks=4,
-                forage_radius=max(x1 - x0, y1 - y0),
-                forage_tiles=(GRASS,), walkable=pen_walkable,
-                bfs_step=path_budget.for_npc(m, pen_walkable),
-            )
-            step = decision.step
-            if step is None and decision.state != 'graze':
-                step = _penned_animal_step(m, lvl, occupied)
+            step = _penned_animal_step(m, lvl, occupied)
         else:
             chance = PATROL_CHANCE if m.kind == 'enemy' else PATROL_CHANCE * 1.4
             if RNG.random() > chance:
