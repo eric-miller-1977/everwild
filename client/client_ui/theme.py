@@ -15,6 +15,9 @@ ENTITY_BG = 234
 PLAYER_BG = 236
 PANEL_BG = 234
 
+# Palette and glyphs are intentionally separate: light/color styling is shared
+# by render modes, while each mode chooses a different two-column tile glyph.
+# The client regression suite checks that all three tables cover the same tiles.
 # Тайл -> (фоны по уровням света, цвета символов по уровням света).
 _STYLE = {
     GRASS:       ((28, 22, 235, 234), (34, 28, 238, 237)),
