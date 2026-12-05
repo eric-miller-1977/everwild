@@ -10,7 +10,9 @@ from husbandry import advance_livestock
 from mechanics import (angle_of, bfs_path, bfs_step, entity_at, has_los, hit, in_reach,
                        melee_cells, melee_target, ray_path, ring_cells, walkable)
 from worldgen import generate_world
-from ai.controller import decide_npc_action, perceive_target
+from ai.controller import (
+    decide_npc_action, decide_wildlife_action, perceive_target,
+)
 from ai.performance import (
     PathfindingBudget, VersionedSet, rotated_entities, should_update_npc,
 )
