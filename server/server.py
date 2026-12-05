@@ -1147,82 +1147,86 @@ class GameServer:
         actor = lambda session: session.player
 
         for m in rotated_entities(lvl.entities, tick):
-            if m.hp <= 0 or m.kind == 'chest':
-                continue
-            if getattr(m, 'profession', None) and not m.angry:
-                continue   # мирные жители живут по расписанию (update_villagers)
-            if getattr(m, 'stunned', 0) > 0:
-                m.stunned -= 1
-                continue
+            try:
+                if m.hp <= 0 or m.kind == 'chest':
+                    continue
+                if getattr(m, 'profession', None) and not m.angry:
+                    continue   # мирные жители живут по расписанию (update_villagers)
+                if getattr(m, 'stunned', 0) > 0:
+                    m.stunned -= 1
+                    continue
 
-            if m.kind != 'livestock':
-                nearest_distance = min(
-                    (max(abs(m.x - s.player.x), abs(m.y - s.player.y))
-                     for s in alive),
-                    default=10 ** 9,
-                )
-                if not should_update_npc(m, tick, nearest_distance, SIGHT):
-                    path_budget.decision_skips += 1
-                    step = path_budget.cached_step(
-                        m, grid, (m.x, m.y), occupied, walkable,
+                if m.kind != 'livestock':
+                    nearest_distance = min(
+                        (max(abs(m.x - s.player.x), abs(m.y - s.player.y))
+                         for s in alive),
+                        default=10 ** 9,
                     )
-                    if step:
-                        occupied.discard((m.x, m.y))
-                        m.x += step[0]
-                        m.y += step[1]
-                        occupied.add((m.x, m.y))
-                    continue
-            path_budget.decisions += 1
+                    if not should_update_npc(m, tick, nearest_distance, SIGHT):
+                        path_budget.decision_skips += 1
+                        step = path_budget.cached_step(
+                            m, grid, (m.x, m.y), occupied, walkable,
+                        )
+                        if step:
+                            occupied.discard((m.x, m.y))
+                            m.x += step[0]
+                            m.y += step[1]
+                            occupied.add((m.x, m.y))
+                        continue
+                path_budget.decisions += 1
 
-            # Perception is shared with the single-player simulation.
-            target, _best = perceive_target(
-                m, alive, grid, SIGHT, has_los, actor=actor,
-            )
-            visible_player = target.player if target else None
-            hostile = m.kind == 'enemy' or (m.kind == 'peaceful' and m.angry)
-            profile = WILDLIFE_PROFILES.get(getattr(m, 'wildlife_profile', None))
-
-            if m.kind == 'livestock':
-                if RNG.random() > LIVESTOCK_WANDER_CHANCE:
-                    continue
-                near = min(group, key=lambda s: max(abs(m.x - s.player.x),
-                                                     abs(m.y - s.player.y)),
-                           default=None)
-                step = _livestock_step(m, lvl, occupied,
-                                       near.player if near else self.ghost)
-            elif (hostile or profile is not None
-                  or (getattr(m, 'skittish', False) and visible_player is not None and _best <= 4)
-                  or (m.kind == 'animal' and m.angry and visible_player is not None)):
-                decision = decide_npc_action(
-                    m, visible_player, grid, occupied, tick,
-                    hostile=hostile, wildlife_profile=profile,
-                    forage_tiles=(GRASS,), walkable=walkable,
-                    bfs_step=path_budget.for_npc(m, walkable),
-                    has_los=has_los, in_reach=in_reach,
-                    sight=SIGHT, memory_ticks=5,
-                    flee_radius=SIGHT if m.kind == 'animal' and m.angry else 4,
+                # Perception is shared with the single-player simulation.
+                target, _best = perceive_target(
+                    m, alive, grid, SIGHT, has_los, actor=actor,
                 )
-                if decision.should_attack:
-                    dmg = hit(m, decision.target)
-                    target.say(f'{m.name} {m.verb} тебя: -{dmg}')
-                    continue
-                step = decision.step
-            elif m.kind == 'animal' and getattr(m, 'pen_bounds', None):
-                if RNG.random() > LIVESTOCK_WANDER_CHANCE:
-                    continue
-                step = _penned_animal_step(m, lvl, occupied)
-            else:
-                chance = PATROL_CHANCE if m.kind == 'enemy' else PATROL_CHANCE * 1.4
-                if RNG.random() > chance:
-                    continue
-                step = _ambient_step(m, grid, occupied)
+                visible_player = target.player if target else None
+                hostile = m.kind == 'enemy' or (m.kind == 'peaceful' and m.angry)
+                profile = WILDLIFE_PROFILES.get(getattr(m, 'wildlife_profile', None))
 
-            if step:
-                occupied.discard((m.x, m.y))
-                m.x += step[0]
-                m.y += step[1]
-                occupied.add((m.x, m.y))
+                if m.kind == 'livestock':
+                    if RNG.random() > LIVESTOCK_WANDER_CHANCE:
+                        continue
+                    near = min(group, key=lambda s: max(abs(m.x - s.player.x),
+                                                         abs(m.y - s.player.y)),
+                               default=None)
+                    step = _livestock_step(m, lvl, occupied,
+                                           near.player if near else self.ghost)
+                elif (hostile or profile is not None
+                      or (getattr(m, 'skittish', False) and visible_player is not None and _best <= 4)
+                      or (m.kind == 'animal' and m.angry and visible_player is not None)):
+                    decision = decide_npc_action(
+                        m, visible_player, grid, occupied, tick,
+                        hostile=hostile, wildlife_profile=profile,
+                        forage_tiles=(GRASS,), walkable=walkable,
+                        bfs_step=path_budget.for_npc(m, walkable),
+                        has_los=has_los, in_reach=in_reach,
+                        sight=SIGHT, memory_ticks=5,
+                        flee_radius=SIGHT if m.kind == 'animal' and m.angry else 4,
+                    )
+                    if decision.should_attack:
+                        dmg = hit(m, decision.target)
+                        target.say(f'{m.name} {m.verb} тебя: -{dmg}')
+                        continue
+                    step = decision.step
+                elif m.kind == 'animal' and getattr(m, 'pen_bounds', None):
+                    if RNG.random() > LIVESTOCK_WANDER_CHANCE:
+                        continue
+                    step = _penned_animal_step(m, lvl, occupied)
+                else:
+                    chance = PATROL_CHANCE if m.kind == 'enemy' else PATROL_CHANCE * 1.4
+                    if RNG.random() > chance:
+                        continue
+                    step = _ambient_step(m, grid, occupied)
 
+                if step:
+                    occupied.discard((m.x, m.y))
+                    m.x += step[0]
+                    m.y += step[1]
+                    occupied.add((m.x, m.y))
+
+            except Exception:
+                log.exception('ошибка обновления NPC %s на уровне %s',
+                              getattr(m, 'name', '?'), getattr(lvl, 'name', '?'))
         path_budget.record(profiler=self.profiler)
 
     # ---------- Сеть ----------
