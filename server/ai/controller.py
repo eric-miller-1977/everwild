@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 from .states import (
     ATTACK, CHASE, FLEE, GRAZE, IDLE, INVESTIGATE, PATROL,
-    RETURN, SEEK_FOOD, WANDER, WORK,
+    RETURN, SEEK_FOOD, WANDER,
 )
 from .performance import without_occupancy_cells, with_occupancy_cells
 from .blackboard import build_blackboard
@@ -441,8 +441,8 @@ def decide_villager_action(
 
 def decide_npc_action(
     npc, visible_target, grid, occupied, tick, *,
-    hostile=False, wildlife_profile=None, forage_tiles=(),
-    walkable, bfs_step, has_los, in_reach, sight, memory_ticks=5,
+    hostile=False, wildlife_profile=None, villager_context=None, forage_tiles=(),
+    walkable, bfs_step, has_los=None, in_reach=None, sight=0, memory_ticks=5,
     flee_radius=4,
 ):
     """Shared NPC decision entry point used by every game mode.
@@ -463,6 +463,11 @@ def decide_npc_action(
             npc, visible_target, grid, occupied, tick,
             **wildlife_profile, forage_tiles=forage_tiles,
             walkable=walkable, bfs_step=bfs_step,
+        )
+    if villager_context is not None:
+        return decide_villager_action(
+            npc, visible_target, grid, occupied, tick,
+            **villager_context, walkable=walkable, bfs_step=bfs_step,
         )
     if getattr(npc, "skittish", False) or (
         getattr(npc, "kind", None) == "animal" and getattr(npc, "angry", False)
