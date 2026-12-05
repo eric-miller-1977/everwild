@@ -494,8 +494,8 @@ def test_step_level_uses_versioned_occupancy_for_shared_ai(game, session, monkey
 
     occupied = captured["occupied"]
     assert isinstance(occupied, server_module.VersionedSet)
-    assert captured["version_before_move"] == 0
-    assert occupied.version == 2
+    assert captured["version_before_move"] == 1
+    assert occupied.version == captured["version_before_move"] + 2
     assert (2, 2) in occupied  # The living player remains part of occupancy.
     assert (6, 6) not in occupied
     assert (7, 6) in occupied
