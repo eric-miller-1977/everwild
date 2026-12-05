@@ -261,7 +261,15 @@ def update_villagers(state, profiler=None):
             if rest_destination is None:
                 rest_destination = position
 
-            find_villager_step = path_budget.for_npc(entity, walkable)
+            def find_villager_step(grid, start, goal, occupied_cells,
+                                   max_dist=MAX_PATH_LENGTH):
+                if profiler:
+                    profiler.increment('villager_path_searches')
+                return path_budget.step_for_npc(
+                    entity, grid, start, goal, occupied_cells,
+                    max_dist=min(max_dist, MAX_PATH_LENGTH),
+                    walkable=walkable,
+                )
             decision = decide_npc_action(
                 entity, visible_threat, world.grid, blocked, clock,
                 villager_context={
