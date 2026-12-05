@@ -157,15 +157,16 @@ def test_reporting_caravan_completes_quest_and_rewards_player():
     assert session.player.gold == before_gold + 50
     assert (session.player.level, session.player.xp) != (before_level, before_xp)
 
-def test_story_quest_is_exposed_through_existing_quest_hud():
+def test_story_quest_uses_separate_protocol_field():
     game, session, elder = make_dialogue_session()
     session.player.story_quest = {"id": "lost_caravan", "stage": "find_trader"}
 
     state = game.build_state(session)
 
+    assert state["me"]["story_quest"]["id"] == "lost_caravan"
     assert state["me"]["story_quest"]["stage"] == "find_trader"
-    assert state["me"]["quest"]["text"] == "Поговорить с торговцем"
-    assert state["me"]["quest"]["progress"] == 0
+    assert state["me"]["story_quest"]["text"] == "Поговорить с торговцем"
+    assert state["me"]["quest"] is None
 
 
 import pytest
