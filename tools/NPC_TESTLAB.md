@@ -1,6 +1,6 @@
 # NPC TestLab
 
-\`tools/npc_testlab.py\` is a standalone headless TCP client for repeatable NPC
+`tools/npc_testlab.py` is a standalone headless TCP client for repeatable NPC
 observation and basic agent-driven scenarios. It uses the normal Everwild
 JSON Lines protocol and does not import server code or install a test loop in
 the server process.
@@ -9,9 +9,9 @@ the server process.
 
 From the repository root:
 
-\`\`\`bash
+```bash
 python3 server/server.py --host 127.0.0.1 --port 7777 --seed 12345 --tick 0.6 --profile
-\`\`\`
+```
 
 Use a dedicated test instance rather than a public or shared game server. A
 connected client participates in the normal world simulation, just like a
@@ -22,20 +22,20 @@ the ordinary server tick still runs while a player session is connected.
 
 From the repository root:
 
-\`\`\`bash
-python3 tools/npc_testlab.py --host 127.0.0.1 --port 7777 \\
-  --name NPC-TestLab --duration 180 --policy observe \\
+```bash
+python3 tools/npc_testlab.py --host 127.0.0.1 --port 7777 \
+  --name NPC-TestLab --duration 180 --policy observe \
   --seed 12345 --output artifacts/npc-observe.jsonl
-\`\`\`
+```
 
 Policies:
 
-- \`observe\` connects without issuing gameplay actions.
-- \`wander\` explores using a seeded deterministic choice among known walkable
+- `observe` connects without issuing gameplay actions.
+- `wander` explores using a seeded deterministic choice among known walkable
   neighboring cells.
-- \`engage\` approaches the nearest visible hostile and attacks when adjacent.
-- \`survive\` uses the same approach policy, but retreats when health is at or
-  below \`--retreat-threshold\` (default \`0.35\`).
+- `engage` approaches the nearest visible hostile and attacks when adjacent.
+- `survive` uses the same approach policy, but retreats when health is at or
+  below `--retreat-threshold` (default `0.35`).
 
 The server seed controls world generation. The TestLab seed controls agent
 tie-breaking and wandering; use the same values and server tick interval when
