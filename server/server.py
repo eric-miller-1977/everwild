@@ -49,8 +49,9 @@ sys.path.insert(0, GAME_DIR)
 import config
 from config import (GLYPH, GRASS, OPAQUE, RNG, SIGHT, STAIRS_DOWN, STAIRS_UP,
                     WALKABLE)
-from data import (CROP_SEED_TO_ID, CROPS, FOOD_RECIPES, ITEMS, QUESTS,
-                  SKILLS)
+from data import (CRAFTING_STATIONS, CROP_SEED_TO_ID, CROPS, ITEMS, QUESTS,
+                  RECIPES, SKILLS)
+from crafting import craft_recipe
 import entities
 from entities import Player
 from leveling import gain_xp, xp_to_next
@@ -71,13 +72,13 @@ from husbandry import advance_livestock, livestock_status
 from mechanics import angle_of, bfs_path, bfs_step, entity_at, has_los, hit, in_reach, \
     compute_visible, provoke, walkable
 from skills import spend_skill_point
-from trading import (buy_potion, craft_food, quest_action, sell_item,
+from trading import (buy_potion, quest_action, sell_item,
                      sell_meat, sync_quest_progress, upgrade_armor,
                      upgrade_weapon)
 from village_sim import (PROFESSION_NAMES, advance_day_clock,
                          advance_village_production, update_villagers)
 
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
 MAX_LINE = 64 * 1024
 MAX_NAME = 20
 MAX_HALF_W, MAX_HALF_H = 40, 40
@@ -85,7 +86,8 @@ RESPAWN_SECONDS = 5.0
 
 # Минимальная пауза между действиями одного игрока (сек).
 COOLDOWN = {'move': 0.12, 'attack': 0.45, 'tool': 0.3, 'farm': 0.3,
-            'fertilize': 0.3, 'use': 0.3, 'interact': 0.3, 'dialogue': 0.0}
+            'fertilize': 0.3, 'use': 0.3, 'interact': 0.3,
+            'craft': 0.3, 'cook': 0.3, 'dialogue': 0.0}
 DEFAULT_COOLDOWN = 0.2
 
 # Состояние, которое у каждого игрока своё. Всё остальное — общее для мира.
@@ -710,10 +712,13 @@ class GameServer:
         if d:
             fertilize_plot(s.view, *d)
 
+    def act_craft(self, s, msg):
+        """Единая команда изготовления предметов по любому рецепту."""
+        s.say(craft_recipe(s.view, msg.get('recipe')))
+
     def act_cook(self, s, msg):
-        recipe = msg.get('recipe')
-        if recipe in FOOD_RECIPES:
-            s.say(craft_food(s.view, recipe))
+        """Старая команда остаётся совместимой и делегирует общий крафт."""
+        self.act_craft(s, msg)
 
     def act_skill(self, s, msg):
         skill = msg.get('id')
@@ -1251,8 +1256,19 @@ class GameServer:
             'tile_encoding': 'visible tile = chr(97+id), remembered = chr(65+id), unknown = space',
             'items': {i: {'name': v['name'], 'kind': v['kind']} for i, v in ITEMS.items()},
             'crops': {c: v['name'] for c, v in CROPS.items()},
-            'recipes': {r: {'ingredients': v['ingredients'], 'result': v['result']}
-                        for r, v in FOOD_RECIPES.items()},
+            'recipes': {
+                r: {
+                    'name': v['name'],
+                    'category': v.get('category', 'general'),
+                    'ingredients': dict(v['ingredients']),
+                    'result': v['result'],
+                    'amount': v.get('amount', 1),
+                    'station': v.get('station'),
+                }
+                for r, v in RECIPES.items()
+            },
+            'stations': {station_id: cfg['name']
+                         for station_id, cfg in CRAFTING_STATIONS.items()},
             'skills': {k: v['name'] for k, v in SKILLS.items()},
         })
         self.flush(s)
