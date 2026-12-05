@@ -785,6 +785,33 @@ def _penned_animal_step(animal, lvl, occupied):
     return None
 
 
+def _penned_animal_ai_step(animal, lvl, occupied, tick, path_budget):
+    """Run the same pen-bounded needs-driven AI in solo and network modes."""
+    if RNG.random() > LIVESTOCK_WANDER_CHANCE:
+        return None
+    x0, y0, x1, y1 = animal.pen_bounds
+
+    def pen_walkable(_grid, x, y):
+        return (
+            x0 <= x <= x1 and y0 <= y <= y1
+            and walkable(lvl.grid, x, y)
+            and lvl.grid[y][x] == GRASS
+            and (x, y) not in getattr(lvl, 'crops', {})
+        )
+
+    decision = decide_wildlife_action(
+        animal, None, lvl.grid, occupied, tick,
+        flee_radius=0, flee_ticks=0, graze_ticks=4,
+        forage_radius=max(x1 - x0, y1 - y0),
+        forage_tiles=(GRASS,), walkable=pen_walkable,
+        bfs_step=path_budget.for_npc(animal, pen_walkable),
+    )
+    step = decision.step
+    if step is None and decision.state != 'graze':
+        step = _penned_animal_step(animal, lvl, occupied)
+    return step
+
+
 def _share_wildlife_alarm(entities, players, grid, tick):
     """Share direct player sightings with nearby members of the same species.
 
@@ -935,28 +962,7 @@ def world_tick(state):
             # переводит игру в бой, если решение уже требует атаки.
             step = None if decision.should_attack else decision.step
         elif m.kind == 'animal' and getattr(m, 'pen_bounds', None):
-            if RNG.random() > LIVESTOCK_WANDER_CHANCE:
-                continue
-            x0, y0, x1, y1 = m.pen_bounds
-
-            def pen_walkable(_grid, x, y):
-                return (
-                    x0 <= x <= x1 and y0 <= y <= y1
-                    and walkable(lvl.grid, x, y)
-                    and lvl.grid[y][x] == GRASS
-                    and (x, y) not in getattr(lvl, 'crops', {})
-                )
-
-            decision = decide_wildlife_action(
-                m, None, lvl.grid, occupied, tick,
-                flee_radius=0, flee_ticks=0, graze_ticks=4,
-                forage_radius=max(x1 - x0, y1 - y0),
-                forage_tiles=(GRASS,), walkable=pen_walkable,
-                bfs_step=path_budget.for_npc(m, pen_walkable),
-            )
-            step = decision.step
-            if step is None and decision.state != 'graze':
-                step = _penned_animal_step(m, lvl, occupied)
+            step = _penned_animal_ai_step(m, lvl, occupied, tick, path_budget)
         else:
             chance = PATROL_CHANCE if m.kind == 'enemy' else PATROL_CHANCE * 1.4
             if RNG.random() > chance:
