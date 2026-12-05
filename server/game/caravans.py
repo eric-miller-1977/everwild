@@ -70,7 +70,11 @@ def _market_goals(world, settlement, mover):
 
 
 def _find_path(world, start, goals, mover, player=None, player_cells=()):
-    """A* по проходимым клеткам; дороги дешевле травы и прочего покрытия."""
+    """A* для длинных караванных маршрутов к любой из рыночных клеток.
+
+    В отличие от локального BFS в mechanics.py, здесь разные стоимости шага:
+    дорога дешевле травы. Эвристика направляет поиск к множеству целей рынка.
+    """
     goals = set(goals)
     if not goals:
         return None
