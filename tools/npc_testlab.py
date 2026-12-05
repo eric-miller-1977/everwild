@@ -387,7 +387,7 @@ def run_testlab(args):
                     if not raw_line:
                         continue
                     if len(raw_line) > MAX_LINE_BYTES:
-                        raise RuntimeError("server sent a line larger than 64 KiB")
+                        raise RuntimeError("server snapshot exceeded the 4 MiB TestLab safety limit")
                     try:
                         message = json.loads(raw_line.decode("utf-8"))
                     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
