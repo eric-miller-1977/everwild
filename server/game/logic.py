@@ -834,7 +834,14 @@ def world_tick(state):
 
         if m.kind != 'livestock':
             distance = max(abs(m.x - player.x), abs(m.y - player.y))
-            if not should_update_npc(m, tick, distance, SIGHT):
+            urgent_alarm = (
+                m.kind == 'animal'
+                and getattr(m, 'wildlife_profile', None) is not None
+                and getattr(m, 'ai_last_seen_tick', None) == tick
+            )
+            if not should_update_npc(
+                m, tick, distance, SIGHT, urgent=urgent_alarm,
+            ):
                 path_budget.decision_skips += 1
                 step = path_budget.cached_step(
                     m, grid, (m.x, m.y), occupied, walkable,
