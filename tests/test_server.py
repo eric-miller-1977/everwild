@@ -483,12 +483,18 @@ def test_step_level_shares_alarms_from_all_players_and_uses_shared_livestock_ai(
         11, 10, "C", "Корова", 10, (1, 1), kind="livestock",
     )
     livestock.home = (11, 10)
-    level.entities.extend((source_a, receiver_a, source_b, receiver_b, livestock))
+    penned = server_module.entities.Entity(
+        7, 1, "A", "Животное в загоне", 10, (1, 1), kind="animal",
+    )
+    penned.pen_bounds = (6, 0, 8, 2)
+    level.entities.extend((source_a, receiver_a, source_b, receiver_b, livestock, penned))
 
     urgent_calls = {}
     original_scheduler = server_module.should_update_npc
     original_livestock_step = server_module._livestock_ai_step
+    original_penned_step = server_module._penned_animal_ai_step
     livestock_players = {}
+    penned_calls = []
 
     def track_scheduler(npc, tick, distance, sight, *, urgent=False):
         urgent_calls[id(npc)] = urgent
@@ -503,7 +509,12 @@ def test_step_level_shares_alarms_from_all_players_and_uses_shared_livestock_ai(
         )
 
     monkeypatch.setattr(server_module, "should_update_npc", track_scheduler)
+    def track_penned_step(animal, lvl, occupied, tick, budget):
+        penned_calls.append(animal)
+        return original_penned_step(animal, lvl, occupied, tick, budget)
+
     monkeypatch.setattr(server_module, "_livestock_ai_step", track_livestock_step)
+    monkeypatch.setattr(server_module, "_penned_animal_ai_step", track_penned_step)
 
     game.step_level(level, [session, second])
 
@@ -516,6 +527,7 @@ def test_step_level_shares_alarms_from_all_players_and_uses_shared_livestock_ai(
     assert urgent_calls[id(receiver_a)] is True
     assert urgent_calls[id(receiver_b)] is True
     assert livestock_players["players"] == (session.player, second.player)
+    assert penned in penned_calls
 
 
 
