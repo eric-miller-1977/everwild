@@ -117,7 +117,7 @@ def _draw_map(scr, lvl, player, visible, camx, camy, vw, vh, pal, ov, ambient_ti
             sx, sy = getattr(structure, 'x', None), getattr(structure, 'y', None)
             glyph = getattr(structure, 'glyph', None)
         if type(sx) is int and type(sy) is int and isinstance(glyph, str) and glyph:
-            structures[(sx, sy)] = wide(glyph)
+            structures[(sx, sy)] = glyph
     for sy in range(vh):
         wy = camy + sy
         row = grid[wy]
