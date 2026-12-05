@@ -99,6 +99,8 @@ class NetworkScreens:
                     counts[item_id] = amount
         counts['gold'] = max(0, int(me.get('gold', 0)))
         p.inventory._items.clear()
+        # Wire stacks are already validated; gold/potions/meat remain
+        # inventory-backed properties and are intentionally not assigned here.
         p.inventory._items.update(counts)
 
         p.x = int(me.get('x', 0))
