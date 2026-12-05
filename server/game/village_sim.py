@@ -6,7 +6,13 @@ re-export the previous village_sim API for existing callers.
 """
 from collections import deque
 
-from config import RNG, WALKABLE
+from config import (
+    DOOR, FARMLAND, FENCE, FENCE_GATE, FLOOR, GRASS, ROAD, RNG, WALKABLE,
+)
+from data import CROPS, LIVESTOCK
+from economy import VillageEconomy
+from caravans import advance_caravans, load_trader_cargo
+from entities import spawn
 from village_constants import (
     DAY_LENGTH_TICKS, TICKS_PER_GAME_MINUTE, START_MINUTES, PHASES,
     PHASE_LABELS, PHASE_MESSAGES, PROFESSION_NAMES, PROFESSION_TASKS,
