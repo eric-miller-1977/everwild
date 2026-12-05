@@ -14,7 +14,8 @@ from data import CROPS, LIVESTOCK
 from economy import VillageEconomy
 from caravans import advance_caravans, load_trader_cargo
 from entities import spawn
-from mechanics import has_los, walkable
+from mechanics import bfs_path, bfs_step, has_los, walkable
+from ai.performance import PathfindingBudget
 from ai.controller import decide_npc_action, perceive_target
 from ai.needs import update_energy
 from ai.states import FLEE, IDLE, PATROL, REST, RETURN, WORK
@@ -205,14 +206,13 @@ def update_villagers(state, profiler=None):
         )
     )
 
-    def find_villager_step(grid, start, goal, occupied_cells,
-                           max_dist=MAX_PATH_LENGTH):
-        if profiler:
-            profiler.increment('villager_path_searches')
-        return _find_step(
-            grid, start, goal, occupied_cells,
-            max_dist=min(max_dist, MAX_PATH_LENGTH), profiler=profiler,
-        )
+    # Bound resident route searches by the same per-tick budget used by NPCs.
+    # Cached route tails are revalidated against current terrain and occupancy.
+    path_budget = PathfindingBudget(
+        bfs_step,
+        max_requests=max(8, min(64, 8 + len(villagers) * 2)),
+        bfs_path=bfs_path,
+    )
 
     moving = at_target = caravans = 0
     for entity in villagers:
@@ -261,6 +261,7 @@ def update_villagers(state, profiler=None):
             if rest_destination is None:
                 rest_destination = position
 
+            find_villager_step = path_budget.for_npc(entity, walkable)
             decision = decide_npc_action(
                 entity, visible_threat, world.grid, blocked, clock,
                 villager_context={
@@ -329,6 +330,7 @@ def update_villagers(state, profiler=None):
                 'ошибка обновления жителя %s', getattr(entity, 'name', '?'),
             )
 
+    path_budget.record(profiler=profiler)
     if profiler:
         profiler.increment('villager_sample_ticks')
         profiler.increment('villager_population_sum', len(villagers))
