@@ -63,6 +63,20 @@ def test_new_player_receives_only_the_normal_starting_inventory():
     assert player.inventory.count("hatchet") == 0
 
 def test_player_view_keeps_personal_state_separate(game):
+    shared_log = game.shared["log"]
+    view_a = server_module.PlayerView(game.shared, player="A", log=[])
+    view_b = server_module.PlayerView(game.shared, player="B", log=[])
+
+    view_a["player"] = "A2"
+    view_a["clock"] = 12
+    view_a["log"].append("private")
+
+    assert view_a["player"] == "A2"
+    assert view_b["player"] == "B"
+    assert game.shared["clock"] == 12
+    assert view_a["log"] == ["private"]
+    assert view_b["log"] == []
+    assert game.shared["log"] is shared_log
 
 
 def test_player_view_iteration_does_not_duplicate_shadowed_shared_keys():
@@ -78,22 +92,6 @@ def test_player_view_iteration_does_not_duplicate_shadowed_shared_keys():
     assert dict(view) == {
         "world": shared["world"], "clock": 20, "player": "local", "log": [],
     }
-
-
-    shared_log = game.shared["log"]
-    view_a = server_module.PlayerView(game.shared, player="A", log=[])
-    view_b = server_module.PlayerView(game.shared, player="B", log=[])
-
-    view_a["player"] = "A2"
-    view_a["clock"] = 12
-    view_a["log"].append("private")
-
-    assert view_a["player"] == "A2"
-    assert view_b["player"] == "B"
-    assert game.shared["clock"] == 12
-    assert view_a["log"] == ["private"]
-    assert view_b["log"] == []
-    assert game.shared["log"] is shared_log
 
 
 @pytest.mark.parametrize(
