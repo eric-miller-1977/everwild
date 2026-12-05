@@ -519,6 +519,17 @@ class GameServer:
         kind = msg.get('t')
         handler = getattr(self, f'act_{kind}', None) if isinstance(kind, str) else None
         req_id = msg.get('req_id')
+        now = time.monotonic()
+        if now - s.message_window >= 1.0:
+            s.message_window = now
+            s.message_count = 0
+        s.message_count += 1
+        if s.message_count > 40:
+            if req_id is not None:
+                s.send({'t': 'error', 'code': 'rate_limit', 'req_id': req_id,
+                        'text': 'Слишком много команд. Подожди секунду.'})
+                s.send({'t': 'ack', 'req_id': req_id})
+            return
         if handler is None:
             s.send({'t': 'error', 'code': 'unknown_command', 'req_id': req_id,
                     'text': f'Неизвестная команда: {kind!r}'})
@@ -529,17 +540,6 @@ class GameServer:
             if req_id is not None:
                 s.send({'t': 'error', 'code': 'player_dead', 'req_id': req_id,
                         'text': 'Нельзя выполнить действие, пока персонаж погиб.'})
-                s.send({'t': 'ack', 'req_id': req_id})
-            return
-        now = time.monotonic()
-        if now - s.message_window >= 1.0:
-            s.message_window = now
-            s.message_count = 0
-        s.message_count += 1
-        if s.message_count > 40:
-            if req_id is not None:
-                s.send({'t': 'error', 'code': 'rate_limit', 'req_id': req_id,
-                        'text': 'Слишком много команд. Подожди секунду.'})
                 s.send({'t': 'ack', 'req_id': req_id})
             return
         wait = COOLDOWN.get(kind, DEFAULT_COOLDOWN)
