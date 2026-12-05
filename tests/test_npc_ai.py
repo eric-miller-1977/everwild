@@ -13,7 +13,7 @@ from ai.controller import (  # noqa: E402
 )
 from config import GRASS  # noqa: E402
 from entities import Level, Player, spawn  # noqa: E402
-from logic import monsters_turn  # noqa: E402
+from logic import _share_wildlife_alarm, monsters_turn  # noqa: E402
 from mechanics import bfs_step, has_los, in_reach, walkable  # noqa: E402
 from ai.utility import choose_villager_goal, choose_wildlife_goal  # noqa: E402
 from ai.needs import update_energy, update_hunger  # noqa: E402
@@ -465,3 +465,42 @@ def test_single_player_combat_uses_shared_hostile_controller():
     assert wolf.ai_state == "chase"
     assert (wolf.x, wolf.y) == (2, 1)
     assert wolf.ai_last_seen_position == (8, 1)
+
+
+
+def test_wildlife_alarm_reaches_nearby_members_of_the_same_species():
+    source = spawn(4, 3, "k")
+    nearby_rabbit = spawn(9, 3, "k")
+    distant_rabbit = spawn(12, 3, "k")
+    nearby_deer = spawn(5, 7, "d")
+    player = Player(5, 3)
+    entities = [source, nearby_rabbit, distant_rabbit, nearby_deer]
+
+    alerted = _share_wildlife_alarm(
+        entities, player, open_grid(), tick=20,
+    )
+
+    assert alerted == 1
+    assert nearby_rabbit.ai_last_seen_position == (5, 3)
+    assert nearby_rabbit.ai_last_seen_tick == 20
+    assert distant_rabbit.ai_last_seen_position is None
+    assert nearby_deer.ai_last_seen_position is None
+
+    response = wildlife_decide(nearby_rabbit, None, 21)
+    assert response.state == "flee"
+    assert response.step is not None
+
+
+def test_wildlife_alarm_does_not_relay_a_recipients_old_memory():
+    alerted_rabbit = spawn(1, 1, "k")
+    alerted_rabbit.ai_last_seen_position = (5, 3)
+    alerted_rabbit.ai_last_seen_tick = 10
+    nearby_rabbit = spawn(4, 1, "k")
+    player = Player(11, 7)
+
+    alerted = _share_wildlife_alarm(
+        [alerted_rabbit, nearby_rabbit], player, open_grid(), tick=11,
+    )
+
+    assert alerted == 0
+    assert nearby_rabbit.ai_last_seen_position is None
