@@ -37,14 +37,21 @@ def build_blackboard(npc, visible_target, tick, memory_ticks):
         home_value = getattr(npc, "home", position)
     home = tuple(home_value)
 
+    # Give every NPC a consistent memory schema, including entities that have
+    # never observed a target. Callers can safely inspect these fields.
+    if not hasattr(npc, "ai_last_seen_position"):
+        npc.ai_last_seen_position = None
+    if not hasattr(npc, "ai_last_seen_tick"):
+        npc.ai_last_seen_tick = None
+
     visible_position = None
     if visible_target is not None:
         visible_position = (visible_target.x, visible_target.y)
         npc.ai_last_seen_position = visible_position
         npc.ai_last_seen_tick = tick
 
-    last_position = getattr(npc, "ai_last_seen_position", None)
-    last_tick = getattr(npc, "ai_last_seen_tick", None)
+    last_position = npc.ai_last_seen_position
+    last_tick = npc.ai_last_seen_tick
     age = None if last_tick is None else tick - last_tick
     valid = (
         last_position is not None and age is not None
