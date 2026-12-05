@@ -5,8 +5,9 @@
 """
 import curses
 from config import DUNGEON_DEPTH, STAIRS_DOWN, STAIRS_UP
-from data import (CROPS, CROP_SEED_TO_ID, FOOD_RECIPES, ITEMS, KIND_NAMES,
-                  LIVESTOCK, MAX_LIVESTOCK, QUESTS, SELL_PRICES, SKILLS)
+from data import (CRAFTING_STATIONS, CROPS, CROP_SEED_TO_ID, ITEMS, KIND_NAMES,
+                  LIVESTOCK, MAX_LIVESTOCK, QUESTS, RECIPE_CATEGORIES, RECIPES,
+                  SELL_PRICES, SKILLS)
 from leveling import xp_to_next
 from entities import attitude_label
 from village_sim import PROFESSION_NAMES, clock_text, phase_label
@@ -15,7 +16,7 @@ from actions import (buy_livestock, collect_all_livestock, collect_livestock,
                      owned_livestock, ascend, check_threats, descend,
                      leave_combat, open_chest, use_item, spend_skill_point,
                      armor_upgrade_cost, buy_potion, next_quest, quest_action,
-                     craft_food, reward_text, sell_item, sell_meat,
+                     craft_recipe, reward_text, sell_item, sell_meat,
                      upgrade_armor, upgrade_weapon, weapon_upgrade_cost)
 from ui import put
 
@@ -428,27 +429,34 @@ def inventory_screen(stdscr, state):
                 msg = state['log'][-1]
 
 
-# ---------- Приготовление еды ----------
-def cooking_screen(stdscr, state):
-    """Простая кухня: готовка еды из урожая и древесины."""
-    player = state['player']
-    recipes = list(FOOD_RECIPES.items())
+# ---------- Единый крафт ----------
+def crafting_screen(stdscr, state):
+    """Общий список рецептов: еда, материалы и будущие изделия."""
+    recipes = list(RECIPES.items())
     msg = ''
     while True:
         stdscr.erase()
-        put(stdscr, 1, 2, '=== Приготовление еды ===', curses.A_BOLD)
-        put(stdscr, 2, 2, f'Древесина для топлива: {player.inventory.count("wood")}')
+        put(stdscr, 1, 2, '=== Ремесло и изготовление ===', curses.A_BOLD)
         for index, (recipe_id, recipe) in enumerate(recipes, 1):
             y = 4 + (index - 1) * 3
             ingredients = ', '.join(
                 f'{ITEMS[item_id]["name"]} x{amount}'
                 for item_id, amount in recipe['ingredients'].items())
             result = ITEMS[recipe['result']]['name']
-            put(stdscr, y, 2, f'[{index}] {recipe["name"]} → {result}', curses.A_BOLD)
+            amount = recipe.get('amount', 1)
+            category = RECIPE_CATEGORIES.get(recipe.get('category'), 'Разное')
+            put(stdscr, y, 2,
+                f'[{index}] {recipe["name"]} → {result} x{amount} · {category}',
+                curses.A_BOLD)
             put(stdscr, y + 1, 4, f'Нужно: {ingredients}')
+            station_id = recipe.get('station')
+            if station_id:
+                station_name = CRAFTING_STATIONS.get(
+                    station_id, {}).get('name', station_id)
+                put(stdscr, y + 2, 4, f'Станция: {station_name}')
         put(stdscr, stdscr.getmaxyx()[0] - 4, 2, msg)
         put(stdscr, stdscr.getmaxyx()[0] - 2, 2,
-            ' 1..9: приготовить   Esc/q/c: закрыть', curses.A_DIM)
+            ' 1..9: изготовить   Esc/q/c: закрыть', curses.A_DIM)
         stdscr.refresh()
         key = stdscr.getch()
         if key in (27, ord('q'), ord('c')):
@@ -457,7 +465,11 @@ def cooking_screen(stdscr, state):
             index = key - ord('1')
             if 0 <= index < len(recipes):
                 recipe_id = recipes[index][0]
-                msg = craft_food(state, recipe_id)
+                msg = craft_recipe(state, recipe_id)
+
+
+# Совместимое имя для существующих модальных вызовов.
+cooking_screen = crafting_screen
 
 
 # ---------- Животноводство ----------
