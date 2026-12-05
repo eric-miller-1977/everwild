@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 
 from .states import (
-    ATTACK, CHASE, FLEE, GRAZE, IDLE, INVESTIGATE, PATROL,
+    ATTACK, CHASE, FLEE, GRAZE, IDLE, INVESTIGATE, PATROL, REST,
     RETURN, SEEK_FOOD, WANDER,
 )
 from .performance import without_occupancy_cells, with_occupancy_cells
