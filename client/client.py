@@ -39,14 +39,22 @@ def viewport_half_size(rows, cols):
     return half_w, half_h
 
 MOVES = {
-    curses.KEY_UP: (0, -1), ord('w'): (0, -1), ord('k'): (0, -1),
-    curses.KEY_DOWN: (0, 1), ord('s'): (0, 1), ord('j'): (0, 1),
-    curses.KEY_LEFT: (-1, 0), ord('a'): (-1, 0), ord('h'): (-1, 0),
-    curses.KEY_RIGHT: (1, 0), ord('d'): (1, 0), ord('l'): (1, 0),
+    curses.KEY_UP: (0, -1), ord('w'): (0, -1), ord('k'): (0, -1), ord('ц'): (0, -1),
+    curses.KEY_DOWN: (0, 1), ord('s'): (0, 1), ord('j'): (0, 1), ord('ы'): (0, 1),
+    curses.KEY_LEFT: (-1, 0), ord('a'): (-1, 0), ord('h'): (-1, 0), ord('ф'): (-1, 0),
+    curses.KEY_RIGHT: (1, 0), ord('d'): (1, 0), ord('l'): (1, 0), ord('в'): (1, 0),
+    curses.KEY_HOME: (-1, -1), curses.KEY_PPAGE: (1, -1),
+    curses.KEY_END: (-1, 1), curses.KEY_NPAGE: (1, 1),
+    ord('y'): (-1, -1), ord('u'): (1, -1), ord('b'): (-1, 1), ord('n'): (1, 1),
+    ord('й'): (-1, -1), ord('у'): (1, -1), ord('я'): (-1, 1), ord('с'): (1, 1),
 }
 ATTACKS = {
-    ord('W'): (0, -1), ord('K'): (0, -1), ord('S'): (0, 1), ord('J'): (0, 1),
-    ord('A'): (-1, 0), ord('H'): (-1, 0), ord('D'): (1, 0), ord('L'): (1, 0),
+    ord('W'): (0, -1), ord('K'): (0, -1), ord('Ц'): (0, -1),
+    ord('S'): (0, 1), ord('J'): (0, 1), ord('Ы'): (0, 1),
+    ord('A'): (-1, 0), ord('H'): (-1, 0), ord('Ф'): (-1, 0),
+    ord('D'): (1, 0), ord('L'): (1, 0), ord('В'): (1, 0),
+    ord('Y'): (-1, -1), ord('U'): (1, -1), ord('B'): (-1, 1), ord('N'): (1, 1),
+    ord('Й'): (-1, -1), ord('У'): (1, -1), ord('Я'): (-1, 1), ord('С'): (1, 1),
 }
 KEYS_OK = (10, 13, curses.KEY_ENTER, ord(' '))
 
@@ -109,9 +117,10 @@ class Net:
                     self.inbox.put(json.loads(line))
                 except json.JSONDecodeError:
                     pass
-        except OSError:
+        except (OSError, UnicodeDecodeError):
             pass
-        self.inbox.put({'t': '_closed'})
+        finally:
+            self.inbox.put({'t': '_closed'})
 
     def send(self, **msg):
         data = (json.dumps(msg, ensure_ascii=False) + '\n').encode()
@@ -215,7 +224,9 @@ class Client:
             if m.get('req_id') is not None:
                 self._acked_requests.add(m['req_id'])
         elif t == 'log':
-            for line in m['lines']:
+            if self._action_events is not None:
+                self._action_events.append({'t': 'log', 'lines': list(m.get('lines') or [])})
+            for line in m.get('lines') or []:
                 self.add_log(line)
         elif t == 'chat':
             self.add_log(f'<{m["from"]}> {m["text"]}')
@@ -426,6 +437,11 @@ class Client:
             scr, state, self.palette, overlay, refresh=False,
         )
 
+        # Compact controls/status line; the event journal occupies the bottom rows.
+        player = state.get('player')
+        mode_hint = ('ПОГИБ: r — возродиться'
+                     if getattr(player, 'hp', 1) <= 0 else HELP)
+        self.put(scr, h - 2, 0, mode_hint, curses.A_DIM)
         # Keep the input cursor visible by following the tail of long messages.
         if self.chat is not None:
             visible = (self.chat + '_')[-max(1, w - 3):]
@@ -441,8 +457,13 @@ class Client:
         scr.timeout(50)
         scr.keypad(True)
         self.palette = self.visual.Palette()
+        last_ping = time.monotonic()
         try:
             while not self.closed:
+                now = time.monotonic()
+                if now - last_ping >= 30.0:
+                    self.net.send(t='ping')
+                    last_ping = now
                 self.pump_messages()
                 self.draw(scr)
                 try:
@@ -500,7 +521,9 @@ def main():
     client = Client(net, name, visual)
     lost = curses.wrapper(client.run)
     if lost:
-        print(client.protocol_error or 'Соединение с сервером потеряно.')
+        reason = next((line for line in reversed(client.log)
+                       if line.startswith('! ')), None)
+        print(client.protocol_error or reason or 'Соединение с сервером потеряно.')
 
 
 if __name__ == '__main__':

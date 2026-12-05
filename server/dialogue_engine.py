@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import json
+from functools import lru_cache
 from pathlib import Path
 
 _DIALOGUE_DIR = Path(__file__).resolve().parent / "dialogues"
 
 
+@lru_cache(maxsize=32)
 def load_dialogue(dialogue_id: str) -> dict:
     """Load one dialogue definition from the server/dialogues directory."""
     if not isinstance(dialogue_id, str) or not dialogue_id.isidentifier():

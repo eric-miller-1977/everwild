@@ -230,3 +230,84 @@ def test_state_packet_contains_authoritative_session_mode_and_combat_turn(game, 
 
     assert packet["mode"] == "combat"
     assert packet["combat_turn"] == 7
+
+
+
+def test_visibility_cache_can_be_invalidated_for_changed_level(game, session):
+    session.vis_cache = (
+        session.level, session.player.x, session.player.y, {(session.player.x, session.player.y)}
+    )
+
+    game.invalidate_visibility(session.level)
+
+    assert session.vis_cache is None
+
+
+def test_non_finite_attack_angle_is_rejected(game, session, monkeypatch):
+    called = []
+    monkeypatch.setattr(
+        server_module, "aim_preview",
+        lambda *_args: called.append(True),
+    )
+
+    game.act_attack(session, {"angle": float("nan")})
+    game.act_attack(session, {"angle": float("inf")})
+
+    assert called == []
+
+
+def test_ping_and_chat_do_not_build_full_state_snapshots(game, session):
+    session.writer.messages.clear()
+
+    game.handle(session, {"t": "ping"})
+    assert session.writer.messages == [{"t": "pong"}]
+
+    session.writer.messages.clear()
+    game.handle(session, {"t": "chat", "text": "hello"})
+    assert any(message.get("t") == "chat" for message in session.writer.messages)
+    assert not any(message.get("t") == "state" for message in session.writer.messages)
+
+
+def test_tick_flushes_sessions_even_when_a_subsystem_fails(game, session, monkeypatch):
+    session.writer.messages.clear()
+
+    def broken_clock(_state):
+        raise RuntimeError("simulated clock failure")
+
+    monkeypatch.setattr(server_module, "advance_day_clock", broken_clock)
+
+    game.tick()
+
+    assert any(message.get("t") == "state" for message in session.writer.messages)
+
+
+def test_seen_cells_survive_disconnect_and_reconnect(game):
+    writer = FakeWriter()
+    session = game.join("FogUser", writer, 10, 8)
+    seen = {"world": {(2, 3), (4, 5)}}
+    session.seen = seen
+
+    game.leave(session)
+    restored = game.join("FogUser", FakeWriter(), 10, 8)
+
+    assert restored.seen is seen
+
+
+
+def test_client_and_server_protocol_documents_are_identical():
+    root = Path(__file__).resolve().parents[1]
+    client_protocol = (root / "client" / "PROTOCOL.md").read_text(encoding="utf-8")
+    server_protocol = (root / "server" / "PROTOCOL.md").read_text(encoding="utf-8")
+
+    assert client_protocol == server_protocol
+
+
+
+def test_rate_limit_also_applies_to_unknown_commands(game, session):
+    session.writer.messages.clear()
+
+    for _ in range(41):
+        game.handle(session, {"t": "not_a_real_command"})
+
+    assert len(session.writer.messages) == 40
+    assert all(message.get("t") == "error" for message in session.writer.messages)

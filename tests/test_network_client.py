@@ -556,7 +556,9 @@ def test_long_chat_draw_keeps_cursor_and_trailing_text_visible():
 
     client.draw(screen)
 
-    assert captured == [(39, 0, "> " + "x" * 76 + "_")]
+    assert (39, 0, "> " + "x" * 76 + "_") in captured
+    assert any(row == 38 and value == CLIENT_MODULE.HELP
+               for row, _column, value in captured)
 
 
 def test_network_player_disables_debug_items_without_mutating_module_flag(ui_modules):
@@ -675,3 +677,28 @@ def test_required_ui_file_list_includes_runtime_adapter_dependencies():
         "actions.py", "inventory.py", "leveling.py", "mechanics.py",
         "village_sim.py",
     }.issubset(required)
+
+
+
+def test_modal_action_result_uses_response_events_not_log_tail(ui_modules):
+    screens = ui_modules.network_screens.NetworkScreens.__new__(
+        ui_modules.network_screens.NetworkScreens
+    )
+    screens.client = SimpleNamespace(log=["Куплено зелье лечения."])
+    screens.perform = lambda *_args, **_kwargs: [
+        {"t": "log", "lines": ["Куплено зелье лечения."]}
+    ]
+
+    assert screens._result("trade", action="buy_potion") == "Куплено зелье лечения."
+
+
+
+@pytest.mark.parametrize(
+    ("key", "direction"),
+    [
+        ("ц", (0, -1)), ("ы", (0, 1)), ("ф", (-1, 0)), ("в", (1, 0)),
+        ("й", (-1, -1)), ("у", (1, -1)), ("я", (-1, 1)), ("с", (1, 1)),
+    ],
+)
+def test_russian_keyboard_and_diagonal_movement(key, direction):
+    assert CLIENT_MODULE.MOVES[ord(key)] == direction

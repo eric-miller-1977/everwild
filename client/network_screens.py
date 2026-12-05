@@ -365,10 +365,17 @@ class NetworkScreens:
         return self.client.perform_action(kind, **payload)
 
     def _result(self, kind, **payload):
-        before = self.client.log[-1] if self.client.log else None
-        self.perform(kind, **payload)
-        after = self.client.log[-1] if self.client.log else None
-        return after if after is not None and after != before else ''
+        events = self.perform(kind, **payload) or []
+        # Read the response event, not the last visible log line: identical
+        # consecutive messages and concurrent chat must not hide the result.
+        for event in events:
+            if event.get('t') == 'error':
+                return str(event.get('text') or 'Ошибка сервера.')
+            if event.get('t') == 'log':
+                lines = event.get('lines') or []
+                if lines:
+                    return str(lines[-1])
+        return ''
 
     def _install_hooks(self):
         s = self.screens
@@ -475,7 +482,11 @@ class NetworkScreens:
             if not offer:
                 continue
             _, item_id, _price = offer
-            self._result('trade', action='shop_buy', item=item_id)
+            message = self._result('trade', action='shop_buy', item=item_id)
+            if message:
+                self.screens.put(stdscr, y + 2, 2, message[:max(0, stdscr.getmaxyx()[1] - 4)])
+                stdscr.refresh()
+                stdscr.getch()
 
     def village_overview_screen(self, stdscr, state, elder):
         self.client.active_village_id = max(0, int(

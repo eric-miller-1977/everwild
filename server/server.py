@@ -240,6 +240,8 @@ class Session:
         self.dialogue_node = None
         self.dialogue_npc = None
         self.profiler = None
+        self.message_window = time.monotonic()
+        self.message_count = 0
 
     @property
     def player(self):
@@ -330,14 +332,18 @@ class GameServer:
         sid = self.next_id
         self.next_id += 1
         if name in self.offline:
-            player, lvl, ret = self.offline.pop(name)
+            saved = self.offline.pop(name)
+            player, lvl, ret = saved[:3]
+            seen = saved[3] if len(saved) > 3 else {}
         else:
             player, lvl, ret = Player(*self.world.player_start), self.world, None
+            seen = {}
         view = PlayerView(self.shared, player=player, current=lvl,
                           overworld_return=ret, mode=MODE_EXPLORE,
                           combat_turn=0, calm_turns=0, log=[])
         player.account = name
         s = Session(sid, name, writer, view, half_w, half_h)
+        s.seen = seen
         s.profiler = self.profiler
         player.x, player.y = self.free_cell_near(lvl, player.x, player.y)
         self.sessions[name] = s
@@ -348,7 +354,7 @@ class GameServer:
             del self.sessions[s.name]
             if s.player.hp <= 0:
                 s.player.hp = s.player.maxhp
-            self.offline[s.name] = (s.player, s.level, s.view['overworld_return'])
+            self.offline[s.name] = (s.player, s.level, s.view['overworld_return'], s.seen)
             self.broadcast({'t': 'info', 'text': f'{s.name} вышел из игры.'})
 
     def respawn(self, s):
@@ -391,7 +397,10 @@ class GameServer:
         ents = [{
             'x': e.x, 'y': e.y, 'ch': e.char, 'name': e.name,
             'hp': e.hp, 'maxhp': e.maxhp, 'kind': e.kind,
-            'att': e.attitude, 'job': getattr(e, 'profession', None),
+            'att': ('owned' if e.kind == 'livestock' and getattr(e, 'owner_account', None) == s.name
+                    else 'neutral' if e.kind == 'livestock' else e.attitude),
+            'mine': bool(e.kind == 'livestock' and getattr(e, 'owner_account', None) == s.name),
+            'job': getattr(e, 'profession', None),
             'profession_name': getattr(e, 'profession_name', None),
             'current_task': getattr(e, 'current_task', None),
             'elder': bool(getattr(e, 'elder', False)),
@@ -429,7 +438,7 @@ class GameServer:
                   for o in self.players_on(lvl)
                   if o is not s and (o.player.x, o.player.y) in vis]
         quest = None
-        if p.quest:
+        if p.quest in QUESTS:
             sync_quest_progress(p)
             q = QUESTS[p.quest]
             quest = {'id': p.quest, 'text': q['text'], 'target': q['target'],
@@ -510,6 +519,17 @@ class GameServer:
         kind = msg.get('t')
         handler = getattr(self, f'act_{kind}', None) if isinstance(kind, str) else None
         req_id = msg.get('req_id')
+        now = time.monotonic()
+        if now - s.message_window >= 1.0:
+            s.message_window = now
+            s.message_count = 0
+        s.message_count += 1
+        if s.message_count > 40:
+            if req_id is not None:
+                s.send({'t': 'error', 'code': 'rate_limit', 'req_id': req_id,
+                        'text': 'Слишком много команд. Подожди секунду.'})
+                s.send({'t': 'ack', 'req_id': req_id})
+            return
         if handler is None:
             s.send({'t': 'error', 'code': 'unknown_command', 'req_id': req_id,
                     'text': f'Неизвестная команда: {kind!r}'})
@@ -522,7 +542,6 @@ class GameServer:
                         'text': 'Нельзя выполнить действие, пока персонаж погиб.'})
                 s.send({'t': 'ack', 'req_id': req_id})
             return
-        now = time.monotonic()
         wait = COOLDOWN.get(kind, DEFAULT_COOLDOWN)
         elapsed = now - s.last_action.get(kind, 0)
         if kind not in ('chat', 'ping', 'resize') and elapsed < wait:
@@ -537,8 +556,11 @@ class GameServer:
             return
         s.last_action[kind] = now
         handler(s, msg)
-        s.dirty = True
-        self.flush(s, ack=req_id)
+        if kind not in ('ping', 'chat'):
+            s.dirty = True
+            self.flush(s, ack=req_id)
+        elif req_id is not None:
+            s.send({'t': 'ack', 'req_id': req_id})
 
     @staticmethod
     def _dir(msg):
@@ -562,7 +584,8 @@ class GameServer:
             s.half_h = max(5, min(MAX_HALF_H, half_h))
 
     def act_chat(self, s, msg):
-        text = str(msg.get('text', '')).strip()[:200]
+        text = ''.join(ch for ch in str(msg.get('text', ''))
+                       if ch.isprintable()).strip()[:200]
         if text:
             self.broadcast({'t': 'chat', 'from': s.name, 'text': text})
 
@@ -598,8 +621,11 @@ class GameServer:
     def act_attack(self, s, msg):
         if 'angle' in msg:
             try:
-                angle = float(msg['angle']) % 360
-            except (TypeError, ValueError):
+                angle = float(msg['angle'])
+                if not math.isfinite(angle):
+                    return
+                angle %= 360
+            except (TypeError, ValueError, OverflowError):
                 return
         else:
             d = self._dir(msg)
@@ -654,10 +680,21 @@ class GameServer:
         else:
             s.say(f'{info["name"]}: с этим ничего не сделать.')
 
+    def invalidate_visibility(self, lvl):
+        for session in self.sessions.values():
+            if session.level is lvl:
+                session.vis_cache = None
+
     def act_tool(self, s, msg):
         d = self._dir(msg)
         if d:
+            lvl = s.level
+            x, y = s.player.x + d[0], s.player.y + d[1]
+            before = lvl.grid[y][x] if 0 <= y < lvl.h and 0 <= x < lvl.w else None
             use_tool(s.view, *d)
+            after = lvl.grid[y][x] if before is not None else None
+            if before != after:
+                self.invalidate_visibility(lvl)
 
     def act_farm(self, s, msg):
         d = self._dir(msg)
@@ -864,7 +901,10 @@ class GameServer:
             kind = msg.get('kind')
             if kind in LIVESTOCK:
                 known = {id(e) for e in self.world.entities}
-                result = husbandry.buy_livestock(s.view, kind)
+                other_players = [other.player for other in self.players_on(self.world)
+                                 if other is not s and other.player.hp > 0]
+                result = husbandry.buy_livestock(
+                    s.view, kind, other_players=other_players)
                 for e in self.world.entities:
                     if id(e) not in known and e.kind == 'livestock':
                         e.owner_account = s.name
@@ -1037,41 +1077,61 @@ class GameServer:
             for s in self.sessions.values()
             if s.level is self.world and s.player.hp > 0
         }
-        self._profile_call('day_clock', advance_day_clock, sh)
-        self._profile_call('crops', _advance_crops, sh)
-        self._profile_call('livestock', advance_livestock, sh)
-        self._profile_call('villagers', update_villagers, sh, self.profiler)
-        self._profile_call('village_production', advance_village_production, sh)
+        try:
+            for name, callback, args in (
+                ('day_clock', advance_day_clock, (sh,)),
+                ('crops', _advance_crops, (sh,)),
+                ('livestock', advance_livestock, (sh,)),
+                ('villagers', update_villagers, (sh, self.profiler)),
+                ('village_production', advance_village_production, (sh,)),
+            ):
+                try:
+                    self._profile_call(name, callback, *args)
+                except Exception:
+                    log.exception('ошибка подсистемы игрового тика: %s', name)
 
-        levels = {}
-        for s in self.sessions.values():
-            levels.setdefault(id(s.level), (s.level, []))[1].append(s)
-        for lvl, group in levels.values():
-            self._profile_call('step_level', self.step_level, lvl, group)
+            levels = {}
+            for session in list(self.sessions.values()):
+                levels.setdefault(id(session.level), (session.level, []))[1].append(session)
+            for lvl, group in levels.values():
+                try:
+                    self._profile_call('step_level', self.step_level, lvl, group)
+                    if self.profiler:
+                        self.profiler.increment('level_steps')
+                except Exception:
+                    log.exception('ошибка AI уровня %s', getattr(lvl, 'name', '?'))
+
+            now = time.monotonic()
+            for session in list(self.sessions.values()):
+                try:
+                    if session.player.hp <= 0:
+                        if session.dead_at is None:
+                            session.dead_at = now
+                            session.say(f'Ты погибаешь... Возрождение через {int(RESPAWN_SECONDS)} с.')
+                        elif now - session.dead_at >= RESPAWN_SECONDS:
+                            self.respawn(session)
+                except Exception:
+                    log.exception('ошибка обработки смерти игрока %s', session.name)
+        finally:
+            global_lines, sh['log'] = sh['log'][:], []
+            private_livestock = sh.pop('_livestock_notifications', [])
+            for owner, message in private_livestock:
+                recipient = self.sessions.get(owner)
+                if recipient is not None:
+                    recipient.view['log'].append(message)
+            for session in list(self.sessions.values()):
+                try:
+                    if global_lines:
+                        session.view['log'].extend(global_lines)
+                    session.dirty = True
+                    self.flush(session)
+                except Exception:
+                    log.exception('ошибка отправки состояния игроку %s', session.name)
             if self.profiler:
-                self.profiler.increment('level_steps')
-
-        now = time.monotonic()
-        for s in self.sessions.values():
-            if s.player.hp <= 0:
-                if s.dead_at is None:
-                    s.dead_at = now
-                    s.say(f'Ты погибаешь... Возрождение через {int(RESPAWN_SECONDS)} с.')
-                elif now - s.dead_at >= RESPAWN_SECONDS:
-                    self.respawn(s)
-
-        global_lines, sh['log'] = sh['log'][:], []
-        for s in self.sessions.values():
-            if global_lines:
-                s.view['log'].extend(global_lines)
-            s.dirty = True
-            self.flush(s)
-
-        if self.profiler:
-            self.profiler.increment('ticks')
-            self.profiler.increment('sessions_ticked', len(self.sessions))
-            self.profiler.observe('tick_total', time.perf_counter() - tick_started)
-            self.profiler.report_if_due()
+                self.profiler.increment('ticks')
+                self.profiler.increment('sessions_ticked', len(self.sessions))
+                self.profiler.observe('tick_total', time.perf_counter() - tick_started)
+                self.profiler.report_if_due()
 
     def step_level(self, lvl, group):
         """Один шаг существ уровня: срочные цели обрабатываются сразу, фоновые — по расписанию."""
@@ -1087,82 +1147,86 @@ class GameServer:
         actor = lambda session: session.player
 
         for m in rotated_entities(lvl.entities, tick):
-            if m.hp <= 0 or m.kind == 'chest':
-                continue
-            if getattr(m, 'profession', None) and not m.angry:
-                continue   # мирные жители живут по расписанию (update_villagers)
-            if getattr(m, 'stunned', 0) > 0:
-                m.stunned -= 1
-                continue
+            try:
+                if m.hp <= 0 or m.kind == 'chest':
+                    continue
+                if getattr(m, 'profession', None) and not m.angry:
+                    continue   # мирные жители живут по расписанию (update_villagers)
+                if getattr(m, 'stunned', 0) > 0:
+                    m.stunned -= 1
+                    continue
 
-            if m.kind != 'livestock':
-                nearest_distance = min(
-                    (max(abs(m.x - s.player.x), abs(m.y - s.player.y))
-                     for s in alive),
-                    default=10 ** 9,
-                )
-                if not should_update_npc(m, tick, nearest_distance, SIGHT):
-                    path_budget.decision_skips += 1
-                    step = path_budget.cached_step(
-                        m, grid, (m.x, m.y), occupied, walkable,
+                if m.kind != 'livestock':
+                    nearest_distance = min(
+                        (max(abs(m.x - s.player.x), abs(m.y - s.player.y))
+                         for s in alive),
+                        default=10 ** 9,
                     )
-                    if step:
-                        occupied.discard((m.x, m.y))
-                        m.x += step[0]
-                        m.y += step[1]
-                        occupied.add((m.x, m.y))
-                    continue
-            path_budget.decisions += 1
+                    if not should_update_npc(m, tick, nearest_distance, SIGHT):
+                        path_budget.decision_skips += 1
+                        step = path_budget.cached_step(
+                            m, grid, (m.x, m.y), occupied, walkable,
+                        )
+                        if step:
+                            occupied.discard((m.x, m.y))
+                            m.x += step[0]
+                            m.y += step[1]
+                            occupied.add((m.x, m.y))
+                        continue
+                path_budget.decisions += 1
 
-            # Perception is shared with the single-player simulation.
-            target, _best = perceive_target(
-                m, alive, grid, SIGHT, has_los, actor=actor,
-            )
-            visible_player = target.player if target else None
-            hostile = m.kind == 'enemy' or (m.kind == 'peaceful' and m.angry)
-            profile = WILDLIFE_PROFILES.get(getattr(m, 'wildlife_profile', None))
-
-            if m.kind == 'livestock':
-                if RNG.random() > LIVESTOCK_WANDER_CHANCE:
-                    continue
-                near = min(group, key=lambda s: max(abs(m.x - s.player.x),
-                                                     abs(m.y - s.player.y)),
-                           default=None)
-                step = _livestock_step(m, lvl, occupied,
-                                       near.player if near else self.ghost)
-            elif (hostile or profile is not None
-                  or (getattr(m, 'skittish', False) and visible_player is not None and _best <= 4)
-                  or (m.kind == 'animal' and m.angry and visible_player is not None)):
-                decision = decide_npc_action(
-                    m, visible_player, grid, occupied, tick,
-                    hostile=hostile, wildlife_profile=profile,
-                    forage_tiles=(GRASS,), walkable=walkable,
-                    bfs_step=path_budget.for_npc(m, walkable),
-                    has_los=has_los, in_reach=in_reach,
-                    sight=SIGHT, memory_ticks=5,
-                    flee_radius=SIGHT if m.kind == 'animal' and m.angry else 4,
+                # Perception is shared with the single-player simulation.
+                target, _best = perceive_target(
+                    m, alive, grid, SIGHT, has_los, actor=actor,
                 )
-                if decision.should_attack:
-                    dmg = hit(m, decision.target)
-                    target.say(f'{m.name} {m.verb} тебя: -{dmg}')
-                    continue
-                step = decision.step
-            elif m.kind == 'animal' and getattr(m, 'pen_bounds', None):
-                if RNG.random() > LIVESTOCK_WANDER_CHANCE:
-                    continue
-                step = _penned_animal_step(m, lvl, occupied)
-            else:
-                chance = PATROL_CHANCE if m.kind == 'enemy' else PATROL_CHANCE * 1.4
-                if RNG.random() > chance:
-                    continue
-                step = _ambient_step(m, grid, occupied)
+                visible_player = target.player if target else None
+                hostile = m.kind == 'enemy' or (m.kind == 'peaceful' and m.angry)
+                profile = WILDLIFE_PROFILES.get(getattr(m, 'wildlife_profile', None))
 
-            if step:
-                occupied.discard((m.x, m.y))
-                m.x += step[0]
-                m.y += step[1]
-                occupied.add((m.x, m.y))
+                if m.kind == 'livestock':
+                    if RNG.random() > LIVESTOCK_WANDER_CHANCE:
+                        continue
+                    near = min(group, key=lambda s: max(abs(m.x - s.player.x),
+                                                         abs(m.y - s.player.y)),
+                               default=None)
+                    step = _livestock_step(m, lvl, occupied,
+                                           near.player if near else self.ghost)
+                elif (hostile or profile is not None
+                      or (getattr(m, 'skittish', False) and visible_player is not None and _best <= 4)
+                      or (m.kind == 'animal' and m.angry and visible_player is not None)):
+                    decision = decide_npc_action(
+                        m, visible_player, grid, occupied, tick,
+                        hostile=hostile, wildlife_profile=profile,
+                        forage_tiles=(GRASS,), walkable=walkable,
+                        bfs_step=path_budget.for_npc(m, walkable),
+                        has_los=has_los, in_reach=in_reach,
+                        sight=SIGHT, memory_ticks=5,
+                        flee_radius=SIGHT if m.kind == 'animal' and m.angry else 4,
+                    )
+                    if decision.should_attack:
+                        dmg = hit(m, decision.target)
+                        target.say(f'{m.name} {m.verb} тебя: -{dmg}')
+                        continue
+                    step = decision.step
+                elif m.kind == 'animal' and getattr(m, 'pen_bounds', None):
+                    if RNG.random() > LIVESTOCK_WANDER_CHANCE:
+                        continue
+                    step = _penned_animal_step(m, lvl, occupied)
+                else:
+                    chance = PATROL_CHANCE if m.kind == 'enemy' else PATROL_CHANCE * 1.4
+                    if RNG.random() > chance:
+                        continue
+                    step = _ambient_step(m, grid, occupied)
 
+                if step:
+                    occupied.discard((m.x, m.y))
+                    m.x += step[0]
+                    m.y += step[1]
+                    occupied.add((m.x, m.y))
+
+            except Exception:
+                log.exception('ошибка обновления NPC %s на уровне %s',
+                              getattr(m, 'name', '?'), getattr(lvl, 'name', '?'))
         path_budget.record(profiler=self.profiler)
 
     # ---------- Сеть ----------
@@ -1189,6 +1253,8 @@ class GameServer:
         try:
             line = await asyncio.wait_for(reader.readline(), timeout=15)
             hello = json.loads(line)
+            if not isinstance(hello, dict):
+                raise ValueError('hello должен быть JSON-объектом')
             if hello.get('t') != 'hello':
                 raise ValueError('ожидался hello')
             name = ''.join(ch for ch in str(hello.get('name', '')).strip()
@@ -1199,14 +1265,19 @@ class GameServer:
                 writer.write((json.dumps({'t': 'error', 'text': 'Это имя уже в игре.'},
                                          ensure_ascii=False) + '\n').encode())
                 return
-            half_w = max(5, min(MAX_HALF_W, int(hello.get('half_w', 30))))
-            half_h = max(5, min(MAX_HALF_H, int(hello.get('half_h', 12))))
+            try:
+                half_w = max(5, min(MAX_HALF_W, int(hello.get('half_w', 30))))
+                half_h = max(5, min(MAX_HALF_H, int(hello.get('half_h', 12))))
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValueError('некорректный размер окна') from exc
             session = self.join(name, writer, half_w, half_h)
             log.info('%s подключился (%s)', name, peer)
             self.welcome(session)
             self.broadcast({'t': 'info', 'text': f'{name} вошёл в игру.'})
             while not session.closed:
-                line = await reader.readline()
+                # The client sends a lightweight ping every 30 seconds.
+                # Drop half-open connections that stop sending keepalives.
+                line = await asyncio.wait_for(reader.readline(), timeout=90)
                 if not line:
                     break
                 try:
@@ -1219,7 +1290,11 @@ class GameServer:
                         self.handle(session, msg)
                     except Exception:
                         log.exception('ошибка в команде %r от %s', msg.get('t'), name)
-                        session.send({'t': 'error', 'text': 'Ошибка сервера при выполнении команды.'})
+                        req_id = msg.get('req_id')
+                        session.send({'t': 'error', 'req_id': req_id,
+                                      'text': 'Ошибка сервера при выполнении команды.'})
+                        if req_id is not None:
+                            session.send({'t': 'ack', 'req_id': req_id})
         except (asyncio.TimeoutError, ValueError, TypeError, json.JSONDecodeError,
                 ConnectionError, asyncio.LimitOverrunError) as exc:
             log.info('отключение %s: %s', peer, exc)
