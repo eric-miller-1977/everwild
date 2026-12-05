@@ -16,6 +16,24 @@ sys.path.insert(0, str(SERVER_DIR))
 import server as server_module  # noqa: E402
 
 
+class FakeTransport:
+    def get_write_buffer_size(self):
+        return 0
+
+
+class FakeWriter:
+    def __init__(self):
+        self.transport = FakeTransport()
+        self.messages = []
+        self.closed = False
+
+    def write(self, data):
+        self.messages.append(data)
+
+    def close(self):
+        self.closed = True
+
+
 async def read_message(reader):
     line = await asyncio.wait_for(reader.readline(), timeout=3)
     assert line, "server closed the connection unexpectedly"
@@ -279,33 +297,72 @@ def test_tcp_chat_message_is_broadcast_to_both_players():
 
     asyncio.run(scenario())
 
-def test_disconnect_preserves_death_and_penalizes_combat_logout():
+def test_disconnect_preserves_death_and_penalizes_logout_only_near_threats():
     game = server_module.GameServer(tick=10)
 
-    dead = game.join("DeadPlayer", object(), 5, 5)
+    dead = game.join("DeadPlayer", FakeWriter(), 5, 5)
     dead.player.hp = 0
+    dead.dead_at = 1.0  # An expired session timer must not leak into a new session.
     game.leave(dead)
     assert game.offline["DeadPlayer"][0].hp == 0
 
-    restored = game.join("DeadPlayer", object(), 5, 5)
+    restored = game.join("DeadPlayer", FakeWriter(), 5, 5)
     assert restored.player.hp == 0
+    assert restored.dead_at is None
+    game.tick()
+    assert restored.player.hp == 0
+    assert restored.dead_at is not None
     game.leave(restored)
 
-    fighter = game.join("CombatLogout", object(), 5, 5)
+    # Do not fake MODE_COMBAT: the network mode is still explore. A nearby
+    # hostile with line of sight is the authoritative indication of danger.
+    fighter = game.join("CombatLogout", FakeWriter(), 5, 5)
+    (x, y), (enemy_x, enemy_y), _ = find_open_row(fighter.level)
+    fighter.player.x, fighter.player.y = x, y
+    fighter.level.entities.clear()
+    enemy = server_module.entities.Entity(
+        enemy_x, enemy_y, "E", "Враг", 10, (1, 2), kind="enemy",
+    )
+    fighter.level.entities.append(enemy)
+    assert fighter.view["mode"] == server_module.MODE_EXPLORE
+    assert server_module.threats_near(fighter.view) == [enemy]
+
     fighter.player.hp = 7
-    fighter.view["mode"] = server_module.MODE_COMBAT
     game.leave(fighter)
     assert game.offline["CombatLogout"][0].hp == 0
 
-    peaceful = game.join("PeacefulLogout", object(), 5, 5)
+    peaceful = game.join("PeacefulLogout", FakeWriter(), 5, 5)
+    peaceful.level.entities.clear()
     peaceful.player.hp = 7
+    assert server_module.threats_near(peaceful.view) == []
     game.leave(peaceful)
     assert game.offline["PeacefulLogout"][0].hp == 7
 
 
+def test_dead_reconnect_moves_player_off_an_occupied_corpse_cell():
+    game = server_module.GameServer(tick=10)
+    session = game.join("CorpseCell", FakeWriter(), 5, 5)
+    (x, y), _, _ = find_open_row(session.level)
+    session.player.x, session.player.y = x, y
+    session.player.hp = 0
+    session.level.entities.clear()
+    blocker = server_module.entities.Entity(
+        x, y, "E", "Существо", 5, (1, 1), kind="enemy",
+    )
+    session.level.entities.append(blocker)
+    game.leave(session)
+
+    restored = game.join("CorpseCell", FakeWriter(), 5, 5)
+
+    assert (restored.player.x, restored.player.y) != (x, y)
+    assert server_module.entity_at(
+        restored.level.entities, restored.player.x, restored.player.y
+    ) is None
+
+
 def test_story_quest_is_not_serialized_as_an_ordinary_quest():
     game = server_module.GameServer(tick=10)
-    session = game.join("StoryPlayer", object(), 5, 5)
+    session = game.join("StoryPlayer", FakeWriter(), 5, 5)
     session.player.story_quest = {
         "id": "lost_caravan",
         "stage": "find_trader",
