@@ -438,8 +438,9 @@ class Client:
         )
 
         # Compact controls/status line; the event journal occupies the bottom rows.
-        mode_hint = 'ПОГИБ: r — возродиться' if state['player'].hp <= 0 else HELP
-        self.put(scr, 0, 0, mode_hint, curses.A_DIM)
+        mode_hint = ('ПОГИБ: r — возродиться' if state['player'].hp <= 0
+                     else HELP)
+        self.put(scr, h - 2, 0, mode_hint, curses.A_DIM)
         # Keep the input cursor visible by following the tail of long messages.
         if self.chat is not None:
             visible = (self.chat + '_')[-max(1, w - 3):]
