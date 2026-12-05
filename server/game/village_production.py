@@ -219,7 +219,6 @@ def _advance_breeding_and_meat(state, settlement):
             animal.village = settlement.village_id
             animal.owner = 'local'
             animal.owner_name = f'Хозяйство: {settlement.name}'
-            animal.pen_id = (settlement.village_id, species)
             animal.pen_species = species
             animal.pen_bounds = species_pen['interior']
             animal.home = position
