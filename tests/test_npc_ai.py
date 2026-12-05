@@ -235,16 +235,24 @@ def test_wolf_chases_player_across_ticks_then_attacks_in_reach():
     assert result.should_attack is True
 
 
-def test_wolf_investigates_for_full_memory_window_then_returns_to_patrol():
+def test_wolf_loses_interest_before_memory_expires_then_returns_to_patrol():
     wolf, player = Actor(1, 1), Actor(5, 1)
     decide(wolf, player, 20)
 
-    states = [
-        decide(wolf, None, tick).state
-        for tick in range(21, 27)
-    ]
+    states = []
+    memory_retained_when_patrol_begins = False
+    for tick in range(21, 27):
+        states.append(decide(wolf, None, tick).state)
+        if tick == 24:
+            # Confidence has fallen below PATROL priority, but the memory
+            # window itself has not expired yet (age 4 of 5).
+            memory_retained_when_patrol_begins = (
+                wolf.ai_last_seen_position == (5, 1)
+                and wolf.ai_last_seen_tick == 20
+            )
 
-    assert states == ["investigate"] * 5 + ["patrol"]
+    assert states == ["investigate"] * 3 + ["patrol"] * 3
+    assert memory_retained_when_patrol_begins
     assert wolf.ai_last_seen_position is None
     assert wolf.ai_last_seen_tick is None
 
