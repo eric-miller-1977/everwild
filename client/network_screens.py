@@ -671,7 +671,8 @@ class NetworkScreens:
         # their lifecycle is shared here.
         handler_names = {
             'inventory': 'inventory_screen',
-            'cooking': 'cooking_screen',
+            'cooking': 'crafting_screen',
+            'crafting': 'crafting_screen',
             'skills': 'skills_screen',
             'livestock': 'livestock_screen',
             'interact': 'interaction_screen',
