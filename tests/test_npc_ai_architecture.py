@@ -143,9 +143,9 @@ def test_memory_confidence_uses_exponential_half_life():
     half_life = build_blackboard(npc, None, 13, 6)
     full_window = build_blackboard(npc, None, 16, 6)
 
-    assert half_life.memory_confidence == 0.5
+    assert abs(half_life.memory_confidence - 0.5) < 1e-12
     assert full_window.memory_valid
-    assert full_window.memory_confidence == 0.25
+    assert abs(full_window.memory_confidence - 0.25) < 1e-12
 
 
 def test_memory_confidence_is_monotonic_and_zero_after_expiration():
@@ -170,6 +170,6 @@ def test_visible_target_refreshes_exponential_memory_to_full_confidence():
 
     refreshed = build_blackboard(npc, new_target, 14, 6)
 
-    assert refreshed.memory_confidence == 1.0
+    assert abs(refreshed.memory_confidence - 1.0) < 1e-12
     assert refreshed.last_known_position == (6, 4)
     assert refreshed.last_seen_tick == 14
