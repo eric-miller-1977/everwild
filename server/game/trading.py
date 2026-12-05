@@ -50,6 +50,7 @@ def craft_food(state, recipe_id):
     """Совместимость со старым API: готовка теперь использует общий крафт."""
     return craft_recipe(state, recipe_id)
 
+
 def sell_item(state, item_id, amount=1):
     """Продаёт указанное количество любого предмета, кроме валюты."""
     player = state['player']
