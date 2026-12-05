@@ -665,3 +665,13 @@ def test_network_map_render_state_does_not_carry_screen_mode(ui_modules):
     )
 
     assert "mode" not in state
+
+
+
+def test_required_ui_file_list_includes_runtime_adapter_dependencies():
+    required = set(CLIENT_MODULE.REQUIRED_UI_FILES)
+
+    assert {
+        "actions.py", "inventory.py", "leveling.py", "mechanics.py",
+        "village_sim.py",
+    }.issubset(required)
