@@ -10,7 +10,7 @@ from husbandry import advance_livestock
 from mechanics import (angle_of, bfs_path, bfs_step, entity_at, has_los, hit, in_reach,
                        melee_cells, melee_target, ray_path, ring_cells, walkable)
 from worldgen import generate_world
-from ai.controller import decide_npc_action, perceive_target
+from ai.controller import decide_npc_action, decide_wildlife_action, perceive_target
 from ai.performance import (
     PathfindingBudget, VersionedSet, rotated_entities, should_update_npc,
 )
@@ -791,10 +791,35 @@ def world_tick(state):
 
         if m.kind == 'livestock':
             near_player = max(abs(m.x - player.x), abs(m.y - player.y)) <= 1
-            # Старые животные, окружившие игрока, отходят без случайной задержки.
-            if not near_player and RNG.random() > LIVESTOCK_WANDER_CHANCE:
+            # Сохраняем немедленное освобождение соседних с игроком клеток.
+            if near_player:
+                step = _livestock_step(m, lvl, occupied, player)
+            elif RNG.random() > LIVESTOCK_WANDER_CHANCE:
                 continue
-            step = _livestock_step(m, lvl, occupied, player)
+            else:
+                home_x, home_y = m.home
+
+                def livestock_walkable(_grid, x, y):
+                    if not walkable(lvl.grid, x, y):
+                        return False
+                    if lvl.grid[y][x] not in (GRASS, ROAD):
+                        return False
+                    if (x, y) in getattr(lvl, 'crops', {}):
+                        return False
+                    if max(abs(x - home_x), abs(y - home_y)) > LIVESTOCK_HOME_RADIUS:
+                        return False
+                    if max(abs(x - player.x), abs(y - player.y)) <= 1:
+                        return False
+                    return True
+
+                decision = decide_wildlife_action(
+                    m, None, lvl.grid, occupied, tick,
+                    flee_radius=0, flee_ticks=0, graze_ticks=4,
+                    forage_radius=LIVESTOCK_HOME_RADIUS,
+                    forage_tiles=(GRASS,), walkable=livestock_walkable,
+                    bfs_step=path_budget.for_npc(m, livestock_walkable),
+                )
+                step = decision.step
         elif uses_shared_ai:
             decision = decide_npc_action(
                 m, visible, grid, occupied, tick,
