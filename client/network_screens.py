@@ -25,11 +25,8 @@ class NetworkWindow:
         # Original screens use blocking getch(). Keep their source unchanged while
         # allowing server ticks/chat/state to be consumed during an open screen.
         self._client.pump_messages()
-        key = getattr(self._client, '_deferred_modal_key', None)
-        if key is None:
-            key = self._window.getch()
-        else:
-            self._client._deferred_modal_key = None
+        deferred = getattr(self._client, '_deferred_modal_keys', None)
+        key = deferred.popleft() if deferred else self._window.getch()
         self._client.pump_messages()
         if key == curses.KEY_RESIZE:
             self._client.resize_viewport(*self._window.getmaxyx())
@@ -647,3 +644,4 @@ class NetworkScreens:
         finally:
             self.active = False
             self.client._modal_window = previous_modal_window
+            self.client.restore_modal_input()
