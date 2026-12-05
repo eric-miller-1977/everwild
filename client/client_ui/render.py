@@ -108,6 +108,16 @@ def _draw_map(scr, lvl, player, visible, camx, camy, vw, vh, pal, ov, ambient_ti
     grid = lvl.grid
     radius = lvl.view_radius
     dungeon = lvl.is_dungeon
+    structures = {}
+    for structure in getattr(lvl, 'structures', ()) or ():
+        if isinstance(structure, dict):
+            sx, sy = structure.get('x'), structure.get('y')
+            glyph = structure.get('glyph')
+        else:
+            sx, sy = getattr(structure, 'x', None), getattr(structure, 'y', None)
+            glyph = getattr(structure, 'glyph', None)
+        if type(sx) is int and type(sy) is int and isinstance(glyph, str) and glyph:
+            structures[(sx, sy)] = wide(glyph)
     for sy in range(vh):
         wy = camy + sy
         row = grid[wy]
@@ -125,6 +135,8 @@ def _draw_map(scr, lvl, player, visible, camx, camy, vw, vh, pal, ov, ambient_ti
                 base = tile_glyph(pal, t, wx, wy, tick=tick)
                 if pos in lvl.crops:
                     base = crop_glyph(lvl.crops[pos])
+                if pos in structures:
+                    base = structures[pos]
                 if pos in ov.aim_cells:
                     glyph = wide('*') if ov.aim_ranged else base
                     put(scr, sy + y_offset, px, glyph, pal.aim_attr(t, light))
@@ -137,6 +149,8 @@ def _draw_map(scr, lvl, player, visible, camx, camy, vw, vh, pal, ov, ambient_ti
                 memory_glyph = tile_glyph(pal, t, wx, wy, tick=tick)
                 if pos in lvl.crops:
                     memory_glyph = crop_glyph(lvl.crops[pos])
+                if pos in structures:
+                    memory_glyph = structures[pos]
                 put(scr, sy + y_offset, px, memory_glyph, pal.tile_attr(t, LIGHT_MEMORY))
 
 
