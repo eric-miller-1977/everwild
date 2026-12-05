@@ -77,12 +77,76 @@ class VersionedSet(set):
         return self
 
 
+class OccupancyView:
+    """Read-only occupancy with include/exclude overlays over a versioned set."""
+
+    def __init__(self, base, *, excluded=(), included=()):
+        if isinstance(base, OccupancyView):
+            self.base = base.base
+            excluded = (base.excluded | frozenset(excluded)) - frozenset(included)
+            included = (base.included | frozenset(included)) - excluded
+        else:
+            self.base = base
+            excluded = frozenset(excluded)
+            included = frozenset(included) - excluded
+        self.excluded = frozenset(excluded)
+        self.included = frozenset(included)
+
+    @property
+    def version(self):
+        return (
+            id(self.base), getattr(self.base, "version", None),
+            self.excluded, self.included,
+        )
+
+    def __contains__(self, cell):
+        if cell in self.included:
+            return True
+        if cell in self.excluded:
+            return False
+        return cell in self.base
+
+    def __iter__(self):
+        for cell in self.base:
+            if cell not in self.excluded and cell not in self.included:
+                yield cell
+        for cell in self.included:
+            if cell not in self.base:
+                yield cell
+
+    def __len__(self):
+        return len(self.base) - sum(cell in self.base for cell in self.excluded) + sum(
+            cell not in self.base for cell in self.included
+        )
+
+
+def without_occupancy_cells(occupied, *cells):
+    if isinstance(occupied, (VersionedSet, OccupancyView)):
+        return OccupancyView(occupied, excluded=cells)
+    blocked = set(occupied)
+    blocked.difference_update(cells)
+    return blocked
+
+
+def with_occupancy_cells(occupied, *cells):
+    if isinstance(occupied, (VersionedSet, OccupancyView)):
+        return OccupancyView(occupied, included=cells)
+    blocked = set(occupied)
+    blocked.update(cells)
+    return blocked
+
+
 def _blocked_cache_token(blocked):
     version = getattr(blocked, "version", None)
-    if type(version) is int:
-        return ("version", id(blocked), version)
-    # Keep exact deduplication for generic callers. The production NPC tick
-    # uses VersionedSet, so this O(N) fallback is off the hot path.
+    if version is not None:
+        try:
+            hash(version)
+        except TypeError:
+            pass
+        else:
+            return ("version", id(blocked), version)
+    # Generic callers get exact deduplication. Production uses occupancy views,
+    # so this O(N) fallback is off the hot path.
     return ("snapshot", frozenset(blocked))
 
 
