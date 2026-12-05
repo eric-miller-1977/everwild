@@ -41,6 +41,8 @@ class Entity:
         self.ai_graze_until = 0
         self.ai_hunger = 1.0
         self.ai_needs_tick = None
+        self.ai_energy = 1.0
+        self.ai_energy_tick = None
         self.wildlife_profile = None
 
         # Профессия, рабочее место и расписание NPC деревни.
