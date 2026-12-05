@@ -735,6 +735,72 @@ def _penned_animal_step(animal, lvl, occupied):
     return None
 
 
+def _share_wildlife_alarm(entities, player, grid, tick):
+    """Share fresh visual threats with nearby members of the same wildlife species.
+
+    Only direct sightings create an alarm. A recipient's remembered alarm is
+    deliberately not relayed, keeping this a bounded one-hop group reaction.
+    Spatial buckets keep local broadcasts cheap in larger populations.
+    """
+    members_by_cell = {}
+    for entity in entities:
+        if entity.hp <= 0 or entity.kind != 'animal':
+            continue
+        species = getattr(entity, 'wildlife_profile', None)
+        profile = WILDLIFE_PROFILES.get(species)
+        if profile is None:
+            continue
+        radius = max(1, int(profile.get('alarm_radius', profile['flee_radius'])))
+        cell = (species, entity.x // radius, entity.y // radius)
+        members_by_cell.setdefault(cell, []).append(entity)
+
+    sightings = []
+    for source in entities:
+        if source.hp <= 0 or source.kind != 'animal':
+            continue
+        species = getattr(source, 'wildlife_profile', None)
+        profile = WILDLIFE_PROFILES.get(species)
+        if profile is None:
+            continue
+        distance = max(abs(source.x - player.x), abs(source.y - player.y))
+        if distance > SIGHT:
+            continue
+        visible, distance = perceive_target(
+            source, (player,), grid, SIGHT, has_los,
+        )
+        if visible is None or distance > profile['flee_radius']:
+            continue
+        radius = max(1, int(profile.get('alarm_radius', profile['flee_radius'])))
+        sightings.append((source, species, (visible.x, visible.y), radius))
+
+    alerts = {}
+    for source, species, threat_position, radius in sightings:
+        bucket_x, bucket_y = source.x // radius, source.y // radius
+        for offset_y in (-1, 0, 1):
+            for offset_x in (-1, 0, 1):
+                cell = (species, bucket_x + offset_x, bucket_y + offset_y)
+                for receiver in members_by_cell.get(cell, ()):
+                    if receiver is source:
+                        continue
+                    if (abs(receiver.x - source.x) > radius
+                            or abs(receiver.y - source.y) > radius):
+                        continue
+                    candidate = (abs(receiver.x - source.x),
+                                 source.y, source.x, threat_position)
+                    previous = alerts.get(receiver)
+                    if previous is None or candidate[:3] < previous[:3]:
+                        alerts[receiver] = candidate
+
+    for receiver, (_distance, _source_y, _source_x, threat_position) in alerts.items():
+        last_seen_tick = getattr(receiver, 'ai_last_seen_tick', None)
+        if last_seen_tick is not None and last_seen_tick > tick:
+            continue
+        receiver.ai_last_seen_position = threat_position
+        receiver.ai_last_seen_tick = tick
+
+    return len(alerts)
+
+
 def world_tick(state):
     """Один тик живого мира: существа бродят, но никого не бьют."""
     if is_combat(state) or state['player'].hp <= 0:
@@ -751,6 +817,7 @@ def world_tick(state):
     occupied = VersionedSet((e.x, e.y) for e in lvl.entities)
     occupied.add((player.x, player.y))
     tick = state['clock']
+    _share_wildlife_alarm(lvl.entities, player, grid, tick)
     path_budget = PathfindingBudget(
         bfs_step, max_requests=max(16, min(64, 8 + len(lvl.entities) // 8)),
         bfs_path=bfs_path,
@@ -767,7 +834,14 @@ def world_tick(state):
 
         if m.kind != 'livestock':
             distance = max(abs(m.x - player.x), abs(m.y - player.y))
-            if not should_update_npc(m, tick, distance, SIGHT):
+            urgent_alarm = (
+                m.kind == 'animal'
+                and getattr(m, 'wildlife_profile', None) is not None
+                and getattr(m, 'ai_last_seen_tick', None) == tick
+            )
+            if not should_update_npc(
+                m, tick, distance, SIGHT, urgent=urgent_alarm,
+            ):
                 path_budget.decision_skips += 1
                 step = path_budget.cached_step(
                     m, grid, (m.x, m.y), occupied, walkable,
