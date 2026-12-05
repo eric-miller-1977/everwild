@@ -278,3 +278,41 @@ def test_tcp_chat_message_is_broadcast_to_both_players():
             await tcp_server.wait_closed()
 
     asyncio.run(scenario())
+
+def test_disconnect_preserves_death_and_penalizes_combat_logout():
+    game = server_module.GameServer(tick=10)
+
+    dead = game.join("DeadPlayer", object(), 5, 5)
+    dead.player.hp = 0
+    game.leave(dead)
+    assert game.offline["DeadPlayer"][0].hp == 0
+
+    restored = game.join("DeadPlayer", object(), 5, 5)
+    assert restored.player.hp == 0
+
+    fighter = game.join("CombatLogout", object(), 5, 5)
+    fighter.player.hp = 7
+    fighter.view["mode"] = server_module.MODE_COMBAT
+    game.leave(fighter)
+    assert game.offline["CombatLogout"][0].hp == 0
+
+    peaceful = game.join("PeacefulLogout", object(), 5, 5)
+    peaceful.player.hp = 7
+    game.leave(peaceful)
+    assert game.offline["PeacefulLogout"][0].hp == 7
+
+
+def test_story_quest_is_not_serialized_as_an_ordinary_quest():
+    game = server_module.GameServer(tick=10)
+    session = game.join("StoryPlayer", object(), 5, 5)
+    session.player.story_quest = {
+        "id": "lost_caravan",
+        "stage": "find_trader",
+    }
+
+    packet = game.build_state(session)
+
+    assert packet["me"]["quest"] is None
+    assert packet["me"]["story_quest"]["id"] == "lost_caravan"
+    assert packet["me"]["story_quest"]["stage"] == "find_trader"
+
