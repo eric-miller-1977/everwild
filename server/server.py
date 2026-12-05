@@ -59,7 +59,7 @@ from logic import (MODE_EXPLORE, _advance_crops, _ambient_step, threats_near,
                    _penned_animal_step, aim_preview, ascend, descend,
                    farm_plot, fertilize_plot, handle_kill, new_game,
                    open_chest, player_attack, use_item, use_tool,
-                   PATROL_CHANCE)
+                   PATROL_CHANCE, LIVESTOCK_WANDER_CHANCE)
 import husbandry
 import dialogue_engine
 from ai.controller import decide_npc_action, perceive_target
