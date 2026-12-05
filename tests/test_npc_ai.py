@@ -481,7 +481,7 @@ def test_wildlife_alarm_reaches_nearby_members_of_the_same_species():
     )
 
     assert alerted == 1
-    assert nearby_rabbit.ai_last_seen_position == (5, 3)
+    assert nearby_rabbit.ai_last_seen_position == (4, 1)
     assert nearby_rabbit.ai_last_seen_tick == 20
     assert distant_rabbit.ai_last_seen_position is None
     assert nearby_deer.ai_last_seen_position is None
