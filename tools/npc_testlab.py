@@ -441,7 +441,7 @@ def run_testlab(args):
                                     request_number += 1
                                     action["req_id"] = f"npc-testlab-{request_number}"
                                     sock.sendall(
-                                        (json.dumps(action, ensure_ascii=False) + "\\n").encode("utf-8")
+                                        (json.dumps(action, ensure_ascii=False) + "\n").encode("utf-8")
                                     )
                                     _write_record(log_stream, "outbound", action, started_at)
                                     actions_sent += 1
