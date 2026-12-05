@@ -337,7 +337,6 @@ def test_rate_limit_also_applies_to_unknown_commands(game, session):
     assert all(message.get("t") == "error" for message in session.writer.messages)
 
 
-
 def test_owned_livestock_is_filtered_by_explicit_network_account(game):
     alice = game.join("AliceFarm", FakeWriter(), 5, 5)
     bob = game.join("BobFarm", FakeWriter(), 5, 5)
