@@ -1266,7 +1266,9 @@ class GameServer:
             self.welcome(session)
             self.broadcast({'t': 'info', 'text': f'{name} вошёл в игру.'})
             while not session.closed:
-                line = await reader.readline()
+                # The client sends a lightweight ping every 30 seconds.
+                # Drop half-open connections that stop sending keepalives.
+                line = await asyncio.wait_for(reader.readline(), timeout=90)
                 if not line:
                     break
                 try:
