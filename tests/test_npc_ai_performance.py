@@ -316,7 +316,8 @@ def test_occupancy_view_cache_token_tracks_base_generation_without_copying():
 
     assert isinstance(view, OccupancyView)
     assert budget.step(grid, (0, 0), (3, 0), view) == (1, 0)
-    assert budget.step(grid, (0, 0), (3, 0), view) == (1, 0)
+    equivalent_view = without_occupancy_cells(base, (9, 9))
+    assert budget.step(grid, (0, 0), (3, 0), equivalent_view) == (1, 0)
     assert len(calls) == 1
 
     base.add((1, 0))
