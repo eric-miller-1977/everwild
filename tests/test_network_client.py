@@ -675,3 +675,16 @@ def test_required_ui_file_list_includes_runtime_adapter_dependencies():
         "actions.py", "inventory.py", "leveling.py", "mechanics.py",
         "village_sim.py",
     }.issubset(required)
+
+
+
+def test_modal_action_result_uses_response_events_not_log_tail(ui_modules):
+    screens = ui_modules.network_screens.NetworkScreens.__new__(
+        ui_modules.network_screens.NetworkScreens
+    )
+    screens.client = SimpleNamespace(log=["Куплено зелье лечения."])
+    screens.perform = lambda *_args, **_kwargs: [
+        {"t": "log", "lines": ["Куплено зелье лечения."]}
+    ]
+
+    assert screens._result("trade", action="buy_potion") == "Куплено зелье лечения."
