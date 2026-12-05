@@ -124,3 +124,11 @@ def test_angry_villager_is_not_also_moved_by_schedule(monkeypatch):
     assert (villager.x, villager.y) == (2, 2)
     assert profiler.counters["villager_population_sum"] == 0
     assert profiler.counters["villager_path_searches"] == 0
+
+
+
+def test_village_sim_facade_reexports_extracted_subsystems():
+    assert village_sim.initialize_villages.__module__ == "village_layout"
+    assert village_sim.advance_village_production.__module__ == "village_production"
+    assert village_sim._prepare_local_herd.__module__ == "village_layout"
+    assert village_sim._advance_village_herd.__module__ == "village_production"
