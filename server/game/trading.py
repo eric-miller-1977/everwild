@@ -1,5 +1,6 @@
 """Правила торговли, продажи предметов и заданий Старейшины."""
-from data import FOOD_RECIPES, ITEMS, MEAT_SELL_PRICE, POTION_PRICE, QUEST_ORDER, QUESTS, SELL_PRICES
+from data import ITEMS, MEAT_SELL_PRICE, POTION_PRICE, QUEST_ORDER, QUESTS, SELL_PRICES
+from crafting import craft_recipe
 from leveling import gain_xp
 
 NO_GOLD = 'Не хватает золота.'
@@ -46,27 +47,9 @@ def upgrade_armor(state):
 
 
 def craft_food(state, recipe_id):
-    """Готовит еду по рецепту; проверяет все ингредиенты до списания."""
-    recipe = FOOD_RECIPES.get(recipe_id)
-    if recipe is None:
-        return 'Неизвестный рецепт.'
-    inventory = state['player'].inventory
-    missing = [ITEMS[item_id]['name'] for item_id, amount in recipe['ingredients'].items()
-               if not inventory.has(item_id, amount)]
-    if missing:
-        return 'Не хватает: ' + ', '.join(missing) + '.'
-    removed = []
-    for item_id, amount in recipe['ingredients'].items():
-        if not inventory.remove(item_id, amount):
-            # Возвращаем уже списанные ингредиенты, если операция неожиданно не удалась.
-            for previous_id, previous_amount in removed:
-                inventory.add(previous_id, previous_amount)
-            return 'Не удалось списать ингредиенты; инвентарь восстановлен.'
-        removed.append((item_id, amount))
-    result_id = recipe['result']
-    amount = recipe.get('amount', 1)
-    inventory.add(result_id, amount)
-    return f'Приготовлено: {ITEMS[result_id]["name"]} x{amount}.'
+    """Совместимость со старым API: готовка теперь использует общий крафт."""
+    return craft_recipe(state, recipe_id)
+
 
 def sell_item(state, item_id, amount=1):
     """Продаёт указанное количество любого предмета, кроме валюты."""

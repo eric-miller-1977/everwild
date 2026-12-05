@@ -22,7 +22,7 @@ os.environ.setdefault('ESCDELAY', '25')
 MIN_H, MIN_W = 18, 60
 LOG_KEEP = 80
 UI_POLL_INTERVAL_MS = 50
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
 MAX_CHAT_LENGTH = 200
 MIN_VIEW_HALF, MAX_VIEW_HALF = 5, 40
 # This is a file manifest, not package __all__: --ui-dir also supports flat
@@ -61,7 +61,7 @@ ATTACKS = {
 KEYS_OK = (10, 13, curses.KEY_ENTER, ord(' '))
 
 HELP = ('Стрелки/wasd ход · Shift+направление атака · t взаимодействие · '
-        'f прицел · i рюкзак · b навыки · m ферма · c готовка · Enter чат · q выход')
+        'f прицел · i рюкзак · b навыки · m ферма · c ремесло · Enter чат · q выход')
 
 def load_visual_runtime(ui_dir_arg=None):
     """Loads the self-contained client UI package (not the full game source)."""
@@ -445,7 +445,7 @@ class Client:
         elif key == ord('i') and scr is not None:
             self.screen_ui.run(scr, 'inventory')
         elif key == ord('c') and scr is not None:
-            self.screen_ui.run(scr, 'cooking')
+            self.screen_ui.run(scr, 'crafting')
         elif key == ord('b') and scr is not None:
             self.screen_ui.run(scr, 'skills')
         elif key == ord('m') and scr is not None:
