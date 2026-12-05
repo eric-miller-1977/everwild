@@ -45,8 +45,6 @@ MOVES = {
     curses.KEY_RIGHT: (1, 0), ord('d'): (1, 0), ord('l'): (1, 0), ord('в'): (1, 0),
     curses.KEY_HOME: (-1, -1), curses.KEY_PPAGE: (1, -1),
     curses.KEY_END: (-1, 1), curses.KEY_NPAGE: (1, 1),
-    ord('y'): (-1, -1), ord('u'): (1, -1), ord('b'): (-1, 1), ord('n'): (1, 1),
-    ord('й'): (-1, -1), ord('у'): (1, -1), ord('я'): (-1, 1), ord('с'): (1, 1),
 }
 ATTACKS = {
     ord('W'): (0, -1), ord('K'): (0, -1), ord('Ц'): (0, -1),
@@ -171,6 +169,8 @@ class Client:
         self._request_seq = 0
         self._acked_requests = set()
         self._action_events = None
+        self._active_req_id = None
+        self._last_ping = time.monotonic()
         from network_screens import NetworkScreens
         self.screen_ui = NetworkScreens(self)
 
@@ -234,7 +234,8 @@ class Client:
             self.add_log(m['text'])
         elif t == 'error':
             self.add_log('! ' + m['text'])
-            if self._action_events is not None and m.get('req_id') is not None:
+            if (self._action_events is not None
+                    and m.get('req_id') == self._active_req_id):
                 self._action_events.append(m)
         elif t == 'entity':
             if self._action_events is not None:
@@ -248,6 +249,10 @@ class Client:
                 bits.append('груз: ' + ', '.join(f'{self.item_name(k)} x{v}'
                                                  for k, v in m['cargo'].items()))
             self.add_log(' · '.join(bits))
+        elif t == 'result':
+            if (self._action_events is not None
+                    and m.get('req_id') == self._active_req_id):
+                self._action_events.append(m)
         elif t == 'shop':
             if self._action_events is not None:
                 self._action_events.append(m)
@@ -272,8 +277,16 @@ class Client:
         elif t == '_closed':
             self.closed = True
 
+    def keepalive(self):
+        """Send a keepalive ping even while a modal screen owns the UI loop."""
+        now = time.monotonic()
+        if now - getattr(self, '_last_ping', now) >= 30.0:
+            self.net.send(t='ping')
+            self._last_ping = now
+
     def pump_messages(self):
-        """Consume all currently queued server messages on the UI thread."""
+        """Consume queued messages and maintain the connection on every UI loop."""
+        self.keepalive()
         while True:
             try:
                 message = self.net.inbox.get_nowait()
@@ -291,6 +304,7 @@ class Client:
         req_id = f'{self.name}:{self._request_seq}'
         self._acked_requests.discard(req_id)
         self._action_events = []
+        self._active_req_id = req_id
         self.net.send(t=kind, req_id=req_id, **payload)
         deadline = time.monotonic() + 2.5
         while req_id not in self._acked_requests and not self.closed:
@@ -306,6 +320,7 @@ class Client:
         self._acked_requests.discard(req_id)
         events = self._action_events or []
         self._action_events = None
+        self._active_req_id = None
         self._refresh_screen_ui()
         return events
 
@@ -444,6 +459,11 @@ class Client:
         self.put(scr, h - 2, 0, mode_hint, curses.A_DIM)
         # Keep the input cursor visible by following the tail of long messages.
         if self.chat is not None:
+            try:
+                scr.move(h - 1, 0)
+                scr.clrtoeol()
+            except (curses.error, AttributeError):
+                pass
             visible = (self.chat + '_')[-max(1, w - 3):]
             self.put(scr, h - 1, 0, '> ' + visible, curses.A_BOLD)
         scr.refresh()
@@ -457,13 +477,8 @@ class Client:
         scr.timeout(50)
         scr.keypad(True)
         self.palette = self.visual.Palette()
-        last_ping = time.monotonic()
         try:
             while not self.closed:
-                now = time.monotonic()
-                if now - last_ping >= 30.0:
-                    self.net.send(t='ping')
-                    last_ping = now
                 self.pump_messages()
                 self.draw(scr)
                 try:
