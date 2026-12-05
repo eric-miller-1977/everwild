@@ -685,4 +685,4 @@ class NetworkScreens:
             if kind == 'livestock':
                 self.perform('livestock', action='list')
                 self.refresh()
-            return handler(window, self.state)
+            handler(window, self.state)
