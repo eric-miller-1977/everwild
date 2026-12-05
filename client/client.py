@@ -5,7 +5,6 @@
 Карта, HUD, меню и диалоги используют оригинальные render.py, theme.py, ui.py и screens.py.
 """
 import argparse
-from collections import deque
 import curses
 import json
 import os
@@ -24,8 +23,6 @@ LOG_KEEP = 80
 PROTOCOL_VERSION = 1
 MAX_CHAT_LENGTH = 200
 MIN_VIEW_HALF, MAX_VIEW_HALF = 5, 40
-# This is a file manifest, not package __all__: --ui-dir also supports flat
-# external UI bundles that may not contain an importable package initializer.
 REQUIRED_UI_FILES = (
     'config.py', 'data.py', 'entities.py', 'inventory.py', 'leveling.py',
     'logic.py', 'mechanics.py', 'render.py', 'screens.py', 'theme.py',
@@ -173,8 +170,6 @@ class Client:
         self._acked_requests = set()
         self._action_events = None
         self._active_req_id = None
-        self._modal_window = None
-        self._deferred_modal_keys = deque()
         self._last_ping = time.monotonic()
         from network_screens import NetworkScreens
         self.screen_ui = NetworkScreens(self)
@@ -299,52 +294,11 @@ class Client:
                 break
             self.on_message(message)
 
-    def _poll_modal_input(self):
-        """Handle terminal resize while an action waits for its server ack.
-
-        Non-resize keys are preserved for the modal screen's next getch() call.
-        """
-        window = getattr(self, '_modal_window', None)
-        if window is None:
-            return
-        try:
-            window.nodelay(True)
-            try:
-                key = window.getch()
-            finally:
-                window.nodelay(False)
-        except (AttributeError, curses.error):
-            return
-        if key == curses.ERR:
-            return
-        if key == curses.KEY_RESIZE:
-            try:
-                self.resize_viewport(*window.getmaxyx())
-            except (AttributeError, curses.error, TypeError, ValueError):
-                pass
-        else:
-            self._deferred_modal_keys.append(key)
-
-    def restore_modal_input(self):
-        """Return unread modal keys to curses before the modal screen exits."""
-        keys = getattr(self, '_deferred_modal_keys', None)
-        if not keys:
-            return
-        pending = list(keys)
-        keys.clear()
-        for key in reversed(pending):
-            try:
-                curses.ungetch(key)
-            except curses.error:
-                self.add_log('! Не удалось вернуть отложенный ввод терминала.')
-
     def perform_action(self, kind, **payload):
         """Send one modal-screen action and wait for its matching server ack.
 
         This method is UI-thread-only and intentionally non-reentrant. The
         socket reader only enqueues messages; this call consumes them itself.
-        The active modal window is polled without blocking so KEY_RESIZE is
-        handled promptly and ordinary keys are preserved for the next getch().
         """
         self._request_seq += 1
         req_id = f'{self.name}:{self._request_seq}'
@@ -361,11 +315,8 @@ class Client:
             try:
                 message = self.net.inbox.get(timeout=min(0.10, remaining))
             except queue.Empty:
-                self._poll_modal_input()
                 continue
             self.on_message(message)
-            if req_id not in self._acked_requests:
-                self._poll_modal_input()
         self._acked_requests.discard(req_id)
         events = self._action_events or []
         self._action_events = None
