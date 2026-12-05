@@ -30,3 +30,21 @@ def update_hunger(npc, tick):
     npc.ai_hunger = min(1.0, max(0.0, hunger))
     npc.ai_needs_tick = max(last_tick, tick)
     return npc.ai_hunger
+
+
+ENERGY_DRAIN_PER_TICK = 0.002
+ENERGY_RECOVERY_PER_TICK = 0.03
+
+
+def update_energy(npc, tick, *, resting=False):
+    """Advance normalized energy (0=exhausted, 1=rested) by elapsed world ticks."""
+    energy = min(1.0, max(0.0, float(getattr(npc, "ai_energy", 1.0))))
+    last_tick = getattr(npc, "ai_energy_tick", None)
+    if last_tick is None:
+        last_tick = tick
+
+    elapsed = max(0, tick - last_tick)
+    rate = ENERGY_RECOVERY_PER_TICK if resting else -ENERGY_DRAIN_PER_TICK
+    npc.ai_energy = min(1.0, max(0.0, energy + elapsed * rate))
+    npc.ai_energy_tick = max(last_tick, tick)
+    return npc.ai_energy
