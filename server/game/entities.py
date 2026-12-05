@@ -39,6 +39,8 @@ class Entity:
         self.ai_cached_path_grid = None
         self.ai_returning_home = False
         self.ai_graze_until = 0
+        self.ai_hunger = 1.0
+        self.ai_needs_tick = None
         self.wildlife_profile = None
 
         # Профессия, рабочее место и расписание NPC деревни.
