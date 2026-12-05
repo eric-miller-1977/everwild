@@ -21,6 +21,7 @@ PROTOCOL_VERSION = 1
 MAX_LINE_BYTES = 4 * 1024 * 1024
 WALKABLE_TILES = {0, 3, 7, 8, 9, 10, 11, 12, 14}
 NEIGHBORS = ((0, -1), (1, 0), (0, 1), (-1, 0))
+ACTION_COOLDOWNS = {"move": 0.12, "attack": 0.45}
 
 
 def visible_walkable_cells(state, walkable_tiles=WALKABLE_TILES):
@@ -349,6 +350,7 @@ def run_testlab(args):
     server_errors = 0
     request_number = 0
     last_action_tick = None
+    last_action_at = {}
     last_ping_at = started_at
     rng = random.Random(args.seed)
     buffer = bytearray()
@@ -432,13 +434,18 @@ def run_testlab(args):
                                 walkable_tiles=walkable_tiles,
                             )
                             if action is not None:
-                                request_number += 1
-                                action["req_id"] = f"npc-testlab-{request_number}"
-                                sock.sendall(
-                                    (json.dumps(action, ensure_ascii=False) + "\n").encode("utf-8")
-                                )
-                                _write_record(log_stream, "outbound", action, started_at)
-                                actions_sent += 1
+                                action_kind = action["t"]
+                                now = time.monotonic()
+                                cooldown = ACTION_COOLDOWNS.get(action_kind, 0.2)
+                                if now - last_action_at.get(action_kind, 0.0) >= cooldown:
+                                    request_number += 1
+                                    action["req_id"] = f"npc-testlab-{request_number}"
+                                    sock.sendall(
+                                        (json.dumps(action, ensure_ascii=False) + "\\n").encode("utf-8")
+                                    )
+                                    _write_record(log_stream, "outbound", action, started_at)
+                                    actions_sent += 1
+                                    last_action_at[action_kind] = now
                             last_action_tick = tick
 
                 if len(buffer) > MAX_LINE_BYTES:
@@ -460,8 +467,8 @@ def run_testlab(args):
 
 def _positive_float(value):
     parsed = float(value)
-    if parsed <= 0:
-        raise argparse.ArgumentTypeError("value must be greater than zero")
+    if not math.isfinite(parsed) or parsed <= 0:
+        raise argparse.ArgumentTypeError("value must be a finite number greater than zero")
     return parsed
 
 
