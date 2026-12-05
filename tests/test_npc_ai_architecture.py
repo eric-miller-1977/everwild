@@ -28,7 +28,7 @@ class Actor:
 
 def test_utility_selector_prefers_immediate_attack_over_all_lower_goals():
     goal = choose_hostile_goal(
-        visible_target=True, can_attack=True, memory_valid=True,
+        visible_target=True, can_attack=True, memory_valid=True, memory_confidence=1.0,
         returning_home=True, outside_leash=True,
     )
     assert goal.state == ATTACK
@@ -37,21 +37,82 @@ def test_utility_selector_prefers_immediate_attack_over_all_lower_goals():
 
 def test_utility_selector_orders_chase_investigate_return_and_patrol():
     assert choose_hostile_goal(
-        visible_target=True, can_attack=False, memory_valid=True,
+        visible_target=True, can_attack=False, memory_valid=True, memory_confidence=1.0,
         returning_home=True, outside_leash=True,
     ).state == CHASE
     assert choose_hostile_goal(
-        visible_target=False, can_attack=False, memory_valid=True,
+        visible_target=False, can_attack=False, memory_valid=True, memory_confidence=1.0,
         returning_home=True, outside_leash=True,
     ).state == INVESTIGATE
     assert choose_hostile_goal(
-        visible_target=False, can_attack=False, memory_valid=False,
+        visible_target=False, can_attack=False, memory_valid=False, memory_confidence=0.0,
         returning_home=True, outside_leash=False,
     ).state == RETURN
     assert choose_hostile_goal(
-        visible_target=False, can_attack=False, memory_valid=False,
+        visible_target=False, can_attack=False, memory_valid=False, memory_confidence=0.0,
         returning_home=False, outside_leash=False,
     ).state == PATROL
+
+
+def test_investigate_score_scales_with_memory_confidence():
+    recent = choose_hostile_goal(
+        visible_target=False, can_attack=False,
+        memory_valid=True, memory_confidence=1.0,
+        returning_home=False, outside_leash=False,
+    )
+    assert recent.state == INVESTIGATE
+    assert recent.score == 70.0
+
+    stale = choose_hostile_goal(
+        visible_target=False, can_attack=False,
+        memory_valid=True, memory_confidence=0.3,
+        returning_home=False, outside_leash=False,
+    )
+    assert stale.state == PATROL
+    assert stale.score == 30.0
+
+    expired = choose_hostile_goal(
+        visible_target=False, can_attack=False,
+        memory_valid=False, memory_confidence=0.0,
+        returning_home=False, outside_leash=False,
+    )
+    assert expired.state == PATROL
+
+
+def test_exponential_memory_can_fall_below_patrol_priority_before_expiration():
+    npc = Actor()
+    target = Actor(8, 3)
+    build_blackboard(npc, target, 10, 6)
+    stale_memory = build_blackboard(npc, None, 14, 6)
+
+    assert stale_memory.memory_valid
+    assert stale_memory.memory_confidence < 30.0 / 70.0
+
+    goal = choose_hostile_goal(
+        visible_target=False, can_attack=False,
+        memory_valid=stale_memory.memory_valid,
+        memory_confidence=stale_memory.memory_confidence,
+        returning_home=False, outside_leash=False,
+    )
+    assert goal.state == PATROL
+
+
+def test_attack_and_chase_ignore_memory_confidence():
+    attack = choose_hostile_goal(
+        visible_target=True, can_attack=True,
+        memory_valid=True, memory_confidence=0.1,
+        returning_home=False, outside_leash=False,
+    )
+    assert attack.state == ATTACK
+    assert attack.score == 100.0
+
+    chase = choose_hostile_goal(
+        visible_target=True, can_attack=False,
+        memory_valid=True, memory_confidence=0.1,
+        returning_home=False, outside_leash=False,
+    )
+    assert chase.state == CHASE
+    assert chase.score == 90.0
 
 
 def test_utility_selector_uses_score_then_stable_order_for_ties():
