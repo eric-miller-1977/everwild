@@ -272,6 +272,7 @@ class NetworkScreens:
             view_radius=int(level_data.get('view_radius', 22)),
             biomes=biomes, villages=villages, crops=crops,
             entities=entities, seen=seen, settlements=[],
+            structures=list(level_data.get('structures') or []),
         )
 
     def _network_animals(self):
@@ -451,7 +452,8 @@ class NetworkScreens:
         s.sell_item = lambda state, item, amount=1: self._result(
             'trade', action='sell', item=item, amount=amount)
         s.quest_action = lambda state: self._result('trade', action='quest')
-        s.craft_food = lambda state, recipe: self._result('cook', recipe=recipe)
+        s.craft_recipe = lambda state, recipe: self._result('craft', recipe=recipe)
+        s.craft_food = s.craft_recipe
 
         def use_item(state, item):
             player = state['player']
