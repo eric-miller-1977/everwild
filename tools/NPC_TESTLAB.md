@@ -37,9 +37,10 @@ Policies:
 - `survive` uses the same approach policy, but retreats when health is at or
   below `--retreat-threshold` (default `0.35`).
 
-The server seed controls world generation. The TestLab seed controls agent
-tie-breaking and wandering; use the same values and server tick interval when
-comparing runs.
+The server seed controls world generation. The TestLab seed controls the
+`wander` policy; `engage` and `survive` are deterministic from each observed
+state. Keep the server seed, tick interval, policy, and (for `wander`) agent
+seed fixed when comparing runs.
 
 ## Output and current measurement boundary
 
