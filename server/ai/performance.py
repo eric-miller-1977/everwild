@@ -26,12 +26,21 @@ class PathfindingBudget:
         self._cache = {}
 
     def step(self, grid, start, goal, blocked, max_dist=12):
-        key = (
-            id(grid), tuple(start), tuple(goal), frozenset(blocked), int(max_dist),
-        )
-        if key in self._cache:
-            self.cache_hits += 1
-            return self._cache[key]
+        start, goal = tuple(start), tuple(goal)
+        # Occupancy changes as NPCs move during a tick. Keep the cache key
+        # independent of the potentially-large blocked set, then validate the
+        # cached first step against current occupancy before reusing it.
+        key = ("step", id(grid), start, goal, int(max_dist))
+        cached = self._cache.get(key)
+        if cached is not None:
+            dx, dy = cached
+            next_cell = (start[0] + dx, start[1] + dy)
+            adjacent = abs(dx) + abs(dy) == 1
+            if adjacent and (next_cell == goal or next_cell not in blocked):
+                self.cache_hits += 1
+                return cached
+            self._cache.pop(key, None)
+
         if self.requests >= self.max_requests:
             self.budget_skips += 1
             return None
@@ -43,7 +52,8 @@ class PathfindingBudget:
         finally:
             self.elapsed_ms += (perf_counter() - started) * 1000.0
         self.requests += 1
-        self._cache[key] = result
+        if result is not None:
+            self._cache[key] = result
         return result
 
     def step_for_npc(
@@ -93,12 +103,33 @@ class PathfindingBudget:
             return None
         if self._bfs_path is None:
             return self.step(grid, start, goal, blocked_now, max_dist=max_dist)
-        blocked_key = frozenset(blocked)
-        key = (id(grid), start, goal, blocked_key, int(max_dist))
-        if key in self._cache:
-            self.cache_hits += 1
-            path = list(self._cache[key] or ())
-        else:
+        # Do not hash the complete occupancy set for every path request.
+        # A cached route is reusable if every remaining cell is still legal;
+        # newly opened shortcuts need not invalidate a still-valid route.
+        key = ("path", id(grid), start, goal, int(max_dist))
+        cached_path = self._cache.get(key)
+        path = list(cached_path) if cached_path else None
+        if path is not None:
+            previous = start
+            valid = True
+            for cell in path:
+                adjacent = (
+                    abs(cell[0] - previous[0]) + abs(cell[1] - previous[1]) == 1
+                )
+                if (not adjacent
+                        or (cell != goal and cell in blocked_now)
+                        or (walkable is not None and not walkable(grid, *cell))):
+                    valid = False
+                    break
+                previous = cell
+            valid = valid and previous == goal
+            if valid:
+                self.cache_hits += 1
+            else:
+                self._cache.pop(key, None)
+                path = None
+
+        if path is None:
             if self.requests >= self.max_requests:
                 self.budget_skips += 1
                 return None
@@ -110,7 +141,8 @@ class PathfindingBudget:
             finally:
                 self.elapsed_ms += (perf_counter() - started) * 1000.0
             self.requests += 1
-            self._cache[key] = tuple(path)
+            if path:
+                self._cache[key] = tuple(path)
         npc.ai_cached_path_goal = goal
         npc.ai_cached_path_from = start
         npc.ai_cached_path_max_dist = max_dist
