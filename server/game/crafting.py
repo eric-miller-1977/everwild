@@ -2,7 +2,6 @@
 
 from config import CAVE, DIRT, FLOOR, GRASS, ROAD
 from data import CRAFTING_STATIONS, ITEMS, RECIPES
-from mechanics import entity_at
 
 BUILDABLE_TILES = frozenset((GRASS, ROAD, DIRT, CAVE, FLOOR))
 
