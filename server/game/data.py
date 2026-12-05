@@ -11,7 +11,7 @@ ITEMS = {
                  use_text='Ты съедаешь мясо: +5 HP.',
                  empty_text='Мяса нет.'),
     'hay': dict(name='Сено', kind='material', price=5, shop_tier=0,
-                desc='Корм для коров и овец. Одной порции хватает на один цикл продукции.'),
+                desc='Корм для кур, коров и овец. Одной порции хватает на один цикл продукции.'),
     'hide': dict(name='Шкура', kind='material',
                  desc='Трофей охоты. Можно продать торговцу.'),
     'egg': dict(name='Яйцо', kind='consumable', heal=2,
@@ -130,8 +130,8 @@ MAX_LIVESTOCK = 12
 
 # Параметры поведения диких травоядных.
 WILDLIFE_PROFILES = {
-    'rabbit': dict(flee_radius=6, flee_ticks=3, graze_ticks=4, forage_radius=5),
-    'deer': dict(flee_radius=8, flee_ticks=5, graze_ticks=8, forage_radius=8),
+    'rabbit': dict(flee_radius=6, flee_ticks=3, graze_ticks=4, forage_radius=5, alarm_radius=6),
+    'deer': dict(flee_radius=8, flee_ticks=5, graze_ticks=8, forage_radius=8, alarm_radius=8),
 }
 
 # Рецепты: древесина расходуется как топливо для приготовления.
