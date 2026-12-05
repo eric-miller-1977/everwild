@@ -4,8 +4,8 @@ from .states import (
     RETURN, REST, SEEK_FOOD, WANDER, WORK,
 )
 
-# The graph allows interrupts (for example, a visible threat while patrolling)
-# but prevents wildlife-only states from leaking into hostile combat states.
+# The shared graph permits urgent interrupts while each controller and profile
+# limits which goals an NPC can actually select.
 _ALLOWED = {
     IDLE: {IDLE, PATROL, CHASE, INVESTIGATE, ATTACK, FLEE, RETURN,
            GRAZE, SEEK_FOOD, WANDER, REST, WORK},
@@ -20,7 +20,7 @@ _ALLOWED = {
     SEEK_FOOD: {SEEK_FOOD, GRAZE, WANDER, FLEE, IDLE, REST},
     # Rest is a schedule/needs state, not immunity to hostile events.
     REST: {REST, IDLE, PATROL, CHASE, INVESTIGATE, ATTACK, RETURN, FLEE, WORK},
-    WORK: {WORK, IDLE, PATROL, RETURN, REST, FLEE},
+    WORK: {WORK, IDLE, PATROL, RETURN, REST, FLEE, CHASE, INVESTIGATE, ATTACK},
 }
 
 
