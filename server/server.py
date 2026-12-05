@@ -1303,6 +1303,15 @@ class GameServer:
             },
             'stations': {station_id: cfg['name']
                          for station_id, cfg in CRAFTING_STATIONS.items()},
+            'station_details': {
+                station_id: {
+                    'name': cfg['name'],
+                    'range': cfg.get('range', 1),
+                    'glyph': cfg.get('glyph', '?'),
+                    'cost': dict(cfg.get('cost') or {}),
+                }
+                for station_id, cfg in CRAFTING_STATIONS.items()
+            },
             'skills': {k: v['name'] for k, v in SKILLS.items()},
         })
         self.flush(s)
