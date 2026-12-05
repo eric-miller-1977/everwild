@@ -1114,6 +1114,11 @@ class GameServer:
                     log.exception('ошибка обработки смерти игрока %s', session.name)
         finally:
             global_lines, sh['log'] = sh['log'][:], []
+            private_livestock = sh.pop('_livestock_notifications', [])
+            for owner, message in private_livestock:
+                recipient = self.sessions.get(owner)
+                if recipient is not None:
+                    recipient.view['log'].append(message)
             for session in list(self.sessions.values()):
                 try:
                     if global_lines:
