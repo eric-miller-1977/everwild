@@ -460,6 +460,65 @@ def test_network_livestock_purchase_assigns_owner_when_created(
         session.view, account=session.name,
     ) == [animal]
 
+
+def test_step_level_shares_alarms_from_all_players_and_uses_shared_livestock_ai(
+    game, session, monkeypatch,
+):
+    level = server_module.entities.Level(
+        "Multi-player wildlife alarm",
+        [[server_module.GRASS for _ in range(24)] for _ in range(24)],
+    )
+    session.view["current"] = level
+    session.player.x, session.player.y = 3, 0
+
+    second = game.join("SecondPlayer", FakeWriter(), half_w=8, half_h=8)
+    second.view["current"] = level
+    second.player.x, second.player.y = 18, 21
+
+    source_a = server_module.entities.spawn(3, 3, "k")
+    receiver_a = server_module.entities.spawn(3, 9, "k")
+    source_b = server_module.entities.spawn(18, 18, "k")
+    receiver_b = server_module.entities.spawn(18, 12, "k")
+    livestock = server_module.entities.Entity(
+        11, 10, "C", "Корова", 10, (1, 1), kind="livestock",
+    )
+    livestock.home = (11, 10)
+    level.entities.extend((source_a, receiver_a, source_b, receiver_b, livestock))
+
+    urgent_calls = {}
+    original_scheduler = server_module.should_update_npc
+    original_livestock_step = server_module._livestock_ai_step
+    livestock_players = {}
+
+    def track_scheduler(npc, tick, distance, sight, *, urgent=False):
+        urgent_calls[id(npc)] = urgent
+        return original_scheduler(
+            npc, tick, distance, sight, urgent=urgent,
+        )
+
+    def track_livestock_step(animal, lvl, occupied, players, tick, budget):
+        livestock_players["players"] = players
+        return original_livestock_step(
+            animal, lvl, occupied, players, tick, budget,
+        )
+
+    monkeypatch.setattr(server_module, "should_update_npc", track_scheduler)
+    monkeypatch.setattr(server_module, "_livestock_ai_step", track_livestock_step)
+
+    game.step_level(level, [session, second])
+
+    assert receiver_a.ai_last_seen_position == (3, 0)
+    assert receiver_b.ai_last_seen_position == (18, 21)
+    assert receiver_a.ai_last_seen_tick == game.shared["clock"]
+    assert receiver_b.ai_last_seen_tick == game.shared["clock"]
+    assert receiver_a.ai_state == "flee"
+    assert receiver_b.ai_state == "flee"
+    assert urgent_calls[id(receiver_a)] is True
+    assert urgent_calls[id(receiver_b)] is True
+    assert livestock_players["players"] == (session.player, second.player)
+
+
+
 def test_step_level_uses_versioned_occupancy_for_shared_ai(game, session, monkeypatch):
     level = server_module.entities.Level(
         "Versioned occupancy test",
