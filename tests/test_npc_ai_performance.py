@@ -6,8 +6,8 @@ SERVER_DIR = Path(__file__).resolve().parents[1] / "server"
 sys.path.insert(0, str(SERVER_DIR))
 
 from ai.performance import (  # noqa: E402
-    PathfindingBudget, VersionedSet, decision_interval, rotated_entities,
-    should_update_npc,
+    OccupancyView, PathfindingBudget, VersionedSet, decision_interval,
+    rotated_entities, should_update_npc, without_occupancy_cells,
 )
 
 
@@ -296,3 +296,29 @@ def test_versioned_occupancy_invalidates_cached_query_without_iteration():
     assert budget.step(grid, (0, 0), (3, 0), blocked) == (0, 1)
     assert len(calls) == 2
     assert budget.requests == 2
+
+
+
+def test_occupancy_view_cache_token_tracks_base_generation_without_copying():
+    class NoIterVersionedSet(VersionedSet):
+        def __iter__(self):
+            raise AssertionError("occupancy views must not iterate the world set")
+
+    base = NoIterVersionedSet()
+    view = without_occupancy_cells(base, (9, 9))
+    calls = []
+    answers = iter(((1, 0), (0, 1)))
+    budget = PathfindingBudget(
+        lambda *_args, **_kwargs: calls.append(True) or next(answers),
+        max_requests=3,
+    )
+    grid = [[0] * 4 for _ in range(3)]
+
+    assert isinstance(view, OccupancyView)
+    assert budget.step(grid, (0, 0), (3, 0), view) == (1, 0)
+    assert budget.step(grid, (0, 0), (3, 0), view) == (1, 0)
+    assert len(calls) == 1
+
+    base.add((1, 0))
+    assert budget.step(grid, (0, 0), (3, 0), view) == (0, 1)
+    assert len(calls) == 2
