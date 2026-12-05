@@ -1,6 +1,7 @@
 """Integration tests for server-authoritative NPC dialogue sessions."""
 import json
 import sys
+import pytest
 from pathlib import Path
 
 SERVER_DIR = Path(__file__).resolve().parents[1] / "server"
@@ -169,9 +170,6 @@ def test_story_quest_uses_separate_protocol_field():
     assert state["me"]["quest"] is None
 
 
-import pytest
-
-
 @pytest.mark.parametrize("profession", ["guard", "crop_farmer", "herder", "resident"])
 def test_interacting_with_villager_opens_profession_dialogue(profession):
     game, session, elder = make_dialogue_session()
@@ -270,3 +268,31 @@ def test_every_villager_choice_completes_server_dialogue_flow(dialogue_id):
                 ))
 
     assert visited == set(dialogue["nodes"])
+
+
+@pytest.mark.parametrize("failure_point", ["choice", "node"])
+def test_dialogue_load_oserror_is_logged_and_session_is_cleared(
+    caplog, monkeypatch, failure_point,
+):
+    game, session, elder = make_dialogue_session()
+    game.start_npc_dialogue(session, elder, "elder")
+
+    def fail_load(*_args, **_kwargs):
+        raise OSError("simulated dialogue file failure")
+
+    if failure_point == "choice":
+        monkeypatch.setattr(server_module.dialogue_engine, "get_choice", fail_load)
+    else:
+        monkeypatch.setattr(server_module.dialogue_engine, "get_node", fail_load)
+
+    with caplog.at_level("ERROR", logger="server"):
+        game.act_dialogue(session, {"choice": "village"})
+
+    assert session.dialogue_id is None
+    assert session.dialogue_node is None
+    assert session.dialogue_npc is None
+    assert any(
+        "failed to load dialogue elder" in record.getMessage()
+        and record.exc_info is not None
+        for record in caplog.records
+    )
