@@ -172,6 +172,8 @@ class Level:
         self.seen = set()
         # Координаты грядок -> тип культуры, рост, влажность и удобрение.
         self.crops = {}
+        # Постройки уровня: словари с type и координатами x/y.
+        self.structures = []
         self.up_stair = None
         self.down_stair = None
         self.cave_pos = None
