@@ -42,7 +42,7 @@ class VersionedSet(set):
 
     def difference_update(self, *others):
         for other in others:
-            for value in other:
+            for value in set(other):
                 self.discard(value)
 
     def intersection_update(self, *others):
@@ -137,6 +137,9 @@ def with_occupancy_cells(occupied, *cells):
 
 
 def _blocked_cache_token(blocked):
+    if isinstance(blocked, OccupancyView):
+        # Fresh views over the same base generation and overlays share a key.
+        return ("view", blocked.version)
     version = getattr(blocked, "version", None)
     if version is not None:
         try:
