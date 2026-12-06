@@ -450,9 +450,13 @@ def test_moving_into_open_trader_opens_trade_dialogue(game, session):
     game.act_move(session, {"dx": 1, "dy": 0})
 
     assert (session.player.x, session.player.y) == (3, 3)
-    assert {
-        "t": "dialog", "kind": "trader", "name": "Торговец",
-    } in session.writer.messages
+    trader_packet = next(
+        message for message in session.writer.messages
+        if message.get("t") == "dialog" and message.get("kind") == "trader"
+    )
+    assert trader_packet["name"] == "Торговец"
+    assert trader_packet["shop_category"] == "general"
+    assert trader_packet["npc_id"] == game.entity_target_id(level, trader)
 
 
 @pytest.mark.parametrize(
@@ -1067,3 +1071,126 @@ def test_region_state_reports_region_identity(game, session):
     assert state["level"]["region_id"] == "desert"
     assert state["level"]["place_name"] == "Пылающие пески"
     assert state["level"]["w"] == state["level"]["h"] == 240
+
+
+
+def test_western_border_gate_connects_to_capital_and_back(game, session):
+    session.view["current"] = game.world
+    session.player.x, session.player.y = (1, 120)
+
+    game.act_move(session, {"dx": -1, "dy": 0})
+
+    assert session.level.region_id == "capital"
+    assert (session.player.x, session.player.y) == (238, 120)
+
+    game.act_move(session, {"dx": 1, "dy": 0})
+
+    assert session.level is game.world
+    assert (session.player.x, session.player.y) == (1, 120)
+
+
+def test_city_merchant_shops_filter_and_enforce_specialties(game, session):
+    city = game.get_region("capital")
+    session.view["current"] = city
+    game.shared["day_phase"] = "day"
+    session.player.gold = 1000
+
+    cases = {
+        "weapons": ({"sword", "bow", "crossbow", "__upgrade_weapon__"}, {"potion", "wood"}),
+        "armor": ({"__upgrade_armor__"}, {"sword", "potion", "wood"}),
+        "food": ({"potion", "meat", "bread", "vegetable_stew"}, {"sword", "wood"}),
+        "materials": ({"wood", "board", "iron_ore", "hide"}, {"sword", "potion"}),
+        "tools": ({"pickaxe", "hatchet", "shovel"}, {"sword", "potion"}),
+    }
+
+    for category, (expected, forbidden) in cases.items():
+        merchant = next(
+            entity for entity in city.entities
+            if entity.shop_category == category
+        )
+        position = game.free_cell_near(
+            city, merchant.x - 1, merchant.y, exclude=session,
+        )
+        session.player.x, session.player.y = position
+        assert merchant in game.adjacent_entities(session)
+
+        npc_id = game.entity_target_id(city, merchant)
+        before_gold = session.player.gold
+        before_potions = session.player.inventory.count("potion")
+        game.act_trade(session, {"action": "shop", "npc_id": npc_id})
+        packet = session.writer.messages[-1]
+        assert packet["t"] == "shop"
+        offer_ids = {offer["id"] for offer in packet["items"]}
+        assert expected <= offer_ids
+        assert not (forbidden & offer_ids)
+
+        if category == "weapons":
+            game.act_trade(session, {
+                "action": "shop_buy", "item": "potion", "npc_id": npc_id,
+            })
+            assert session.player.inventory.count("potion") == before_potions
+            assert session.player.gold == before_gold
+
+            before_swords = session.player.inventory.count("sword")
+            game.act_trade(session, {
+                "action": "shop_buy", "item": "sword", "npc_id": npc_id,
+            })
+            assert session.player.inventory.count("sword") == before_swords + 1
+            assert session.player.gold == before_gold - server_module.ITEMS["sword"]["price"]
+
+        if category == "armor":
+            before_armor = session.player.armor
+            game.act_trade(session, {
+                "action": "shop_buy", "item": "__upgrade_armor__", "npc_id": npc_id,
+            })
+            assert session.player.armor == before_armor + 1
+
+
+def test_city_npc_roles_open_specialized_dialogues(game, session):
+    city = game.get_region("capital")
+    session.view["current"] = city
+    cases = (
+        ("city_guard", "city_guard"),
+        ("city_clerk", "city_official"),
+        ("city_blacksmith", "city_craftsman"),
+    )
+    for profession, dialogue_id in cases:
+        npc = next(entity for entity in city.entities if entity.profession == profession)
+        session.dialogue_id = session.dialogue_node = session.dialogue_npc = None
+        session.writer.messages.clear()
+        game._interact_with_entity(session, npc)
+        packet = session.writer.messages[-1]
+        assert packet["t"] == "dialog"
+        assert packet["dialogue_id"] == dialogue_id
+
+
+
+def test_trade_action_requires_the_exact_adjacent_city_merchant(game, session):
+    city = game.get_region("capital")
+    session.view["current"] = city
+    game.shared["day_phase"] = "day"
+    session.player.gold = 100
+    merchants = [
+        entity for entity in city.entities
+        if entity.shop_category in {"weapons", "food"}
+    ]
+    weapon_shop = next(entity for entity in merchants if entity.shop_category == "weapons")
+    food_shop = next(entity for entity in merchants if entity.shop_category == "food")
+
+    session.player.x, session.player.y = weapon_shop.x - 1, weapon_shop.y
+    assert weapon_shop in game.adjacent_entities(session)
+
+    before = session.player.inventory.count("potion")
+    game.act_trade(session, {
+        "action": "shop_buy", "item": "potion",
+        "npc_id": game.entity_target_id(city, weapon_shop),
+    })
+    assert session.player.inventory.count("potion") == before
+
+    session.player.x, session.player.y = food_shop.x - 1, food_shop.y
+    assert food_shop in game.adjacent_entities(session)
+    game.act_trade(session, {
+        "action": "shop_buy", "item": "potion",
+        "npc_id": game.entity_target_id(city, food_shop),
+    })
+    assert session.player.inventory.count("potion") == before + 1

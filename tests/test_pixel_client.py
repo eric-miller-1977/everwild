@@ -2200,3 +2200,45 @@ def test_map_decoder_accepts_extended_region_tile_ids():
         (7, 9, 15, "visible"),
         (8, 9, 25, "remembered"),
     ]
+
+
+
+def test_city_professions_resolve_to_distinct_pixel_sprites():
+    from pixel_assets import entity_sprite_key, make_sprite
+
+    professions = (
+        "city_weapon_merchant", "city_armor_merchant",
+        "city_food_merchant", "city_material_merchant",
+        "city_tool_merchant", "city_general_merchant",
+        "city_guard", "city_captain", "city_gate_guard",
+        "city_clerk", "city_magistrate", "city_scribe",
+        "city_blacksmith", "city_carpenter",
+        "city_leatherworker", "city_alchemist",
+    )
+    sprites = set()
+    for profession in professions:
+        key = entity_sprite_key({"job": profession, "ch": "v"})
+        assert key.startswith("npc_city_")
+        make_sprite(key)
+        sprites.add(key)
+
+    assert len(sprites) == len(professions)
+
+
+
+@pytest.mark.parametrize(
+    ("category", "expected_actions"),
+    [
+        ("weapons", ("shop", "upgrade_weapon", "sell_meat")),
+        ("armor", ("shop", "upgrade_armor", "sell_meat")),
+        ("food", ("shop", "buy_potion", "sell_meat")),
+        ("materials", ("shop", "sell_meat")),
+        ("tools", ("shop", "sell_meat")),
+    ],
+)
+def test_city_trade_modal_only_offers_specialty_actions(category, expected_actions):
+    assert tuple(
+        action for action, _label in PixelUI._trade_options(
+            {"shop_category": category}
+        )
+    ) == expected_actions

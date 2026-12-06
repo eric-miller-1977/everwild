@@ -1,4 +1,5 @@
 """Генерация поверхности мира, деревень и населения."""
+from collections import deque
 from config import (CAVE, DOOR, FIELD, FLOOR, FOREST, GRASS, HOUSE, MOUNTAIN,
                     RNG, ROAD, ROCK, REGION_GATE, STAIRS_DOWN, TREE, WATER, WORLD_H, WORLD_W)
 from entities import Level, spawn
@@ -83,21 +84,59 @@ def build_village(grid, v):
 
 
 
+
+def _connect_exit_to_village(grid, portal_inside, villages):
+    """Carve a guaranteed walkable route from a border approach to a village."""
+    px, py = portal_inside
+    destination = min(
+        (village[:2] for village in villages),
+        key=lambda point: abs(point[0] - px) + abs(point[1] - py),
+    )
+    blocked = {HOUSE, DOOR, FLOOR}
+    queue = deque([portal_inside])
+    parent = {portal_inside: None}
+    while queue:
+        x, y = queue.popleft()
+        if (x, y) == destination:
+            break
+        for dx, dy in ((0, -1), (1, 0), (0, 1), (-1, 0)):
+            nx, ny = x + dx, y + dy
+            point = (nx, ny)
+            if (1 <= nx < WORLD_W - 1 and 1 <= ny < WORLD_H - 1
+                    and point not in parent and grid[ny][nx] not in blocked):
+                parent[point] = (x, y)
+                queue.append(point)
+
+    if destination not in parent:
+        return set()
+
+    route = set()
+    point = destination
+    while point is not None:
+        x, y = point
+        route.add(point)
+        if grid[y][x] not in (HOUSE, DOOR, FLOOR):
+            grid[y][x] = ROAD
+        point = parent[point]
+    return route
+
+
 def _region_approach_cells():
-    """Cells reserved for unobstructed travel through the three border gates."""
+    """Cells reserved for unobstructed travel through the four border gates."""
     center = WORLD_W // 2
     side = WORLD_H // 2
     return (
         {(center, y) for y in range(0, 10)}
         | {(center, y) for y in range(WORLD_H - 10, WORLD_H)}
         | {(x, side) for x in range(WORLD_W - 10, WORLD_W)}
+        | {(x, side) for x in range(0, 10)}
     )
 
 
-def populate_world(grid, biomes, villages, reach, start):
+def populate_world(grid, biomes, villages, reach, start, protected=None):
     entities = []
     occupied = {start}
-    protected = _region_approach_cells()
+    protected = set(protected or ()) | _region_approach_cells()
 
     def add(x, y, ch, **kw):
         if (x, y) not in occupied:
@@ -225,7 +264,7 @@ def generate_world():
     for y in range(WORLD_H):
         grid[y][0] = grid[y][WORLD_W - 1] = ROCK
 
-    # Three permanent border passages connect the heartlands to distinct regions.
+    # Four permanent border passages connect the heartlands to neighboring regions.
     center = WORLD_W // 2
     grid[0][center] = REGION_GATE
     for y in range(1, 10):
@@ -237,12 +276,28 @@ def generate_world():
     grid[side][WORLD_W - 1] = REGION_GATE
     for x in range(WORLD_W - 10, WORLD_W - 1):
         grid[side][x] = ROAD
+    grid[side][0] = REGION_GATE
+    for x in range(1, 10):
+        grid[side][x] = ROAD
 
+    # Every passage gets a route to the nearest settlement before population
+    # and the cave entrance are generated. Buildings are treated as obstacles.
+    exit_routes = set()
+    for portal_inside in (
+        (center, 9),
+        (center, WORLD_H - 10),
+        (WORLD_W - 10, side),
+        (9, side),
+    ):
+        exit_routes.update(
+            _connect_exit_to_village(grid, portal_inside, villages)
+        )
+
+    protected = _region_approach_cells() | exit_routes
     start = villages[0][:2]
     reach = reachable_from(grid, start)
 
     # вход в пещеры — в самой дальней от старта горе (до заселения мира)
-    protected = _region_approach_cells()
     mountains = [(x, y) for x, y, b in seeds
                  if b == MOUNTAIN and (x, y) not in protected]
     cave_pos = None
@@ -258,7 +313,9 @@ def generate_world():
                 grid[ny][nx] = STAIRS_DOWN
                 cave_pos = (nx, ny)
 
-    entities = populate_world(grid, biomes, villages, reach, start)
+    entities = populate_world(
+        grid, biomes, villages, reach, start, protected=protected,
+    )
 
     lvl = Level(name='Мир', grid=grid, is_dungeon=False,
                 biomes=biomes, villages=villages, region_id='heartlands')
@@ -266,6 +323,7 @@ def generate_world():
     lvl.exits = {
         (center, 0): ('frostlands', (center, WORLD_H - 2)),
         (WORLD_W - 1, side): ('desert', (1, side)),
+        (0, side): ('capital', (WORLD_W - 2, side)),
         (center, WORLD_H - 1): ('swamp', (center, 1)),
     }
     lvl.entities = entities

@@ -18,6 +18,7 @@ class Entity:
         self.tier = 1
         self.reach = reach
         self.concealed = False
+        self.shop_category = None
 
         # Память и текущее состояние ИИ. Значения сохраняются вместе с сущностью.
         self.ai_state = 'idle'

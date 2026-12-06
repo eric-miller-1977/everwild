@@ -559,6 +559,7 @@ class PixelGame:
             "frostlands": (177, 202, 211),
             "desert": (184, 150, 94),
             "swamp": (39, 62, 53),
+            "capital": (89, 94, 94),
         }
         surface.fill(region_backgrounds.get(region_id, MAP_BG))
         surface.set_clip(previous_clip.clip(viewport))
@@ -614,7 +615,11 @@ class PixelGame:
                 tile_key = "dungeon_floor" if is_dungeon else "cave_floor"
             elif tile_id == 5:
                 wall_mask = neighbor_mask(wx, wy, {5, 6})
-                tile_key = f"house_wall_{wall_mask}"
+                tile_key = (
+                    f"city_house_wall_{wall_mask}"
+                    if level.get("region_id") == "capital"
+                    else f"house_wall_{wall_mask}"
+                )
             elif tile_id == 6:
                 # The adjacent interior floor tells which side of the wall the
                 # doorway opens onto. This keeps all four house orientations right.
@@ -628,18 +633,26 @@ class PixelGame:
                     door_side = "w"
                 else:
                     door_side = "s"
-                tile_key = f"house_door_{door_side}"
+                tile_key = (
+                    f"city_house_door_{door_side}"
+                    if level.get("region_id") == "capital"
+                    else f"house_door_{door_side}"
+                )
+            elif tile_id == 8 and level.get("region_id") == "capital":
+                tile_key = "city_floor"
             elif tile_id == 7:
                 # Paths merge through their four cardinal neighbours. A road
                 # touching a house entrance extends right up to its threshold.
                 path_mask = neighbor_mask(wx, wy, {6, 7})
+                region_id = level.get("region_id", "heartlands")
                 region_paths = {
                     "frostlands": "snow_path",
                     "desert": "sand_path",
                     "swamp": "mud_path",
                 }
-                tile_key = region_paths.get(
-                    level.get("region_id", "heartlands"), f"path_{path_mask}"
+                tile_key = (
+                    f"city_path_{path_mask}" if region_id == "capital"
+                    else region_paths.get(region_id, f"path_{path_mask}")
                 )
             elif tile_id in (13, 14):
                 fence_mask = neighbor_mask(wx, wy, {13, 14})
