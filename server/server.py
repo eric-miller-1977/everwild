@@ -686,23 +686,49 @@ class GameServer:
     def act_chat(self, s, msg):
         text = ''.join(ch for ch in str(msg.get('text', ''))
                        if ch.isprintable()).strip()[:200]
-        if text:
-            self.broadcast({'t': 'chat', 'from': s.name, 'text': text})
+        if not text:
+            return
+
+        parts = text.split()
+        if parts[0].casefold() == ':tp':
+            self._handle_teleport_chat_command(s, parts[1:])
+            return
+
+        self.broadcast({'t': 'chat', 'from': s.name, 'text': text})
+
+    def _handle_teleport_chat_command(self, s, arguments):
+        """Handle private :tp commands without broadcasting them to other players."""
+        if not self.creative:
+            s.say('Команды телепорта доступны только на creative-сервере.')
+        elif s.player.hp <= 0:
+            s.say('Сначала возродись, затем используй телепорт.')
+        elif len(arguments) != 1:
+            s.say('Использование: :tp city|snow|swamp|sand|forest')
+        else:
+            aliases = {
+                'city': 'capital',
+                'snow': 'frostlands',
+                'swamp': 'swamp',
+                'sand': 'desert',
+                'forest': 'heartlands',
+            }
+            alias = arguments[0].casefold()
+            region_id = aliases.get(alias)
+            if region_id is None:
+                s.say('Неизвестная локация. Используй: :tp city|snow|swamp|sand|forest')
+            else:
+                self._teleport_region(s, region_id)
+
+        # Chat normally does not emit a state snapshot. A teleport command may
+        # change both the current level and coordinates, so flush its private result.
+        self.flush(s)
 
     def act_respawn(self, s, msg):
         if s.player.hp <= 0:
             self.respawn(s)
 
-    def act_teleport(self, s, msg):
+    def _teleport_region(self, s, region_id):
         """Move a creative-mode player to a cached surface region."""
-        if not self.creative:
-            s.say("Телепортация доступна только на creative-сервере.")
-            return
-
-        region_id = msg.get("region")
-        if not isinstance(region_id, str):
-            s.say("Неизвестная локация.")
-            return
         if region_id == "heartlands":
             target = self.world
         elif region_id in REGIONS:
@@ -1594,7 +1620,6 @@ class GameServer:
         s.send({
             't': 'welcome', 'version': PROTOCOL_VERSION, 'id': s.id,
             'name': s.name, 'tick_seconds': self.tick_seconds,
-            'creative': self.creative,
             'tiles': tiles,
             'tile_encoding': 'visible tile = chr(97+id), remembered = chr(65+id), unknown = space',
             'items': {i: {'name': v['name'], 'kind': v['kind']} for i, v in ITEMS.items()},
