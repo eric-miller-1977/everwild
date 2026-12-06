@@ -936,7 +936,7 @@ class GameServer:
                 self.send_entity_info(s, target)
         elif target.kind == 'peaceful' and not target.angry:
             if job in ('city_guard', 'city_captain', 'city_gate_guard'):
-                dialogue_id = 'guard'
+                dialogue_id = 'city_guard'
             elif job in ('city_clerk', 'city_magistrate', 'city_scribe'):
                 dialogue_id = 'city_official'
             elif job in ('city_blacksmith', 'city_carpenter',
