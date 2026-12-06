@@ -20,6 +20,14 @@ class Entity:
         self.concealed = False
         self.shop_category = None
 
+        # State used by Esterholm's domestic cats. Defaults live on every
+        # entity so snapshots and rejected interactions remain safe for
+        # ordinary wildlife and test-created entities too.
+        self.coat_variant = 0
+        self.pet_affection = 0
+        self.play_target = None
+        self.play_until_clock = -1
+
         # Память и текущее состояние ИИ. Значения сохраняются вместе с сущностью.
         self.ai_state = 'idle'
         identity = str(char) + str(kind)
