@@ -400,6 +400,29 @@ class PixelGame:
                 else:
                     door_side = "s"
                 tile_key = f"house_door_{door_side}"
+            elif tile_id == 7:
+                # Paths merge through their four cardinal neighbours. A road
+                # touching a house entrance extends right up to its threshold.
+                path_mask = neighbor_mask(wx, wy, {6, 7})
+                tile_key = f"path_{path_mask}"
+            elif tile_id in (13, 14):
+                fence_mask = neighbor_mask(wx, wy, {13, 14})
+                tile_key = (
+                    f"fence_gate_{fence_mask}" if tile_id == 14
+                    else f"fence_{fence_mask}"
+                )
+            elif tile_id == 0:
+                # Meadow turns into leaf litter where several trees surround it.
+                tree_neighbours = sum(
+                    cell_ids.get((wx + dx, wy + dy)) == 1
+                    for dx, dy in (
+                        (-1, -1), (0, -1), (1, -1),
+                        (-1, 0),              (1, 0),
+                        (-1, 1),  (0, 1),  (1, 1),
+                    )
+                )
+                if tree_neighbours >= 3:
+                    tile_key = "forest_floor"
 
             # Coordinate-seeded variation keeps adjacent tiles from repeating
             # the exact same texture. It remains stable between frames.
@@ -422,7 +445,11 @@ class PixelGame:
         for structure in level.get("structures", []):
             sx, sy = int(structure["x"]), int(structure["y"])
             px, py = self._cell_screen_pos(sx, sy, x0, y0, offset_x, offset_y)
-            surface.blit(self._sprite(str(structure.get("type", "workbench"))), (px, py))
+            structure_type = str(structure.get("type", "workbench"))
+            structure_frame = (
+                int(time.monotonic() * 4) % 2 if structure_type == "campfire" else 0
+            )
+            surface.blit(self._sprite(structure_type, structure_frame), (px, py))
 
         for index, entity in enumerate(state.get("entities", [])):
             ex, ey = int(entity["x"]), int(entity["y"])
