@@ -218,10 +218,16 @@ def test_capital_population_assigns_daily_destinations_and_guard_routes():
         for entity in guards
         for x, y in entity.patrol_route
     )
+    # Homes may be indoors; daytime destinations remain on the street network.
+    assert all(
+        city.grid[y][x] in (FLOOR, ROAD)
+        for entity in merchants + residents_and_workers
+        for x, y in (entity.home_pos,)
+    )
     assert all(
         city.grid[y][x] == ROAD
         for entity in merchants + residents_and_workers
-        for x, y in (entity.home_pos, entity.work_pos)
+        for x, y in (entity.work_pos,)
     )
 
 
