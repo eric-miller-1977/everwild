@@ -1195,9 +1195,9 @@ class GameServer:
         """Check an offer against the selected merchant's specialty."""
         category = getattr(npc, 'shop_category', None) or 'general'
         if item_id == '__upgrade_weapon__':
-            return category in ('weapons', 'general')
+            return category == 'weapons'
         if item_id == '__upgrade_armor__':
-            return category in ('armor', 'general')
+            return category == 'armor'
         info = ITEMS.get(item_id)
         if not isinstance(info, dict) or 'price' not in info:
             return False
