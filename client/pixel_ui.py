@@ -370,6 +370,7 @@ class PixelUI:
         return direction_for_char(
             pygame.key.name(event.key), include_diagonals=True,
         )
+
     def _skill_action(self, index):
         skills = list(SKILLS.items())
         if 0 <= index < len(skills):
@@ -604,8 +605,7 @@ class PixelUI:
                 self._cycle_inventory_category(1)
                 return True
 
-        # W/S are the original list-navigation aliases, but in the trade
-        # menu they remain shortcuts for weapon shop and selling.
+        # Every modal list uses J/K; H/L remain reserved for inventory tabs.
         if kind == "village":
             if lower == "k":
                 modal["scroll"] = max(0, modal.get("scroll", 0) - 1)
