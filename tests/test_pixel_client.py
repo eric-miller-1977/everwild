@@ -1308,7 +1308,7 @@ def test_draw_map_remembers_explored_tiles_outside_the_current_server_view():
         _fog_state(x0=4, player_x=6, rows=("aaaaa",)),
     )
     assert (4, 0) in game.seen
-    explored_pixel = surface.get_at((4 * 28 + 10, 22))[:3]
+    explored_pixel = surface.get_at((10, 22))[:3]
     assert explored_pixel == (120, 140, 160)
 
     # At x=1 the server window shrinks against the left edge to x=0..3.
