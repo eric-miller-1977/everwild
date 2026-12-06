@@ -154,7 +154,14 @@ def _add_interior_rooms(grid, building, entry):
     width, height = building["width"], building["height"]
     partition = building.get("partition")
 
-    if partition is None and building["kind"] == "residential":
+    needs_rooms = (
+        building["kind"] == "residential"
+        or (
+            building["kind"] == "civic"
+            and width >= 14 and height >= 14
+        )
+    )
+    if partition is None and needs_rooms:
         if building["door_side"] in ("north", "south"):
             partition = {
                 "axis": "vertical",
