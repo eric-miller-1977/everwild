@@ -1328,6 +1328,74 @@ def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surfac
             pygame.draw.polygon(image, (214, 188, 127), [(8, 3), (5, 7), (7, 7), (7, 12), (9, 12), (9, 7), (11, 7)])
         else:
             pygame.draw.polygon(image, (214, 188, 127), [(5, 8), (7, 8), (7, 4), (9, 4), (9, 8), (11, 8), (8, 12)])
+    elif kind in {"bed", "table", "chair", "hearth", "shelf", "counter", "plant"}:
+        pygame.draw.ellipse(image, (24, 27, 24, 105), (1, 11, 14, 4))
+        if kind == "bed":
+            pygame.draw.rect(image, (65, 43, 31), (2, 2, 12, 13))
+            pygame.draw.rect(image, (139, 91, 58), (3, 3, 10, 11))
+            pygame.draw.rect(image, (193, 187, 160), (4, 4, 8, 3))
+            quilt = ((137, 61, 54), (54, 89, 119), (111, 83, 125), (119, 105, 67))[variant % 4]
+            pygame.draw.rect(image, quilt, (3, 8, 10, 5))
+            pygame.draw.line(image, (220, 174, 123), (4, 8), (11, 8), 1)
+            pygame.draw.rect(image, (79, 48, 35), (2, 2, 12, 1))
+            pygame.draw.rect(image, (79, 48, 35), (2, 14, 12, 1))
+        elif kind == "table":
+            pygame.draw.rect(image, (72, 43, 29), (2, 3, 12, 10))
+            pygame.draw.rect(image, (153, 96, 53), (2, 2, 12, 9))
+            for y in (4, 7, 10):
+                pygame.draw.line(image, (112, 67, 39), (3, y), (12, y), 1)
+            pygame.draw.line(image, (196, 139, 84), (3, 3), (12, 3), 1)
+            pygame.draw.rect(image, (76, 45, 31), (3, 11, 2, 3))
+            pygame.draw.rect(image, (76, 45, 31), (11, 11, 2, 3))
+        elif kind == "chair":
+            pygame.draw.rect(image, (74, 45, 30), (4, 2, 8, 4))
+            pygame.draw.rect(image, (142, 87, 49), (3, 5, 10, 7))
+            pygame.draw.rect(image, (173, 119, 69), (4, 6, 8, 5))
+            pygame.draw.rect(image, (77, 47, 32), (4, 11, 2, 3))
+            pygame.draw.rect(image, (77, 47, 32), (10, 11, 2, 3))
+        elif kind == "hearth":
+            pygame.draw.rect(image, (61, 62, 59), (2, 2, 12, 12))
+            pygame.draw.rect(image, (125, 119, 103), (3, 3, 10, 10))
+            for px, py in ((3, 4), (11, 4), (3, 10), (11, 10), (7, 2), (7, 12)):
+                image.set_at((px, py), (181, 168, 139))
+            flame_y = 7 if int(frame) % 2 == 0 else 6
+            pygame.draw.polygon(image, (178, 63, 34), [
+                (5, 11), (5, flame_y + 1), (8, flame_y - 3),
+                (11, flame_y + 1), (11, 11),
+            ])
+            pygame.draw.polygon(image, (245, 153, 54), [
+                (7, 10), (8, flame_y - 1), (10, 10), (8, 12),
+            ])
+            image.set_at((8, flame_y + 1), (255, 220, 118))
+        elif kind == "shelf":
+            pygame.draw.rect(image, (73, 47, 33), (2, 2, 12, 12))
+            pygame.draw.rect(image, (143, 89, 51), (3, 3, 10, 10))
+            pygame.draw.line(image, (76, 48, 33), (3, 7), (12, 7), 2)
+            pygame.draw.line(image, (76, 48, 33), (3, 11), (12, 11), 2)
+            for px, py, color in (
+                (4, 4, (177, 74, 57)), (6, 4, (206, 167, 88)),
+                (8, 4, (69, 111, 103)), (10, 4, (161, 126, 82)),
+                (4, 8, (78, 105, 133)), (7, 8, (190, 135, 62)),
+                (10, 8, (130, 77, 65)),
+            ):
+                pygame.draw.rect(image, color, (px, py, 1, 2))
+        elif kind == "counter":
+            pygame.draw.rect(image, (64, 40, 28), (1, 4, 14, 9))
+            pygame.draw.rect(image, (149, 91, 49), (2, 3, 12, 8))
+            pygame.draw.line(image, (207, 155, 91), (2, 4), (13, 4), 1)
+            for px, py, color in (
+                (4, 6, (193, 79, 55)), (8, 6, (214, 179, 101)),
+                (11, 8, (82, 121, 84)),
+            ):
+                pygame.draw.rect(image, color, (px, py, 2, 2))
+        else:
+            pygame.draw.rect(image, (115, 68, 43), (5, 10, 6, 4))
+            pygame.draw.rect(image, (174, 109, 68), (5, 10, 6, 2))
+            pygame.draw.line(image, (53, 96, 54), (8, 11), (8, 4), 2)
+            pygame.draw.polygon(image, (68, 132, 70), [(8, 8), (3, 5), (4, 2), (9, 6)])
+            pygame.draw.polygon(image, (86, 151, 74), [(8, 7), (12, 2), (14, 4), (10, 9)])
+            pygame.draw.polygon(image, (50, 108, 62), [(8, 10), (3, 8), (2, 6), (8, 7)])
+
     elif kind in ("campfire", "workbench", "forge"):
         _draw_forest_ground(image, variant)
         pygame.draw.ellipse(image, (25, 44, 32, 130), (1, 11, 15, 5))
