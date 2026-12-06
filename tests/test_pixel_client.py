@@ -288,3 +288,30 @@ def test_draw_world_overlays_unpacks_original_two_value_aim_preview():
         x0=0, y0=0, offset_x=0, offset_y=0,
         view_w=12, view_h=5,
     )
+
+
+
+@pytest.mark.parametrize(
+    ("fullscreen", "window_size", "expected_size", "expected_flags"),
+    [
+        (True, (900, 700), (0, 0), pygame.FULLSCREEN),
+        (False, (900, 700), (900, 700), pygame.RESIZABLE),
+    ],
+)
+def test_display_mode_keeps_fullscreen_as_the_default(
+    monkeypatch, fullscreen, window_size, expected_size, expected_flags,
+):
+    game = object.__new__(PixelGame)
+    game.fullscreen = fullscreen
+    expected_surface = object()
+    calls = []
+
+    def fake_set_mode(size, flags):
+        calls.append((size, flags))
+        return expected_surface
+
+    monkeypatch.setattr(pygame.display, "set_mode", fake_set_mode)
+
+    assert game._set_display_mode(window_size) is expected_surface
+    assert game.screen is expected_surface
+    assert calls == [(expected_size, expected_flags)]
