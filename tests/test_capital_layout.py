@@ -1,4 +1,5 @@
 """Geometry and integration regression tests for Esterholm's city core."""
+from dataclasses import replace
 from pathlib import Path
 import sys
 
@@ -11,70 +12,65 @@ from config import (  # noqa: E402
     DOOR, FLOOR, GRASS, HOUSE, LOW_OBJECT, OPAQUE, REGION_GATE, RNG, ROAD, WATER, WALKABLE,
 )
 from regions import REGIONS, _make_city_terrain, generate_region  # noqa: E402
+import capital_layout  # noqa: E402
 from capital_layout import (  # noqa: E402
-    BUILDINGS, CORE_BUILDING_CLEARANCE, CORE_ORIGIN, CORE_ROAD_CELLS,
-    CORE_SIZE, FOUNTAIN_BLOCKED_CELLS, FOUNTAIN_WATER_CELLS, MARKET_STALLS,
-    PLAZA_REVEAL_ZONE, TOWN_HALL_BASE, build_capital_core,
-    plaza_bypass_path_length, plaza_bypass_path_lengths,
-    plaza_reveal_has_los, validate_capital_layout,
+    CORE_BUILDING_CLEARANCE, CORE_ORIGIN, CORE_SIZE, MARKET_STALLS,
+    build_capital_core, validate_capital_layout,
 )
+
+
+def test_validator_rejects_overlapping_market_stalls(monkeypatch):
+    first, second, *remaining = MARKET_STALLS
+    overlapping = replace(second, bounds=first.bounds)
+    monkeypatch.setattr(
+        capital_layout, "MARKET_STALLS", (first, overlapping, *remaining),
+    )
+
+    errors = validate_capital_layout()
+
+    assert any("overlaps" in error for error in errors)
+
+
+def test_validator_rejects_building_entrance_outside_footprint(monkeypatch):
+    first, *remaining = capital_layout.BUILDINGS
+    invalid = replace(first, entrance_cell=capital_layout.Cell(-1, -1))
+    monkeypatch.setattr(capital_layout, "BUILDINGS", (invalid, *remaining))
+
+    errors = validate_capital_layout()
+
+    assert any("town_hall: entrance is blocked" in error for error in errors)
+
+
+def test_validator_reports_empty_stall_counter_without_crashing(monkeypatch):
+    monkeypatch.setattr(
+        capital_layout.MarketStallSpec,
+        "blocked_cells",
+        property(lambda _stall: frozenset()),
+    )
+
+    errors = validate_capital_layout()
+
+    assert any("invalid counter footprint" in error for error in errors)
 
 
 def test_static_capital_layout_is_valid():
     assert validate_capital_layout() == ()
 
 
-def test_building_interiors_and_interaction_cells_are_valid():
-    for building in BUILDINGS:
-        assert len(building.walkable_cells) >= 4
-        assert building.entrance_cell in building.walkable_cells
-        if building.interact_npc_id:
-            assert building.interact_npc_cell in building.walkable_cells
-            assert building.interaction_access_cell in building.walkable_cells
-
-
-def test_market_stalls_have_counter_vendor_and_adjacent_customer_access():
+def test_market_stalls_have_six_unique_categories():
     assert len(MARKET_STALLS) == 6
     assert len({stall.category for stall in MARKET_STALLS}) == 6
-    for stall in MARKET_STALLS:
-        counter = next(iter(stall.blocked_cells))
-        assert len(stall.blocked_cells) == 1
-        assert stall.vendor_cell.y < counter.y
-        assert stall.front_access_cell in CORE_ROAD_CELLS
-        assert max(
-            abs(stall.vendor_cell.x - stall.front_access_cell.x),
-            abs(stall.vendor_cell.y - stall.front_access_cell.y),
-        ) == 1
-
-
-def test_fountain_blocks_all_25_cells_and_keeps_three_by_three_water():
-    assert len(FOUNTAIN_BLOCKED_CELLS) == 25
-    assert len(FOUNTAIN_WATER_CELLS) == 9
-    assert FOUNTAIN_WATER_CELLS <= FOUNTAIN_BLOCKED_CELLS
-
-
-def test_plaza_bypasses_are_symmetric_and_connected_without_crossing_fountain():
-    assert plaza_bypass_path_lengths() == (16, 16)
-    assert plaza_bypass_path_length() == 16
-
-
-def test_reveal_zone_contains_15_cells_within_sight_and_clear_los():
-    assert len(PLAZA_REVEAL_ZONE) == 15
-    assert all(
-        (c.x - TOWN_HALL_BASE.x) ** 2 + (c.y - TOWN_HALL_BASE.y) ** 2 <= 8 ** 2
-        for c in PLAZA_REVEAL_ZONE
-    )
-    assert plaza_reveal_has_los()
 
 
 def test_build_capital_core_paints_geometry_and_uses_nonopaque_low_objects():
     grid = [[GRASS for _ in range(240)] for _ in range(240)]
     build_capital_core(grid, gate=(239, 120))
-    assert grid[119][165] == ROAD
-    assert grid[118][188] == LOW_OBJECT
-    assert grid[119][189] == WATER
+    ox, oy = CORE_ORIGIN.x, CORE_ORIGIN.y
+    assert grid[oy + 29][ox + 5] == ROAD
+    assert grid[oy + 28][ox + 28] == LOW_OBJECT
+    assert grid[oy + 29][ox + 29] == WATER
     assert grid[120][230] == ROAD
-    assert grid[89][160] == GRASS
+    assert grid[oy - 1][ox] == GRASS
     assert LOW_OBJECT not in WALKABLE
     assert LOW_OBJECT not in OPAQUE
 
@@ -85,6 +81,12 @@ def test_build_capital_core_rejects_grid_too_narrow_for_gate_approach():
         build_capital_core(grid, gate=(239, 120))
 
 
+def test_build_capital_core_rejects_gate_off_the_central_avenue():
+    grid = [[GRASS for _ in range(240)] for _ in range(240)]
+    with pytest.raises(ValueError, match="gate must align"):
+        build_capital_core(grid, gate=(239, 119))
+
+
 def test_generate_region_integrates_core_and_preserves_regional_exit():
     previous_rng_state = RNG.getstate()
     try:
@@ -92,9 +94,10 @@ def test_generate_region_integrates_core_and_preserves_regional_exit():
         capital = generate_region("capital")
     finally:
         RNG.setstate(previous_rng_state)
-    assert capital.grid[119][165] == ROAD
-    assert capital.grid[118][188] == LOW_OBJECT
-    assert capital.grid[119][189] == WATER
+    ox, oy = CORE_ORIGIN.x, CORE_ORIGIN.y
+    assert capital.grid[oy + 29][ox + 5] == ROAD
+    assert capital.grid[oy + 28][ox + 28] == LOW_OBJECT
+    assert capital.grid[oy + 29][ox + 29] == WATER
     assert capital.grid[120][230] == ROAD
     assert capital.grid[118][118] == ROAD
     assert capital.grid[120][239] == REGION_GATE
@@ -124,6 +127,20 @@ def test_generate_region_integrates_core_and_preserves_regional_exit():
         assert merchant.schedule_target == (merchant.x, merchant.y)
         assert merchant.village == 2
         assert capital.grid[merchant.y][merchant.x] == ROAD
+
+    helpers = [
+        entity for entity in capital.entities
+        if entity.profession_name == "Помощник торговца"
+    ]
+    assert len(helpers) == 11
+    assert all(
+        helper.profession == "resident" and helper.shop_category is None
+        for helper in helpers
+    )
+    assert all(
+        not (ox <= helper.x < ox + CORE_SIZE and oy <= helper.y < oy + CORE_SIZE)
+        for helper in helpers
+    )
 
 
 def test_procedural_buildings_respect_the_core_clearance_buffer():
