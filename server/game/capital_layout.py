@@ -100,6 +100,13 @@ AVENUE_ROWS = tuple(range(
 ))
 AVENUE_COLUMNS = AVENUE_ROWS
 PLAZA_BOUNDS = Rect(25, 25, 35, 35)
+# Spawn on the northeast edge of the square, with the market and fountain in sight.
+CAPITAL_START = Cell(35, 25)
+PLAZA_NPC_CELLS = tuple(Cell(x, y) for x, y in (
+    (34, 26), (34, 30), (34, 34), (30, 34),
+    (26, 34), (26, 30), (26, 26), (30, 26),
+    (35, 28), (35, 32), (32, 25), (28, 25),
+))
 FOUNTAIN_BOUNDS = Rect(28, 28, 32, 32)
 FOUNTAIN_WATER_BOUNDS = Rect(29, 29, 31, 31)
 TOWN_HALL_BASE = Cell(20, 22)
@@ -259,6 +266,11 @@ def _reachable_road_cells(start=Cell(0, 30)):
 
 def validate_capital_layout():
     errors = []
+    if CAPITAL_START not in PLAZA_BOUNDS.cells() or CAPITAL_START in FOUNTAIN_BLOCKED_CELLS:
+        errors.append("capital player start must be on the open plaza")
+    if any(cell not in PLAZA_BOUNDS.cells() or cell in FOUNTAIN_BLOCKED_CELLS
+           for cell in PLAZA_NPC_CELLS):
+        errors.append("plaza population cells must be open and inside the plaza")
     objects = [(o.object_id, o.footprint_cells) for o in (*BUILDINGS, *MARKET_STALLS)]
     objects.append(("fountain", FOUNTAIN_BLOCKED_CELLS))
     for object_id, cells in objects:

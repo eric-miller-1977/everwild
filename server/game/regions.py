@@ -7,8 +7,8 @@ from config import (
 from entities import Level, spawn
 from village_constants import CITY_GUARD_PROFESSIONS
 from capital_layout import (
-    CORE_BUILDING_CLEARANCE, CORE_ORIGIN, CORE_SIZE, MARKET_STALLS,
-    build_capital_core,
+    CAPITAL_START, CORE_BUILDING_CLEARANCE, CORE_ORIGIN, CORE_ROAD_CELLS,
+    CORE_SIZE, MARKET_STALLS, PLAZA_NPC_CELLS, build_capital_core,
 )
 
 
@@ -270,22 +270,24 @@ def _populate_city(level):
         and not (core_left <= x < core_right and core_top <= y < core_bottom)
     ]
     RNG.shuffle(candidates)
-    occupied = {entry}
+    occupied = {entry, tuple(level.player_start)}
 
-    def reserve_activity_cell(origin, min_distance=5, max_distance=22):
-        """Reserve a nearby road cell for a resident's home or daily activity."""
+    def reserve_activity_cell(origin, min_distance=5, max_distance=22,
+                              activity_cells=None):
+        """Reserve a nearby road cell, optionally within a chosen district."""
         ox, oy = origin
-        for index, cell in enumerate(candidates):
+        pool = candidates if activity_cells is None else activity_cells
+        for index, cell in enumerate(pool):
             distance = abs(cell[0] - ox) + abs(cell[1] - oy)
             if (min_distance <= distance <= max_distance
                     and cell not in occupied):
-                destination = candidates.pop(index)
+                destination = pool.pop(index)
                 occupied.add(destination)
                 return destination
         return origin
 
     def add(name, job, role, *, char="v", shop_category=None, elder=False,
-            position=None, allow_indoor=False):
+            position=None, allow_indoor=False, activity_cells=None):
         if position is None:
             while candidates:
                 x, y = candidates.pop()
@@ -311,6 +313,7 @@ def _populate_city(level):
             for _ in range(3):
                 waypoint = reserve_activity_cell(
                     spawn_position, min_distance=4, max_distance=12,
+                    activity_cells=activity_cells,
                 )
                 if waypoint != spawn_position and waypoint not in route:
                     route.append(waypoint)
@@ -327,6 +330,7 @@ def _populate_city(level):
             entity.home_pos = spawn_position
             entity.work_pos = reserve_activity_cell(
                 spawn_position, min_distance=6, max_distance=24,
+                activity_cells=activity_cells,
             )
         entity.schedule_target = spawn_position
         if shop_category:
@@ -341,6 +345,8 @@ def _populate_city(level):
             entity.current_task = "гуляет по городу"
         entity.shop_category = shop_category
         entity.elder = elder
+        if activity_cells is not None:
+            entity.city_district = "plaza"
         level.entities.append(entity)
         return entity
 
@@ -382,7 +388,32 @@ def _populate_city(level):
         for name in names[1:]:
             add(name, "resident", "Помощник торговца")
 
-    for name in ("Арно", "Борис", "Кай", "Леон", "Марек", "Свен"):
+    # The capital core was excluded from the world-wide random spawn pool.
+    # Seed the plaza deliberately so the player arrives among visible citizens.
+    plaza_spawn_positions = [
+        (CORE_ORIGIN.x + cell.x, CORE_ORIGIN.y + cell.y)
+        for cell in PLAZA_NPC_CELLS
+        if level.grid[CORE_ORIGIN.y + cell.y][CORE_ORIGIN.x + cell.x] == ROAD
+        and (CORE_ORIGIN.x + cell.x, CORE_ORIGIN.y + cell.y) not in occupied
+    ]
+    reserved_plaza_spawns = set(plaza_spawn_positions)
+    plaza_activity_cells = [
+        (CORE_ORIGIN.x + cell.x, CORE_ORIGIN.y + cell.y)
+        for cell in CORE_ROAD_CELLS
+        if level.grid[CORE_ORIGIN.y + cell.y][CORE_ORIGIN.x + cell.x] == ROAD
+        and (CORE_ORIGIN.x + cell.x, CORE_ORIGIN.y + cell.y) not in occupied
+        and (CORE_ORIGIN.x + cell.x, CORE_ORIGIN.y + cell.y) not in reserved_plaza_spawns
+    ]
+    RNG.shuffle(plaza_activity_cells)
+
+    plaza_guard_names = ("Арно", "Борис", "Кай", "Леон")
+    for name in plaza_guard_names:
+        position = plaza_spawn_positions.pop(0)
+        add(
+            name, "city_guard", "Городской стражник",
+            position=position, activity_cells=plaza_activity_cells,
+        )
+    for name in ("Марек", "Свен"):
         add(name, "city_guard", "Городской стражник")
     for name in ("Капитан Эдрик", "Капитан Вальтер"):
         add(name, "city_captain", "Капитан городской стражи")
@@ -409,9 +440,15 @@ def _populate_city(level):
         for name in names:
             add(name, job, role)
 
-    for name in ("Лея", "Тибальд", "Роза", "Никлас", "Яна", "Вильгельм",
-                 "Марта", "Эйлин", "Густав", "Ирена", "Павел", "София",
-                 "Давен", "Рената", "Каспар", "Лотта", "Эмиль", "Нора"):
+    for name in ("Лея", "Тибальд", "Роза", "Никлас",
+                 "Яна", "Эйлин", "Густав", "Ирена"):
+        position = plaza_spawn_positions.pop(0)
+        add(
+            name, "resident", "Горожанин",
+            position=position, activity_cells=plaza_activity_cells,
+        )
+    for name in ("Вильгельм", "Марта", "Павел", "София", "Давен",
+                 "Рената", "Каспар", "Лотта", "Эмиль", "Нора"):
         add(name, "resident", "Горожанин")
     for name in ("Фермер Ансельм", "Ольга", "Петер"):
         add(name, "crop_farmer", "Городской фермер", char="f")
@@ -621,7 +658,10 @@ def generate_region(region_id):
     level.city_buildings = city_buildings if region_id == "capital" else []
     level.city_furniture = []
     level.region_name = cfg["name"]
-    level.player_start = cfg["entry"]
+    level.player_start = (
+        CORE_ORIGIN.x + CAPITAL_START.x,
+        CORE_ORIGIN.y + CAPITAL_START.y,
+    ) if region_id == "capital" else cfg["entry"]
     level.exits = {
         cfg["gate"]: ("heartlands", cfg["home_entry"]),
     }

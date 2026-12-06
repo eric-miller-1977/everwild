@@ -6,14 +6,15 @@ GAME_DIR = Path(__file__).resolve().parents[1] / "server" / "game"
 sys.path.insert(0, str(GAME_DIR))
 
 from config import (  # noqa: E402
-    DOOR, FLOOR, FURNITURE, GRASS, HOUSE, RNG, ROAD, REGION_GATE, WALKABLE,
-    WORLD_W, WORLD_H, DUNGEON_W, DUNGEON_H, DUNGEON_DEPTH,
+    DOOR, FLOOR, FURNITURE, GRASS, HOUSE, RNG, ROAD, REGION_GATE, SIGHT,
+    WALKABLE, WORLD_W, WORLD_H, DUNGEON_W, DUNGEON_H, DUNGEON_DEPTH,
 )
 from dungeon import generate_dungeon  # noqa: E402
-from mechanics import reachable_from  # noqa: E402
+from mechanics import compute_visible, reachable_from  # noqa: E402
 from worldgen import build_village, generate_world  # noqa: E402
 from regions import REGIONS, generate_region  # noqa: E402
 from village_constants import CITY_GUARD_PROFESSIONS  # noqa: E402
+from capital_layout import CAPITAL_START, CORE_ORIGIN  # noqa: E402
 
 
 def test_village_houses_never_overwrite_existing_roads():
@@ -132,7 +133,25 @@ def test_capital_is_a_dense_city_with_specialist_npcs():
     assert city.grid[gate_y][gate_x] == REGION_GATE
     assert target_region == "heartlands"
     assert city.grid[target_entry[1]][target_entry[0]] in WALKABLE
+    expected_city_start = (
+        CORE_ORIGIN.x + CAPITAL_START.x,
+        CORE_ORIGIN.y + CAPITAL_START.y,
+    )
+    assert city.player_start == expected_city_start
     assert city.grid[city.player_start[1]][city.player_start[0]] == ROAD
+
+    plaza_npcs = [
+        entity for entity in city.entities
+        if getattr(entity, "city_district", None) == "plaza"
+    ]
+    assert len(plaza_npcs) == 12
+    assert all(city.grid[entity.y][entity.x] == ROAD for entity in plaza_npcs)
+    visible_cells = compute_visible(city.grid, *city.player_start, SIGHT)
+    visible_npcs = [
+        entity for entity in city.entities
+        if (entity.x, entity.y) in visible_cells
+    ]
+    assert len(visible_npcs) >= 8
 
     # City blocks contain many walkable interiors and continuous paved streets.
     house_cells = sum(tile == HOUSE for row in city.grid for tile in row)
