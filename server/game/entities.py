@@ -17,6 +17,7 @@ class Entity:
         self.village = -1
         self.tier = 1
         self.reach = reach
+        self.concealed = False
 
         # Память и текущее состояние ИИ. Значения сохраняются вместе с сущностью.
         self.ai_state = 'idle'
@@ -160,7 +161,7 @@ def spawn(x, y, ch):
 
 class Level:
     def __init__(self, name, grid, depth=0, is_dungeon=False,
-                 biomes=None, villages=None):
+                 biomes=None, villages=None, region_id='heartlands'):
         self.name = name
         self.grid = grid
         self.depth = depth
@@ -178,6 +179,9 @@ class Level:
         self.down_stair = None
         self.cave_pos = None
         self.player_start = None
+        self.region_id = region_id
+        self.region_name = name
+        self.exits = {}
         self.h = len(grid)
         self.w = len(grid[0]) if grid else 0
 

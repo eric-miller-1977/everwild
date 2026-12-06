@@ -19,6 +19,13 @@ TILE_COLORS = {
     "dungeon_floor": (76, 77, 75), "mountain_rock": (59, 69, 65),
     "dungeon_wall": (43, 50, 56), "house_wall": (150, 104, 66),
     "forest_floor": (57, 91, 57), "path": (164, 126, 83),
+    "region_gate": (127, 125, 163), "snow": (205, 224, 231),
+    "snow_tree": (80, 120, 130), "ice": (118, 184, 202),
+    "sand": (218, 190, 128), "dune": (192, 157, 96),
+    "desert_rock": (145, 103, 67), "mud": (91, 91, 62),
+    "swamp_water": (45, 83, 76), "reeds": (97, 117, 65),
+    "swamp_tree": (49, 76, 54), "snow_path": (164, 190, 197),
+    "sand_path": (159, 119, 68), "mud_path": (113, 91, 61),
 }
 
 NPC_SPRITES = {
@@ -28,6 +35,12 @@ NPC_SPRITES = {
     "herder": "npc_herder",
     "trader": "npc_trader",
     "resident": "npc_resident",
+    "north_hunter": "npc_north_hunter",
+    "north_trader": "npc_north_trader",
+    "desert_guide": "npc_desert_guide",
+    "desert_trader": "npc_desert_trader",
+    "swamp_herbalist": "npc_swamp_herbalist",
+    "swamp_fisher": "npc_swamp_fisher",
 }
 
 
@@ -61,6 +74,12 @@ def _draw_person(image: pygame.Surface, role: str) -> None:
         "bandit": ((74, 67, 65), (36, 37, 43), (186, 132, 92), (28, 28, 33)),
         "goblin": ((67, 133, 76), (83, 62, 48), (87, 46, 39), (45, 49, 33)),
         "goblin_king": ((70, 112, 76), (104, 45, 48), (205, 164, 63), (44, 36, 33)),
+        "north_hunter": ((111, 145, 157), (54, 83, 99), (215, 195, 164), (62, 69, 70)),
+        "north_trader": ((148, 111, 83), (83, 63, 51), (226, 193, 153), (118, 103, 82)),
+        "desert_guide": ((190, 143, 75), (113, 78, 43), (190, 142, 96), (66, 48, 35)),
+        "desert_trader": ((163, 111, 53), (91, 58, 34), (202, 149, 97), (49, 41, 33)),
+        "swamp_herbalist": ((87, 113, 72), (48, 71, 54), (190, 151, 105), (65, 58, 42)),
+        "swamp_fisher": ((79, 112, 114), (43, 70, 76), (194, 154, 112), (61, 54, 43)),
     }
     tunic, shade, skin, hair = palettes[role]
     p = lambda color, x, y, w=1, h=1: pygame.draw.rect(
@@ -726,13 +745,198 @@ def _draw_held_item(image: pygame.Surface, item_id: str) -> None:
         line(metal_light, (11, 2), (14, 2))
 
 
+
+def _draw_region_tile(image: pygame.Surface, kind: str, variant: int = 0) -> None:
+    """Distinct 16×16 pixel-art terrain for the new climate regions."""
+    p = lambda color, x, y, w=1, h=1: pygame.draw.rect(image, color, (x, y, w, h))
+    if kind == "snow":
+        image.fill((211, 229, 235))
+        for x, y in ((2, 3), (11, 5), (6, 12), (14, 14)):
+            p((235, 244, 244), x, y, 2, 1)
+        p((180, 208, 219), 1, 9, 3, 1)
+    elif kind == "snow_tree":
+        image.fill((201, 222, 229))
+        pygame.draw.ellipse(image, (150, 179, 188), (1, 10, 14, 5))
+        p((105, 75, 51), 7, 10, 3, 6)
+        for y, width in ((1, 4), (4, 7), (8, 10)):
+            left = 8 - width
+            pygame.draw.polygon(image, (36, 83, 82), [
+                (8, y), (left, y + 5), (16 - left, y + 5),
+            ])
+            pygame.draw.polygon(image, (224, 239, 240), [
+                (8, y), (left + 1, y + 4), (8, y + 3),
+                (15 - left, y + 4),
+            ])
+    elif kind == "ice":
+        image.fill((119, 185, 203))
+        pygame.draw.polygon(image, (169, 218, 228), [(1, 2), (7, 1), (5, 5), (2, 7)])
+        pygame.draw.line(image, (218, 240, 241), (3, 4), (9, 11), 1)
+        pygame.draw.line(image, (218, 240, 241), (9, 11), (13, 8), 1)
+        pygame.draw.line(image, (78, 145, 170), (7, 1), (8, 6), 1)
+    elif kind == "sand":
+        image.fill((220, 193, 133))
+        for x, y in ((2, 4), (9, 2), (13, 9), (5, 13), (11, 14)):
+            p((184, 148, 91), x, y)
+            p((241, 219, 165), x + 1, y)
+    elif kind == "dune":
+        image.fill((211, 176, 112))
+        pygame.draw.arc(image, (244, 218, 157), (-3, 1, 22, 18), 0.15, 2.9, 2)
+        pygame.draw.arc(image, (166, 127, 74), (1, 5, 20, 14), 3.0, 6.1, 1)
+        p((238, 210, 150), 2 + variant % 5, 6, 2, 1)
+    elif kind == "desert_rock":
+        image.fill((215, 185, 126))
+        pygame.draw.polygon(image, (115, 82, 57), [(1, 13), (3, 5), (7, 2), (13, 5), (15, 14)])
+        pygame.draw.polygon(image, (168, 119, 73), [(3, 12), (5, 5), (8, 4), (12, 7), (13, 13)])
+        pygame.draw.line(image, (225, 179, 109), (5, 6), (8, 4), 1)
+    elif kind == "mud":
+        image.fill((106, 99, 68))
+        for x, y in ((2, 3), (10, 5), (5, 12), (13, 13)):
+            pygame.draw.ellipse(image, (74, 76, 54), (x, y, 3, 2))
+        pygame.draw.line(image, (136, 120, 78), (1, 8), (6, 7), 1)
+    elif kind == "swamp_water":
+        image.fill((39, 78, 70))
+        pygame.draw.ellipse(image, (58, 112, 94), (2, 3, 11, 7))
+        pygame.draw.line(image, (116, 151, 105), (4, 5), (8, 5), 1)
+        pygame.draw.line(image, (83, 130, 106), (8, 12), (14, 12), 1)
+        p((156, 159, 111), 12, 3)
+    elif kind == "reeds":
+        image.fill((91, 99, 61))
+        for x, h in ((3, 9), (7, 12), (11, 8), (14, 11)):
+            pygame.draw.line(image, (43, 81, 49), (x, 15), (x - 1, 15 - h), 2)
+            p((151, 145, 83), x - 1, 15 - h, 2, 2)
+        pygame.draw.ellipse(image, (63, 79, 52), (1, 12, 14, 4))
+    elif kind == "swamp_tree":
+        image.fill((87, 99, 66))
+        pygame.draw.ellipse(image, (43, 75, 49), (1, 2, 14, 11))
+        pygame.draw.line(image, (73, 54, 37), (8, 7), (6, 15), 4)
+        pygame.draw.line(image, (73, 54, 37), (8, 9), (13, 4), 2)
+        pygame.draw.line(image, (73, 54, 37), (7, 10), (2, 5), 2)
+        pygame.draw.line(image, (124, 151, 79), (3, 3), (7, 5), 2)
+        p((154, 160, 96), 12, 2, 2, 3)
+    elif kind == "region_gate":
+        image.fill((69, 77, 76))
+        pygame.draw.rect(image, (36, 45, 50), (2, 2, 12, 13))
+        pygame.draw.rect(image, (124, 110, 92), (3, 1, 3, 15))
+        pygame.draw.rect(image, (124, 110, 92), (10, 1, 3, 15))
+        pygame.draw.arc(image, (189, 171, 127), (3, -1, 10, 12), 0, 3.14, 2)
+        pygame.draw.ellipse(image, (100, 163, 178), (6, 5, 4, 6))
+        p((207, 220, 174), 7, 7, 2, 2)
+    elif kind in ("snow_path", "sand_path", "mud_path"):
+        base = {"snow_path": (174, 199, 207),
+                "sand_path": (167, 126, 73),
+                "mud_path": (121, 99, 67)}[kind]
+        image.fill(base)
+        edge = {"snow_path": (214, 231, 233),
+                "sand_path": (223, 191, 127),
+                "mud_path": (157, 131, 88)}[kind]
+        pygame.draw.line(image, edge, (0, 5), (15, 5), 2)
+        pygame.draw.line(image, edge, (0, 11), (15, 11), 1)
+        for x, y in ((3, 2), (9, 8), (13, 14)):
+            p((104, 91, 67), x, y)
+
+
+def _draw_regional_creature(image: pygame.Surface, species: str) -> None:
+    """Compact silhouettes for creatures unique to the arctic, desert and swamp."""
+    dark = (42, 42, 35)
+    if species == "polar_bear":
+        pygame.draw.ellipse(image, (37, 51, 55, 90), (1, 12, 14, 4))
+        pygame.draw.ellipse(image, (225, 233, 225), (2, 6, 12, 8))
+        pygame.draw.ellipse(image, (241, 246, 238), (9, 3, 6, 6))
+        pygame.draw.circle(image, (235, 241, 234), (11, 3), 2)
+        pygame.draw.circle(image, (235, 241, 234), (14, 3), 2)
+        pygame.draw.circle(image, dark, (14, 6), 1)
+        for x in (4, 10):
+            pygame.draw.rect(image, (190, 205, 204), (x, 12, 3, 3))
+    elif species == "arctic_wolf":
+        pygame.draw.ellipse(image, (47, 60, 65, 90), (1, 12, 14, 4))
+        pygame.draw.polygon(image, (190, 207, 211), [(1, 8), (5, 4), (11, 5), (15, 9), (11, 13), (4, 12)])
+        pygame.draw.polygon(image, (227, 236, 236), [(9, 5), (12, 2), (15, 5), (15, 10)])
+        pygame.draw.polygon(image, (229, 235, 229), [(13, 8), (16, 8), (14, 11)])
+        pygame.draw.line(image, (99, 125, 134), (3, 8), (0, 5), 2)
+        pygame.draw.circle(image, dark, (13, 7), 1)
+    elif species == "snow_fox":
+        pygame.draw.ellipse(image, (51, 62, 66, 80), (1, 12, 13, 4))
+        pygame.draw.ellipse(image, (232, 237, 229), (2, 7, 10, 6))
+        pygame.draw.ellipse(image, (247, 247, 236), (9, 4, 6, 6))
+        pygame.draw.polygon(image, (193, 204, 205), [(10, 5), (9, 1), (12, 4)])
+        pygame.draw.polygon(image, (193, 204, 205), [(13, 5), (15, 2), (15, 6)])
+        pygame.draw.ellipse(image, (245, 245, 230), (0, 7, 5, 5))
+        pygame.draw.circle(image, dark, (13, 7), 1)
+    elif species == "reindeer":
+        pygame.draw.ellipse(image, (66, 52, 38, 90), (1, 12, 14, 4))
+        pygame.draw.ellipse(image, (139, 94, 55), (2, 7, 10, 6))
+        pygame.draw.ellipse(image, (166, 119, 73), (9, 4, 5, 6))
+        pygame.draw.line(image, (104, 69, 42), (11, 4), (9, 0), 1)
+        pygame.draw.line(image, (104, 69, 42), (11, 3), (14, 1), 1)
+        pygame.draw.line(image, (104, 69, 42), (12, 3), (15, 4), 1)
+        pygame.draw.circle(image, dark, (13, 7), 1)
+    elif species == "scorpion":
+        pygame.draw.ellipse(image, (95, 54, 36), (5, 7, 7, 5))
+        pygame.draw.circle(image, (130, 67, 42), (8, 9), 3)
+        for x in (4, 11):
+            pygame.draw.line(image, (109, 57, 39), (x, 9), (1 if x < 8 else 15, 6), 2)
+            pygame.draw.circle(image, (176, 91, 48), (1 if x < 8 else 15, 6), 2)
+        pygame.draw.line(image, (135, 66, 42), (10, 7), (13, 3), 2)
+        pygame.draw.line(image, (135, 66, 42), (13, 3), (11, 1), 2)
+        pygame.draw.circle(image, (198, 59, 40), (11, 1), 2)
+        for x in (6, 10):
+            pygame.draw.line(image, dark, (x, 11), (x - 3, 14), 1)
+    elif species == "hyena":
+        pygame.draw.ellipse(image, (70, 51, 34, 90), (1, 12, 14, 4))
+        pygame.draw.ellipse(image, (172, 130, 73), (2, 6, 12, 7))
+        pygame.draw.polygon(image, (91, 70, 49), [(5, 6), (8, 2), (12, 5), (11, 11)])
+        pygame.draw.ellipse(image, (193, 151, 86), (10, 5, 5, 6))
+        pygame.draw.circle(image, dark, (14, 7), 1)
+        for x, y in ((4, 9), (7, 11), (10, 8)):
+            pygame.draw.circle(image, (105, 79, 52), (x, y), 1)
+    elif species == "desert_lizard":
+        pygame.draw.ellipse(image, (82, 80, 54, 90), (1, 12, 14, 4))
+        pygame.draw.ellipse(image, (132, 127, 78), (2, 6, 12, 6))
+        pygame.draw.polygon(image, (164, 151, 83), [(9, 6), (13, 3), (16, 5), (14, 9)])
+        pygame.draw.line(image, (96, 101, 63), (3, 9), (0, 13), 2)
+        pygame.draw.line(image, (96, 101, 63), (11, 10), (14, 14), 2)
+        for x in (5, 8, 11):
+            pygame.draw.circle(image, (198, 172, 101), (x, 7 + (x % 2)), 1)
+        pygame.draw.circle(image, dark, (14, 6), 1)
+    elif species == "crocodile":
+        pygame.draw.ellipse(image, (34, 63, 52, 100), (0, 12, 16, 4))
+        pygame.draw.polygon(image, (77, 112, 68), [(1, 8), (6, 5), (12, 6), (16, 9), (12, 12), (4, 12)])
+        pygame.draw.polygon(image, (121, 143, 78), [(9, 6), (14, 5), (16, 8), (12, 9)])
+        pygame.draw.line(image, (47, 78, 57), (2, 9), (0, 5), 2)
+        pygame.draw.line(image, (47, 78, 57), (5, 11), (3, 14), 2)
+        pygame.draw.line(image, (47, 78, 57), (11, 11), (13, 14), 2)
+        pygame.draw.circle(image, (220, 195, 87), (13, 7), 1)
+    elif species == "swamp_turtle":
+        pygame.draw.ellipse(image, (43, 67, 48, 95), (1, 12, 14, 4))
+        pygame.draw.ellipse(image, (76, 111, 66), (2, 5, 12, 9))
+        pygame.draw.ellipse(image, (121, 128, 70), (4, 4, 8, 8))
+        pygame.draw.line(image, (70, 91, 53), (8, 4), (8, 12), 1)
+        pygame.draw.line(image, (70, 91, 53), (4, 8), (12, 8), 1)
+        pygame.draw.ellipse(image, (141, 148, 84), (11, 7, 4, 4))
+        for x, y in ((3, 12), (10, 12), (3, 5), (10, 5)):
+            pygame.draw.rect(image, (84, 116, 63), (x, y, 2, 2))
+    elif species == "giant_snake":
+        pygame.draw.arc(image, (45, 83, 58), (1, 3, 14, 12), 0.2, 5.9, 4)
+        pygame.draw.arc(image, (117, 137, 68), (3, 5, 10, 8), 0.2, 5.9, 2)
+        pygame.draw.ellipse(image, (74, 112, 61), (10, 3, 5, 5))
+        pygame.draw.circle(image, (220, 192, 78), (13, 5), 1)
+        pygame.draw.line(image, (173, 61, 51), (15, 7), (16, 9), 1)
+    else:
+        pygame.draw.ellipse(image, (26, 50, 42, 100), (0, 12, 16, 4))
+        pygame.draw.polygon(image, (43, 73, 55), [(1, 12), (2, 5), (5, 3), (7, 6), (9, 2), (14, 5), (15, 13)])
+        pygame.draw.ellipse(image, (71, 104, 63), (4, 5, 8, 8))
+        pygame.draw.circle(image, (220, 202, 98), (6, 7), 1)
+        pygame.draw.circle(image, (220, 202, 98), (11, 7), 1)
+        pygame.draw.polygon(image, (30, 43, 35), [(4, 10), (8, 13), (12, 10), (10, 14)])
+
+
 def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surface:
     image = pygame.Surface((16, 16), pygame.SRCALPHA)
     p = lambda color, x, y, w=1, h=1: pygame.draw.rect(image, color, (x, y, w, h))
 
     if kind in ("player", *NPC_SPRITES.values(), "npc_resident",
                 "npc_farmer", "npc_herder", "npc_trader", "npc_guard",
-                "entity_b", "entity_g", "entity_G"):
+                "entity_b", "entity_g", "entity_G", "entity_A"):
         role = {
             "player": "player",
             "npc_resident": "npc_resident",
@@ -741,6 +945,13 @@ def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surfac
             "npc_trader": "npc_trader",
             "npc_guard": "npc_guard",
             "npc_elder": "npc_elder",
+            "npc_north_hunter": "north_hunter",
+            "npc_north_trader": "north_trader",
+            "npc_desert_guide": "desert_guide",
+            "npc_desert_trader": "desert_trader",
+            "npc_swamp_herbalist": "swamp_herbalist",
+            "npc_swamp_fisher": "swamp_fisher",
+            "entity_A": "bandit",
             "entity_b": "bandit",
             "entity_g": "goblin",
             "entity_G": "goblin_king",
@@ -771,8 +982,23 @@ def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surfac
             "entity_c": "cow", "entity_o": "sheep", "entity_h": "chicken",
             "entity_k": "rabbit", "entity_d": "deer", "entity_e": "fox",
             "entity_p": "boar", "entity_z": "bear", "entity_s": "snake",
+            "entity_B": "polar_bear", "entity_W": "arctic_wolf",
+            "entity_F": "snow_fox", "entity_R": "reindeer",
+            "entity_Q": "scorpion", "entity_Y": "hyena",
+            "entity_L": "desert_lizard", "entity_K": "crocodile",
+            "entity_T": "swamp_turtle", "entity_V": "giant_snake",
+            "entity_X": "swamp_horror",
         }.get(kind, "unknown")
-        _draw_animal(image, species)
+        if species in {"polar_bear", "arctic_wolf", "snow_fox", "reindeer",
+                       "scorpion", "hyena", "desert_lizard", "crocodile",
+                       "swamp_turtle", "giant_snake", "swamp_horror"}:
+            _draw_regional_creature(image, species)
+        else:
+            _draw_animal(image, species)
+    elif kind in {"region_gate", "snow", "snow_tree", "ice", "sand", "dune",
+                  "desert_rock", "mud", "swamp_water", "reeds", "swamp_tree",
+                  "snow_path", "sand_path", "mud_path"}:
+        _draw_region_tile(image, kind, variant)
     elif kind == "grass":
         _draw_grass(image, variant)
     elif kind == "tree":

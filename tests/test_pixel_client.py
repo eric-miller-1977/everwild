@@ -2185,3 +2185,18 @@ def test_o_opens_journal_without_conflicting_with_hjkl_movement():
     game.handle_key(event)
 
     assert opened == [True]
+
+
+
+def test_map_decoder_accepts_extended_region_tile_ids():
+    state = {
+        "level": {"region_id": "swamp"},
+        "view": {"x0": 7, "y0": 9, "rows": ["pZ"]},
+    }
+
+    _level, cells = PixelGame._map_data(state)
+
+    assert cells == [
+        (7, 9, 15, "visible"),
+        (8, 9, 25, "remembered"),
+    ]

@@ -1,6 +1,6 @@
 """Генерация поверхности мира, деревень и населения."""
 from config import (CAVE, DOOR, FIELD, FLOOR, FOREST, GRASS, HOUSE, MOUNTAIN,
-                    RNG, ROAD, ROCK, STAIRS_DOWN, TREE, WATER, WORLD_H, WORLD_W)
+                    RNG, ROAD, ROCK, REGION_GATE, STAIRS_DOWN, TREE, WATER, WORLD_H, WORLD_W)
 from entities import Level, spawn
 from mechanics import reachable_from
 
@@ -210,6 +210,19 @@ def generate_world():
     for y in range(WORLD_H):
         grid[y][0] = grid[y][WORLD_W - 1] = ROCK
 
+    # Three permanent border passages connect the heartlands to distinct regions.
+    center = WORLD_W // 2
+    grid[0][center] = REGION_GATE
+    for y in range(1, 10):
+        grid[y][center] = ROAD
+    grid[WORLD_H - 1][center] = REGION_GATE
+    for y in range(WORLD_H - 10, WORLD_H - 1):
+        grid[y][center] = ROAD
+    side = WORLD_H // 2
+    grid[side][WORLD_W - 1] = REGION_GATE
+    for x in range(WORLD_W - 10, WORLD_W - 1):
+        grid[side][x] = ROAD
+
     start = villages[0][:2]
     reach = reachable_from(grid, start)
 
@@ -231,7 +244,13 @@ def generate_world():
     entities = populate_world(grid, biomes, villages, reach, start)
 
     lvl = Level(name='Мир', grid=grid, is_dungeon=False,
-                biomes=biomes, villages=villages)
+                biomes=biomes, villages=villages, region_id='heartlands')
+    lvl.region_name = 'Родные земли'
+    lvl.exits = {
+        (center, 0): ('frostlands', (center, WORLD_H - 2)),
+        (WORLD_W - 1, side): ('desert', (1, side)),
+        (center, WORLD_H - 1): ('swamp', (center, 1)),
+    }
     lvl.entities = entities
     lvl.cave_pos = cave_pos
     lvl.player_start = start
