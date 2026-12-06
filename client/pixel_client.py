@@ -355,6 +355,7 @@ class PixelGame:
 
         surface.fill(MAP_BG)
         surface.set_clip(previous_clip.clip(viewport))
+        water_animation_frame = int(time.monotonic() * 2) % 2
         for wx, wy, tile_id, visible in cells:
             px, py = self._cell_screen_pos(wx, wy, x0, y0, offset_x, offset_y)
             tile_key = TILE_NAMES.get(tile_id, "grass")
@@ -363,8 +364,8 @@ class PixelGame:
             variant = (
                 (wx * 73856093) ^ (wy * 19349663) ^ (tile_id * 83492791)
             ) & 3
-            water_frame = int(time.monotonic() * 2) % 2 if tile_key == "water" else 0
-            surface.blit(self._sprite(tile_key, water_frame, variant), (px, py))
+            tile_frame = water_animation_frame if tile_key == "water" else 0
+            surface.blit(self._sprite(tile_key, tile_frame, variant), (px, py))
             if not visible:
                 shade = pygame.Surface((TILE_SIZE, TILE_SIZE), pygame.SRCALPHA)
                 shade.fill((8, 12, 20, 145))
