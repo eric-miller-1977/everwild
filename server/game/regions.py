@@ -5,6 +5,7 @@ from config import (
     WALKABLE, WATER, WORLD_H, WORLD_W, RNG,
 )
 from entities import Level, spawn
+from village_constants import CITY_GUARD_PROFESSIONS
 from capital_layout import (
     CORE_BUILDING_CLEARANCE, CORE_ORIGIN, CORE_SIZE, MARKET_STALLS,
     build_capital_core,
@@ -160,6 +161,18 @@ def _populate_city(level):
     RNG.shuffle(candidates)
     occupied = {entry}
 
+    def reserve_activity_cell(origin, min_distance=5, max_distance=22):
+        """Reserve a nearby road cell for a resident's home or daily activity."""
+        ox, oy = origin
+        for index, cell in enumerate(candidates):
+            distance = abs(cell[0] - ox) + abs(cell[1] - oy)
+            if (min_distance <= distance <= max_distance
+                    and cell not in occupied):
+                destination = candidates.pop(index)
+                occupied.add(destination)
+                return destination
+        return origin
+
     def add(name, job, role, *, char="v", shop_category=None, elder=False,
             position=None):
         if position is None:
@@ -179,9 +192,30 @@ def _populate_city(level):
         entity.profession = job
         entity.profession_name = role
         entity.village = 2
-        entity.home_pos = (x, y)
-        entity.work_pos = (x, y)
-        entity.schedule_target = (x, y)
+        spawn_position = (x, y)
+        if job in CITY_GUARD_PROFESSIONS:
+            route = []
+            for _ in range(3):
+                waypoint = reserve_activity_cell(
+                    spawn_position, min_distance=4, max_distance=12,
+                )
+                if waypoint != spawn_position and waypoint not in route:
+                    route.append(waypoint)
+            entity.patrol_route = route or [spawn_position]
+            entity.home_pos = spawn_position
+            entity.work_pos = entity.patrol_route[0]
+        elif shop_category:
+            # Vendors remain at their stalls during business hours.
+            entity.home_pos = reserve_activity_cell(
+                spawn_position, min_distance=5, max_distance=24,
+            )
+            entity.work_pos = spawn_position
+        else:
+            entity.home_pos = spawn_position
+            entity.work_pos = reserve_activity_cell(
+                spawn_position, min_distance=6, max_distance=24,
+            )
+        entity.schedule_target = spawn_position
         if shop_category:
             entity.current_task = "торгует на рынке"
         elif job in {"city_guard", "city_captain", "city_gate_guard"}:
