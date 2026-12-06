@@ -1234,6 +1234,15 @@ def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surfac
     elif kind.startswith("city_path_"):
         edge_mask = int(kind.rsplit("_", 1)[1]) & 15
         _draw_city_path(image, edge_mask, variant)
+    elif kind == "city_floor":
+        image.fill((91, 70, 51))
+        plank_y = (2, 7, 12)[variant % 3]
+        pygame.draw.rect(image, (135, 96, 62), (1, plank_y, 14, 4))
+        pygame.draw.line(image, (170, 129, 84), (2, plank_y + 1), (13, plank_y + 1), 1)
+        pygame.draw.line(image, (68, 51, 40), (1, plank_y + 3), (14, plank_y + 3), 1)
+        for x in (5, 11):
+            pygame.draw.line(image, (82, 59, 42), (x, plank_y), (x, plank_y + 3), 1)
+        image.set_at(((3 + variant * 3) % 15, 14), (166, 124, 79))
     elif kind.startswith("path_"):
         edge_mask = int(kind.rsplit("_", 1)[1]) & 15
         _draw_path(image, edge_mask, variant)
