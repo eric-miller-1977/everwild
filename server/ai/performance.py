@@ -263,14 +263,13 @@ class PathfindingBudget:
                     break
                 previous = cell
             valid = valid and previous == goal
-            if valid:
-            else:
+            if not valid:
                 self._cache.pop(key, None)
                 path = None
 
         if path is None:
             if self.requests >= self.max_requests:
-                    return None
+                return None
             path = list(self._bfs_path(
                 grid, start, goal, blocked, max_dist=max_dist,
             ) or ())
