@@ -59,6 +59,7 @@ TILE_NAMES = {
     15: "region_gate", 16: "snow", 17: "snow_tree", 18: "ice",
     19: "sand", 20: "dune", 21: "desert_rock", 22: "mud",
     23: "swamp_water", 24: "reeds", 25: "swamp_tree",
+    26: "low_object",
 }
 
 
@@ -377,21 +378,26 @@ class PixelGame:
 
     @staticmethod
     def _map_data(state):
-        """Decode lower-case visible tiles and upper-case remembered tiles."""
+        """Decode visible and remembered tile glyphs from the current tile table."""
         level = state.get("level", {})
         view = state.get("view", {})
         x0, y0 = int(view.get("x0", 0)), int(view.get("y0", 0))
         cells = []
+        encoded_tiles = {}
+        for tile_id in TILE_NAMES:
+            encoded_tiles[chr(ord("a") + tile_id)] = (tile_id, "visible")
+            encoded_tiles[chr(ord("A") + tile_id)] = (tile_id, "remembered")
         for row_index, row in enumerate(view.get("rows", [])):
             wy = y0 + row_index
             for col_index, char in enumerate(row):
                 if char == " ":
                     continue
+                decoded = encoded_tiles.get(char)
+                if decoded is None:
+                    continue
                 wx = x0 + col_index
-                status = "visible" if char.islower() else "remembered"
-                tile_id = ord(char.lower()) - ord("a")
-                if 0 <= tile_id <= 25:
-                    cells.append((wx, wy, tile_id, status))
+                tile_id, status = decoded
+                cells.append((wx, wy, tile_id, status))
         return level, cells
 
     @staticmethod

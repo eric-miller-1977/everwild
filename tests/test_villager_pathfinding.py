@@ -343,3 +343,31 @@ def test_villager_path_queries_use_the_per_tick_budget(monkeypatch):
     assert len(created) == 1
     assert created[0].requests <= created[0].max_requests
     assert created[0].requests > 0
+
+
+
+def test_city_merchants_keep_the_market_task_during_opening_phases():
+    roles = (
+        "city_weapon_merchant", "city_armor_merchant",
+        "city_food_merchant", "city_material_merchant",
+        "city_tool_merchant", "city_general_merchant",
+    )
+    for role in roles:
+        merchant = SimpleNamespace(
+            profession=role,
+            home=(40, 20),
+            home_pos=(40, 20),
+            work_pos=(40, 20),
+        )
+        assert village_sim._schedule_for(merchant, "dawn", 10) == (
+            "торгует на рынке", (40, 20),
+        )
+        assert village_sim._schedule_for(merchant, "day", 60) == (
+            "торгует на рынке", (40, 20),
+        )
+        assert village_sim._schedule_for(merchant, "evening", 200) == (
+            "возвращается домой", (40, 20),
+        )
+        assert village_sim._schedule_for(merchant, "night", 250) == (
+            "спит", (40, 20),
+        )
