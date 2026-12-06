@@ -27,6 +27,10 @@ PROFESSION_NAMES = {
     'trader': 'Торговец',
     'resident': 'Житель',
 }
+CITY_GUARD_PROFESSIONS = frozenset({
+    'city_guard', 'city_captain', 'city_gate_guard',
+})
+
 PROFESSION_TASKS = {
     'elder': 'управляет деревней',
     'guard': 'охраняет деревню',
