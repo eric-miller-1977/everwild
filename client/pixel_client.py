@@ -137,6 +137,9 @@ class PixelGame:
         self.sprites = {}
         # Visual-only movement history; server snapshots remain authoritative.
         self._movement_tracks = {}
+        self.facing_angle = 45.0
+        self.action_animation = None
+        self._held_sprite_cache = {}
         self.screen = None
         self._targeting_source = None
         self._targeting_cache = None
@@ -465,6 +468,10 @@ class PixelGame:
             animation_key = self._entity_animation_key(other, "player", index)
             frame = self._movement_frame(animation_key, ox, oy)
             surface.blit(self._sprite("player", frame), (px, py))
+            self._draw_held_equipment(
+                surface, px, py, other.get("weapon") or other.get("tool"),
+                float(other.get("facing_angle", 45.0)),
+            )
 
         if x0 <= player_x < x0 + view_w and y0 <= player_y < y0 + view_h:
             px, py = self._cell_screen_pos(player_x, player_y, x0, y0, offset_x, offset_y)
@@ -485,6 +492,13 @@ class PixelGame:
         self._draw_world_overlays(
             surface, state, x0, y0, offset_x, offset_y, view_w, view_h,
         )
+        if x0 <= player_x < x0 + view_w and y0 <= player_y < y0 + view_h:
+            player_px, player_py = self._cell_screen_pos(
+                player_x, player_y, x0, y0, offset_x, offset_y,
+            )
+            self._draw_player_feedback(
+                surface, me, player_px, player_py,
+            )
         surface.set_clip(previous_clip)
         return base_offset_y + map_h
 
@@ -795,9 +809,99 @@ class PixelGame:
     def _fire(self):
         if self.aim_angle is None:
             return
-        self.last_angle = self.aim_angle
-        self.net.send(t="attack", angle=round(self.aim_angle, 2))
+        angle = float(self.aim_angle)
+        self.last_angle = angle
+        me = (self.state or {}).get("me", {})
+        weapon_id = me.get("weapon")
+        weapon = ITEMS.get(weapon_id, {})
+        animation = "shoot" if weapon.get("ammo") else "melee"
+        self._start_action_animation(angle, animation, item_id=weapon_id)
+        self.net.send(t="attack", angle=round(angle, 2))
         self.aim_angle = None
+
+    def _start_action_animation(self, angle, kind, *, item_id=None, now=None):
+        """Start a brief visual-only swing, shot or tool-use animation."""
+        now = time.monotonic() if now is None else float(now)
+        duration = {"shoot": 0.22, "melee": 0.34, "tool": 0.32}.get(kind, 0.30)
+        self.facing_angle = float(angle) % 360
+        self.action_animation = {
+            "kind": kind,
+            "item_id": item_id,
+            "angle": self.facing_angle,
+            "started_at": now,
+            "duration": duration,
+        }
+
+    def _draw_held_equipment(self, surface, px, py, item_id, angle=45.0):
+        """Draw the equipped 16x16 item sprite rotated toward the facing direction."""
+        if not item_id:
+            return
+        direction = int(round(float(angle) / 15.0)) % 24
+        cache = getattr(self, "_held_sprite_cache", None)
+        if cache is None:
+            cache = self._held_sprite_cache = {}
+        key = (str(item_id), direction)
+        sprite = cache.get(key)
+        if sprite is None:
+            base = self._sprite(f"held_{item_id}")
+            sprite = pygame.transform.rotate(base, -(direction * 15))
+            cache[key] = sprite
+        radians = math.radians(direction * 15)
+        center = (
+            px + TILE_SIZE // 2 + round(math.cos(radians) * 5),
+            py + TILE_SIZE // 2 + round(math.sin(radians) * 5),
+        )
+        surface.blit(sprite, sprite.get_rect(center=center))
+
+    def _draw_player_feedback(self, surface, me, px, py, now=None):
+        """Draw the current loadout plus an expiring local action effect."""
+        now = time.monotonic() if now is None else float(now)
+        animation = getattr(self, "action_animation", None)
+        progress = 0.0
+        if animation is not None:
+            duration = max(0.001, float(animation.get("duration", 0.30)))
+            elapsed = max(0.0, now - float(animation.get("started_at", now)))
+            if elapsed >= duration:
+                self.action_animation = None
+                animation = None
+            else:
+                progress = elapsed / duration
+
+        item_id = me.get("weapon") or me.get("tool")
+        if animation and animation.get("kind") == "tool":
+            item_id = me.get("tool") or item_id
+        angle = animation.get("angle") if animation else getattr(self, "facing_angle", 45.0)
+        self._draw_held_equipment(surface, px, py, item_id, angle)
+
+        if animation is None:
+            return
+        center = (px + TILE_SIZE // 2, py + TILE_SIZE // 2)
+        radians = math.radians(float(animation.get("angle", angle)))
+        dx, dy = math.cos(radians), math.sin(radians)
+        if animation.get("kind") == "shoot":
+            muzzle = (round(center[0] + dx * 11), round(center[1] + dy * 11))
+            trail = 7 + round(5 * progress)
+            end = (round(muzzle[0] + dx * trail), round(muzzle[1] + dy * trail))
+            pygame.draw.line(surface, (244, 169, 74), muzzle, end, 3)
+            pygame.draw.line(surface, (255, 232, 155), muzzle, end, 1)
+            pygame.draw.circle(surface, (255, 241, 184), muzzle, max(1, 3 - round(progress * 2)))
+            pygame.draw.circle(surface, (239, 126, 52), muzzle, 4, 1)
+            return
+
+        # A short, bright arc sweeps across the facing direction. Tool swings
+        # use a cooler steel glint while swords and axes use a warm blade flash.
+        sweep = -52 + 104 * min(1.0, progress * 1.35)
+        color = (204, 190, 151) if animation.get("kind") == "tool" else (247, 210, 126)
+        highlight = (243, 230, 190) if animation.get("kind") == "tool" else (255, 239, 184)
+        for spread in (-13, 0, 13):
+            theta = math.radians(float(animation.get("angle", angle)) + sweep + spread)
+            vx, vy = math.cos(theta), math.sin(theta)
+            start = (round(center[0] + vx * 8), round(center[1] + vy * 8))
+            end = (round(center[0] + vx * 21), round(center[1] + vy * 21))
+            pygame.draw.line(surface, color, start, end, 3 if spread == 0 else 2)
+            if spread == 0:
+                inner = (round(center[0] + vx * 10), round(center[1] + vy * 10))
+                pygame.draw.line(surface, highlight, inner, end, 1)
 
     def _open_chat(self):
         self.chat = ""
@@ -831,6 +935,7 @@ class PixelGame:
             return
 
         previous_direction = self._held_move_direction()
+        self.facing_angle = math.degrees(math.atan2(direction[1], direction[0])) % 360
         self.held_move_keys[key] = direction
         if direction != previous_direction:
             self._send_move(direction)
@@ -904,6 +1009,12 @@ class PixelGame:
                 action, self.pending_action = self.pending_action, None
                 dx, dy = direction
                 self.net.send(t=action, dx=dx, dy=dy)
+                if action == "tool":
+                    me = (self.state or {}).get("me", {})
+                    angle = math.degrees(math.atan2(dy, dx)) % 360
+                    self._start_action_animation(
+                        angle, "tool", item_id=me.get("tool"),
+                    )
             return
 
         if direction:

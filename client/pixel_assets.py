@@ -86,9 +86,6 @@ def _draw_person(image: pygame.Surface, role: str) -> None:
 
     if role == "player":
         p((60, 111, 174), 5, 7, 6, 2)
-        p((213, 220, 217), 12, 7, 1, 6)
-        p((213, 220, 217), 11, 6, 3, 1)
-        p((108, 74, 48), 12, 12, 2, 2)
     elif role == "npc_resident":
         p((183, 121, 82), 6, 1, 4, 1)
         p((236, 198, 138), 5, 8, 1, 2)
@@ -651,6 +648,84 @@ def _draw_fence(image: pygame.Surface, edge_mask: int, variant: int = 0,
         pygame.draw.rect(image, highlight, (10, 8, 2, 2))
 
 
+
+def _draw_held_item(image: pygame.Surface, item_id: str) -> None:
+    """Draw a compact top-down weapon/tool silhouette pointing to the right."""
+    dark = (65, 48, 39)
+    wood = (126, 79, 48)
+    wood_light = (190, 137, 79)
+    metal = (151, 165, 164)
+    metal_light = (224, 231, 216)
+    gold = (224, 181, 83)
+
+    def line(color, start, end, width=1):
+        pygame.draw.line(image, color, start, end, width)
+
+    if item_id in ("sword", "king_blade"):
+        blade = gold if item_id == "king_blade" else metal
+        shine = (255, 226, 139) if item_id == "king_blade" else metal_light
+        pygame.draw.rect(image, dark, (2, 7, 4, 3))
+        pygame.draw.rect(image, wood, (3, 7, 3, 2))
+        pygame.draw.rect(image, gold, (6, 5, 2, 7))
+        pygame.draw.polygon(image, blade, [(7, 6), (13, 6), (16, 8), (13, 10), (7, 10)])
+        line(shine, (8, 7), (13, 7))
+    elif item_id in ("axe", "hatchet"):
+        line(wood, (3, 13), (12, 4), 2)
+        line(wood_light, (4, 12), (11, 4), 1)
+        pygame.draw.polygon(image, metal, [(9, 3), (14, 2), (15, 5), (13, 9), (9, 7)])
+        line(metal_light, (11, 4), (14, 3))
+    elif item_id == "hammer":
+        line(wood, (3, 13), (11, 5), 2)
+        pygame.draw.rect(image, dark, (9, 2, 6, 5))
+        pygame.draw.rect(image, metal, (9, 2, 5, 3))
+        line(metal_light, (10, 3), (13, 3))
+    elif item_id == "spear":
+        line(dark, (1, 9), (13, 9), 3)
+        line(wood_light, (2, 8), (13, 8), 1)
+        pygame.draw.polygon(image, metal, [(12, 5), (16, 8), (12, 11), (13, 8)])
+        line(metal_light, (13, 7), (15, 8))
+    elif item_id == "bow":
+        pygame.draw.lines(image, dark, False, [(4, 1), (9, 3), (12, 8), (9, 13), (4, 15)], 3)
+        pygame.draw.lines(image, wood, False, [(4, 1), (9, 3), (12, 8), (9, 13), (4, 15)], 2)
+        line(metal_light, (4, 1), (4, 15))
+        line((220, 214, 184), (4, 8), (12, 8))
+        pygame.draw.rect(image, wood_light, (8, 7, 3, 2))
+    elif item_id == "crossbow":
+        line(dark, (2, 8), (14, 8), 4)
+        line(wood, (3, 8), (13, 8), 2)
+        line(metal, (8, 3), (14, 8), 2)
+        line(metal, (14, 8), (8, 13), 2)
+        line(metal_light, (8, 3), (8, 13))
+        line(wood_light, (8, 7), (13, 7))
+    elif item_id == "stone_weapon":
+        line(wood, (3, 10), (10, 6), 2)
+        pygame.draw.polygon(image, (133, 139, 133), [(9, 4), (13, 4), (15, 7), (13, 10), (9, 9)])
+        pygame.draw.line(image, (199, 202, 190), (10, 5), (13, 5), 1)
+    elif item_id == "pickaxe":
+        line(dark, (4, 13), (12, 4), 3)
+        line(wood_light, (5, 12), (12, 4), 1)
+        line(metal, (7, 3), (15, 4), 3)
+        line(metal_light, (9, 3), (14, 3))
+        pygame.draw.polygon(image, metal, [(7, 3), (9, 1), (11, 3), (8, 5)])
+    elif item_id == "shovel":
+        line(dark, (3, 13), (12, 4), 3)
+        line(wood_light, (4, 12), (11, 4), 1)
+        pygame.draw.polygon(image, metal, [(10, 2), (15, 3), (14, 8), (11, 7)])
+        line(metal_light, (11, 3), (14, 4))
+    elif item_id == "rake":
+        line(dark, (3, 13), (12, 4), 3)
+        line(wood_light, (4, 12), (11, 4), 1)
+        line(metal, (9, 2), (15, 7), 2)
+        for x, y in ((10, 2), (12, 3), (14, 5), (15, 7)):
+            pygame.draw.rect(image, metal_light, (x, y, 1, 2))
+    else:
+        # Any future tool still gets a recognisable wooden shaft and metal head.
+        line(dark, (3, 13), (12, 4), 3)
+        line(wood_light, (4, 12), (11, 4), 1)
+        pygame.draw.rect(image, metal, (10, 2, 5, 3))
+        line(metal_light, (11, 2), (14, 2))
+
+
 def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surface:
     image = pygame.Surface((16, 16), pygame.SRCALPHA)
     p = lambda color, x, y, w=1, h=1: pygame.draw.rect(image, color, (x, y, w, h))
@@ -671,6 +746,8 @@ def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surfac
             "entity_G": "goblin_king",
         }[kind]
         _draw_person(image, role)
+    elif kind.startswith("held_"):
+        _draw_held_item(image, kind[5:])
     elif kind == "elder":
         _draw_person(image, "npc_elder")
     elif kind == "entity_caravan":
