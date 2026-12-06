@@ -150,6 +150,7 @@ def test_move_automatically_uses_matching_tool_and_enters_cleared_tile(
     level.grid[3][4] = resource_tile
     session.player.inventory.add(tool_id, 1)
     session.player.equipped_tool = tool_id
+    session.vis_cache = (level, 3, 3, {(3, 3)})
 
     # Make resource yields deterministic for both mining and chopping.
     monkeypatch.setattr(server_module.RNG, "random", lambda: 0.0)
@@ -161,10 +162,11 @@ def test_move_automatically_uses_matching_tool_and_enters_cleared_tile(
     assert (session.player.x, session.player.y) == (4, 3)
     assert session.player.inventory.count(resource_id) == 2
     assert session.vis_cache is None
-    assert any(resource_id in line.lower() or (
-        "скалу киркой" in line.lower() if tool_id == "pickaxe"
-        else "дерево" in line.lower()
-    ) for line in session.view["log"])
+    expected_message = (
+        "Ты разбиваешь скалу киркой"
+        if tool_id == "pickaxe" else "Ты срубаешь дерево"
+    )
+    assert any(expected_message in line for line in session.view["log"])
 
 
 @pytest.mark.parametrize(
