@@ -1,4 +1,4 @@
-"""Generation and routing for the arctic, desert and marsh regions."""
+"""Generation and routing for the arctic, desert, marsh and capital regions."""
 from config import (
     DESERT_ROCK, DUNE, GRASS, ICE, MUD, REGION_GATE, REEDS, ROCK, SAND,
     SNOW, SNOW_TREE, SWAMP_TREE, SWAMP_WATER, WALKABLE, WATER, WORLD_H,
