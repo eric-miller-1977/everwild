@@ -178,6 +178,9 @@ class Level:
         self.down_stair = None
         self.cave_pos = None
         self.player_start = None
+        self.region_id = 'heartlands'
+        self.region_name = name
+        self.exits = {}
         self.h = len(grid)
         self.w = len(grid[0]) if grid else 0
 
