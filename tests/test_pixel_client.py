@@ -433,3 +433,40 @@ def test_walk_sprite_frames_are_distinct_and_keep_pixel_art_dimensions():
     assert pygame.image.tostring(idle, "RGBA") != pygame.image.tostring(
         walking, "RGBA"
     )
+
+
+
+def test_camera_eases_world_scroll_for_single_tile_movement():
+    game = object.__new__(PixelGame)
+    tile = 28
+    map_w, map_h = 40 * tile, 24 * tile
+
+    start_x, start_y = game._camera_position(10, 10, map_w, map_h, now=1.0)
+    target_x = (11 + 0.5) * tile - map_w / 2
+    target_y = (10 + 0.5) * tile - map_h / 2
+
+    mid_x, mid_y = game._camera_position(11, 10, map_w, map_h, now=1.05)
+    later_x, later_y = game._camera_position(11, 10, map_w, map_h, now=1.15)
+
+    assert start_x < mid_x < later_x < target_x
+    assert mid_y == later_y == start_y == target_y
+
+
+def test_camera_snaps_after_large_discontinuity_and_resets_on_viewport_resize():
+    game = object.__new__(PixelGame)
+    tile = 28
+    map_w, map_h = 40 * tile, 24 * tile
+
+    game._camera_position(10, 10, map_w, map_h, now=1.0)
+    teleported_x, teleported_y = game._camera_position(
+        20, 10, map_w, map_h, now=1.05,
+    )
+    expected_x = (20 + 0.5) * tile - map_w / 2
+    expected_y = (10 + 0.5) * tile - map_h / 2
+    assert (teleported_x, teleported_y) == (expected_x, expected_y)
+
+    resized_x, resized_y = game._camera_position(
+        20, 10, map_w - tile, map_h, now=1.10,
+    )
+    assert resized_x == (20 + 0.5) * tile - (map_w - tile) / 2
+    assert resized_y == expected_y
