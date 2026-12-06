@@ -470,3 +470,55 @@ def test_camera_snaps_after_large_discontinuity_and_resets_on_viewport_resize():
     )
     assert resized_x == (20 + 0.5) * tile - (map_w - tile) / 2
     assert resized_y == expected_y
+
+
+
+def test_camera_clamps_smoothly_at_world_edges():
+    game = object.__new__(PixelGame)
+    tile = 28
+    map_w, map_h = 20 * tile, 12 * tile
+    world_w, world_h = 60, 40
+
+    # Start away from the edge and ease toward the left/top boundary.
+    game._camera_position(
+        10, 10, map_w, map_h, now=1.0,
+        world_w=world_w, world_h=world_h,
+    )
+    near_edge_x, near_edge_y = game._camera_position(
+        0, 0, map_w, map_h, now=1.1,
+        world_w=world_w, world_h=world_h,
+    )
+    assert near_edge_x > 0
+    assert near_edge_y > 0
+
+    # After enough time, camera reaches the boundary but never crosses it.
+    edge_x, edge_y = game._camera_position(
+        0, 0, map_w, map_h, now=3.0,
+        world_w=world_w, world_h=world_h,
+    )
+    assert abs(edge_x) < 0.01
+    assert abs(edge_y) < 0.01
+
+    # Moving along the boundary moves the player within the viewport;
+    # the camera remains clamped and does not expose out-of-world space.
+    still_x, still_y = game._camera_position(
+        1, 1, map_w, map_h, now=3.2,
+        world_w=world_w, world_h=world_h,
+    )
+    assert still_x == edge_x
+    assert still_y == edge_y
+
+
+def test_camera_centers_levels_smaller_than_viewport():
+    game = object.__new__(PixelGame)
+    tile = 28
+    map_w, map_h = 40 * tile, 24 * tile
+    world_w, world_h = 12, 8
+
+    camera_x, camera_y = game._camera_position(
+        5, 4, map_w, map_h, now=1.0,
+        world_w=world_w, world_h=world_h,
+    )
+
+    assert camera_x == (world_w * tile - map_w) / 2
+    assert camera_y == (world_h * tile - map_h) / 2
