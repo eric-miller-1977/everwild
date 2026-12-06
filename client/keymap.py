@@ -30,7 +30,7 @@ HOTKEYS = {
     "skills": "B",
     "livestock": "M",
     "manual_aim": "Shift+F",
-    "pending_actions": "G/Z/N",
+    "pending_actions": "G: инструмент / Z: посев-сбор / N: удобрение",
     "chat": "Enter",
     "pause": "Esc/Space",
     "side_panels": "Tab/1/2",
@@ -79,7 +79,7 @@ def pygame_hud_controls():
         f"{HOTKEYS['manual_aim']}: прицел · {HOTKEYS['inventory']}: рюкзак · "
         f"{HOTKEYS['crafting']}: ремесло · {HOTKEYS['skills']}: навыки · "
         f"{HOTKEYS['livestock']}: ферма",
-        f"{HOTKEYS['pending_actions']} → {HOTKEYS['action_directions']}: инструмент/поле · "
+        f"{HOTKEYS['pending_actions']} · цель: {HOTKEYS['action_directions']} · "
         f"{HOTKEYS['wait']}: пропуск · {HOTKEYS['respawn']}: возрождение · "
         f"{HOTKEYS['chat']}: чат · {HOTKEYS['pause']}: меню · "
         f"{HOTKEYS['side_panels']}: панели · {HOTKEYS['journal']}: журнал · "
