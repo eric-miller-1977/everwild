@@ -256,13 +256,7 @@ def _aim_input_game(state):
     return game
 
 
-def _press_f(game):
-    game.handle_key(SimpleNamespace(
-        type=pygame.KEYDOWN, key=pygame.K_f, unicode="f", mod=0,
-    ))
-
-
-def test_f_locks_the_selected_hostile_and_attacks_immediately():
+def test_auto_attack_acquires_the_nearest_hostile_without_a_keypress():
     state = _aim_test_state("sword", [
         {"id": "enemy:g:Training Goblin:2:1",
          "x": 2, "y": 1, "ch": "g", "name": "Training Goblin",
@@ -270,7 +264,7 @@ def test_f_locks_the_selected_hostile_and_attacks_immediately():
     ])
     game = _aim_input_game(state)
 
-    _press_f(game)
+    game.update_auto_attack(now=10.0)
 
     assert game.aim_angle is None
     assert game.auto_attack["target_id"] == "enemy:g:Training Goblin:2:1"
@@ -289,18 +283,22 @@ def test_f_locks_the_selected_hostile_and_attacks_immediately():
           "att": "hostile", "hp": 8}],  # outside sword reach
         [{"x": 2, "y": 1, "ch": "g", "kind": "enemy",
           "att": "neutral", "hp": 8}],  # nearby, but not hostile
+        [{"x": 2, "y": 1, "ch": "l", "kind": "livestock",
+          "att": "hostile", "hp": 8}],  # livestock is never an auto-attack target
+        [{"x": 2, "y": 1, "ch": "g", "kind": "enemy",
+          "att": "hostile", "owner": "player", "hp": 8}],
     ],
 )
-def test_f_does_nothing_when_there_is_no_attackable_enemy(entities):
+def test_auto_attack_waits_when_there_is_no_attackable_enemy(entities):
     game = _aim_input_game(_aim_test_state("sword", entities))
 
-    _press_f(game)
+    game.update_auto_attack(now=10.0)
 
-    assert game.aim_angle is None
+    assert game.auto_attack is None
     assert game.net.commands == []
 
 
-def test_f_does_nothing_when_target_is_in_range_but_blocked_by_terrain():
+def test_auto_attack_does_not_target_an_enemy_blocked_by_terrain():
     state = _aim_test_state("bow", [
         {"x": 4, "y": 2, "ch": "g", "kind": "enemy",
          "att": "hostile", "hp": 8},
@@ -312,10 +310,32 @@ def test_f_does_nothing_when_target_is_in_range_but_blocked_by_terrain():
     state["view"]["rows"] = rows
     game = _aim_input_game(state)
 
-    _press_f(game)
+    game.update_auto_attack(now=10.0)
 
-    assert game.aim_angle is None
+    assert game.auto_attack is None
     assert game.net.commands == []
+
+
+def test_auto_attack_retargets_another_hostile_when_the_current_target_dies():
+    state = _aim_test_state("sword", [
+        {"id": "enemy:g:TargetA:2:1", "x": 2, "y": 1,
+         "ch": "g", "name": "TargetA", "kind": "enemy",
+         "att": "hostile", "hp": 8},
+        {"id": "enemy:g:TargetB:3:2", "x": 3, "y": 2,
+         "ch": "g", "name": "TargetB", "kind": "enemy",
+         "att": "hostile", "hp": 8},
+    ])
+    game = _aim_input_game(state)
+    game.update_auto_attack(now=10.0)
+    assert game.auto_attack["target_id"] == "enemy:g:TargetA:2:1"
+
+    game.auto_attack["pending_req_id"] = None
+    game.state = {**state, "entities": [state["entities"][1]]}
+    game._targeting_source = None
+    game.update_auto_attack(now=10.6)
+
+    assert game.auto_attack["target_id"] == "enemy:g:TargetB:3:2"
+    assert len(game.net.commands) == 2
 
 
 def test_enemy_health_bar_visibility_matches_original_and_selected_target():
@@ -366,7 +386,6 @@ def test_draw_world_overlays_unpacks_original_two_value_aim_preview():
          "att": "hostile", "hp": 8, "maxhp": 8},
     ])
     game.aim_angle = 0
-    game.show_range = False
     game.pending_action = None
     surface = pygame.Surface((12 * 28, 5 * 28))
 
@@ -377,6 +396,49 @@ def test_draw_world_overlays_unpacks_original_two_value_aim_preview():
         x0=0, y0=0, offset_x=0, offset_y=0,
         view_w=12, view_h=5,
     )
+
+
+
+def test_weapon_radius_is_hidden_normally_and_visible_during_manual_aim(monkeypatch):
+    import pixel_client
+
+    game = object.__new__(PixelGame)
+    game.state = _aim_test_state("bow", [])
+    game.aim_angle = None
+    game.pending_action = None
+    surface = pygame.Surface((12 * 28, 5 * 28))
+    ring_calls = []
+    monkeypatch.setattr(
+        pixel_client, "game_reach_ring",
+        lambda _state: ring_calls.append(True) or {(2, 2)},
+    )
+
+    game._draw_world_overlays(
+        surface, game.state,
+        x0=0, y0=0, offset_x=0, offset_y=0,
+        view_w=12, view_h=5,
+    )
+    assert ring_calls == []
+
+    game.aim_angle = 0
+    game._draw_world_overlays(
+        surface, game.state,
+        x0=0, y0=0, offset_x=0, offset_y=0,
+        view_w=12, view_h=5,
+    )
+    assert ring_calls == [True]
+
+
+def test_v_no_longer_toggles_or_displays_the_weapon_radius():
+    game = _aim_input_game(_aim_test_state("bow", []))
+
+    game.handle_key(SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_v, unicode="v", mod=0,
+    ))
+
+    assert not hasattr(game, "show_range")
+    assert game.aim_angle is None
+    assert game.net.commands == []
 
 
 
@@ -712,25 +774,30 @@ def test_auto_attack_never_switches_to_another_enemy_when_locked_target_is_block
     assert len(game.net.commands) == 1
 
 
-def test_pressing_f_again_or_moving_cancels_auto_attack():
+def test_plain_f_does_not_toggle_auto_combat_and_movement_does_not_cancel_it():
     state = _aim_test_state("sword", [
         {"id": "enemy:g:TargetA:2:1", "x": 2, "y": 1,
          "ch": "g", "name": "TargetA", "kind": "enemy",
          "att": "hostile", "hp": 8},
     ])
     game = _aim_input_game(state)
-    _press_f(game)
-    assert game.auto_attack is not None
 
-    _press_f(game)
-    assert game.auto_attack is None
-
-    _press_f(game)
-    assert game.auto_attack is not None
     game.handle_key(SimpleNamespace(
-        type=pygame.KEYDOWN, key=pygame.K_RIGHT, unicode="", mod=0,
+        type=pygame.KEYDOWN, key=pygame.K_f, unicode="f", mod=0,
     ))
     assert game.auto_attack is None
+    assert game.net.commands == []
+
+    game.update_auto_attack(now=50.0)
+    assert game.auto_attack is not None
+
+    game.handle_key(SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_f, unicode="f", mod=0,
+    ))
+    assert game.auto_attack is not None
+
+    game._start_held_movement(pygame.K_RIGHT, (1, 0))
+    assert game.auto_attack is not None
 
 
 def test_auto_attack_waits_for_ack_and_respects_server_cooldown_response():
