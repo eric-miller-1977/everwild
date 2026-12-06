@@ -928,10 +928,13 @@ def _populate_city(level):
     # Reserve every spawn cell before building patrol routes so one pet
     # never chooses another pet's starting tile as a waypoint.
     occupied.update(plaza_pet_positions)
-    plaza_roads = [
-        (x, y) for x, y in visible_cells
-        if level.grid[y][x] == ROAD and (x, y) not in occupied
-    ]
+    plaza_roads = sorted(
+        (
+            (x, y) for x, y in visible_cells
+            if level.grid[y][x] == ROAD and (x, y) not in occupied
+        ),
+        key=lambda cell: (cell[1], cell[0]),
+    )
     for index, position in enumerate(plaza_pet_positions):
         is_cat = index % 2 == 0
         pet_char = "m" if is_cat else "j"
@@ -948,7 +951,13 @@ def _populate_city(level):
             ]
             if not choices:
                 break
-            waypoint = choices[0]
+            waypoint = min(
+                choices,
+                key=lambda cell: (
+                    abs(cell[0] - position[0]) + abs(cell[1] - position[1]),
+                    cell[1], cell[0],
+                ),
+            )
             route.append(waypoint)
             occupied.add(waypoint)
         if len(route) < 2:
@@ -967,7 +976,7 @@ def _populate_city(level):
         pet.patrol_route = route
         pet.schedule_target = position
         pet.current_task = "гуляет по площади"
-        pet.city_district = "plaza"
+        pet.city_district = "plaza_pet"
         level.entities.append(pet)
 
 
