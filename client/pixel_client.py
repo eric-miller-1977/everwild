@@ -23,7 +23,7 @@ import pygame
 from pixel_assets import entity_sprite_key, make_sprite
 from pixel_ui import ITEMS, PixelUI
 from keymap import (
-    HOTKEYS, direction_for_char, normalize_pygame_event,
+    HOTKEYS, MOVE_DIRECTIONS, direction_for_char, normalize_pygame_event,
     pygame_hud_controls,
 )
 
@@ -981,18 +981,15 @@ class PixelGame:
                     )
 
         if self.pending_action:
-            for dy in (-1, 0, 1):
-                for dx in (-1, 0, 1):
-                    if dx == 0 and dy == 0:
-                        continue
-                    tx, ty = px + dx, py + dy
-                    if x0 <= tx < x0 + view_w and y0 <= ty < y0 + view_h:
-                        rect = pygame.Rect(
-                            offset_x + (tx - x0) * TILE_SIZE + 2,
-                            offset_y + (ty - y0) * TILE_SIZE + 2,
-                            TILE_SIZE - 4, TILE_SIZE - 4,
-                        )
-                        pygame.draw.rect(surface, ACCENT, rect, 2, border_radius=4)
+            for dx, dy in MOVE_DIRECTIONS.values():
+                tx, ty = px + dx, py + dy
+                if x0 <= tx < x0 + view_w and y0 <= ty < y0 + view_h:
+                    rect = pygame.Rect(
+                        offset_x + (tx - x0) * TILE_SIZE + 2,
+                        offset_y + (ty - y0) * TILE_SIZE + 2,
+                        TILE_SIZE - 4, TILE_SIZE - 4,
+                    )
+                    pygame.draw.rect(surface, ACCENT, rect, 2, border_radius=4)
 
     def draw_hud(self, surface, map_bottom, state):
         h, w = surface.get_height(), surface.get_width()
@@ -1066,13 +1063,13 @@ class PixelGame:
             surface.blit(log_font.render(line[:180], True, self._log_color(line)),
                          (18, hud_y + 108 + i * 16))
 
-    def _direction(self, event, *, include_diagonals=False):
+    def _direction(self, event):
         char = getattr(event, "unicode", "") or ""
-        direction = direction_for_char(char, include_diagonals)
+        direction = direction_for_char(char)
         if direction is not None:
             return direction
         return direction_for_char(
-            pygame.key.name(event.key), include_diagonals,
+            pygame.key.name(event.key),
         )
 
     def _aim_rotation_step(self):
@@ -1415,9 +1412,7 @@ class PixelGame:
 
         key, char = normalize_pygame_event(event)
         lower = char.lower()
-        direction = self._direction(
-            event, include_diagonals=self.pending_action is not None,
-        )
+        direction = self._direction(event)
 
         if self.aim_angle is not None:
             if key in (pygame.K_ESCAPE, pygame.K_q, pygame.K_x) or lower in ("q", "x"):
@@ -1450,6 +1445,10 @@ class PixelGame:
             # Escape cancels; Q is intentionally unavailable until the
             # pending mode is cancelled so a stray key cannot close the game.
             if lower == HOTKEYS["quit"].lower():
+                return
+            # Former diagonal keys are intentionally inert while targeting.
+            # This keeps B/N from opening skills or switching the pending action.
+            if lower in ("y", "u", "b", "n"):
                 return
             # Other keys retain their normal shortcuts while the requested
             # direction remains pending.
@@ -1551,7 +1550,7 @@ class PixelGame:
             prompt = self.font.render("> " + self.chat + "▏", True, TEXT)
             self.screen.blit(prompt, (16, h - 34))
         if self.pending_action:
-            hint = f"Выбери направление для {self.pending_action.upper()} · HJKL/YUBN · Esc отмена"
+            hint = f"Выбери направление для {self.pending_action.upper()} · HJKL · Esc отмена"
             rendered = self.small_font.render(hint, True, ACCENT)
             self.screen.blit(rendered, (18, 8))
         if self.aim_angle is not None:
