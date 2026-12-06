@@ -2223,3 +2223,22 @@ def test_city_professions_resolve_to_distinct_pixel_sprites():
         sprites.add(key)
 
     assert len(sprites) == len(professions)
+
+
+
+@pytest.mark.parametrize(
+    ("category", "expected_actions"),
+    [
+        ("weapons", ("shop", "upgrade_weapon", "sell_meat")),
+        ("armor", ("shop", "upgrade_armor", "sell_meat")),
+        ("food", ("shop", "buy_potion", "sell_meat")),
+        ("materials", ("shop", "sell_meat")),
+        ("tools", ("shop", "sell_meat")),
+    ],
+)
+def test_city_trade_modal_only_offers_specialty_actions(category, expected_actions):
+    assert tuple(
+        action for action, _label in PixelUI._trade_options(
+            {"shop_category": category}
+        )
+    ) == expected_actions
