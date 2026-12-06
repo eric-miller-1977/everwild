@@ -1,4 +1,5 @@
 """Генерация поверхности мира, деревень и населения."""
+from collections import deque
 from config import (CAVE, DOOR, FIELD, FLOOR, FOREST, GRASS, HOUSE, MOUNTAIN,
                     RNG, ROAD, ROCK, REGION_GATE, STAIRS_DOWN, TREE, WATER, WORLD_H, WORLD_W)
 from entities import Level, spawn
@@ -81,6 +82,41 @@ def build_village(grid, v):
     if cx + 3 <= x1 and grid[cy][cx + 3] == GRASS:
         grid[cy][cx + 3] = WATER
 
+
+
+
+def _connect_exit_to_village(grid, portal_inside, villages):
+    """Carve a guaranteed walkable route from a border approach to a village."""
+    px, py = portal_inside
+    destination = min(
+        (village[:2] for village in villages),
+        key=lambda point: abs(point[0] - px) + abs(point[1] - py),
+    )
+    blocked = {HOUSE, DOOR, FLOOR}
+    queue = deque([portal_inside])
+    parent = {portal_inside: None}
+    while queue:
+        x, y = queue.popleft()
+        if (x, y) == destination:
+            break
+        for dx, dy in ((0, -1), (1, 0), (0, 1), (-1, 0)):
+            nx, ny = x + dx, y + dy
+            point = (nx, ny)
+            if (1 <= nx < WORLD_W - 1 and 1 <= ny < WORLD_H - 1
+                    and point not in parent and grid[ny][nx] not in blocked):
+                parent[point] = (x, y)
+                queue.append(point)
+
+    if destination not in parent:
+        return False
+
+    point = destination
+    while point is not None:
+        x, y = point
+        if grid[y][x] not in (HOUSE, DOOR, FLOOR):
+            grid[y][x] = ROAD
+        point = parent[point]
+    return True
 
 
 def _region_approach_cells():
@@ -241,6 +277,16 @@ def generate_world():
     grid[side][0] = REGION_GATE
     for x in range(1, 10):
         grid[side][x] = ROAD
+
+    # Every passage gets a route to the nearest settlement before population
+    # and the cave entrance are generated. Buildings are treated as obstacles.
+    for portal_inside in (
+        (center, 9),
+        (center, WORLD_H - 10),
+        (WORLD_W - 10, side),
+        (9, side),
+    ):
+        _connect_exit_to_village(grid, portal_inside, villages)
 
     start = villages[0][:2]
     reach = reachable_from(grid, start)
