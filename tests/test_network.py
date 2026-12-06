@@ -81,7 +81,6 @@ def test_entity_snapshot_exposes_stable_identity_when_target_moves():
         target_x, target_y, "g", "Target identity test", 10, (1, 1),
         kind="enemy",
     )
-    target.attitude = "hostile"
     session.level.entities.append(target)
 
     first = game.build_state(session)
