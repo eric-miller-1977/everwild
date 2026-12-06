@@ -1311,7 +1311,7 @@ class GameServer:
                         step = path_budget.cached_step(
                             m, grid, (m.x, m.y), occupied, walkable,
                         )
-                        if step:
+                        if step and id(m) not in dialogue_npc_ids:
                             occupied.discard((m.x, m.y))
                             m.x += step[0]
                             m.y += step[1]
