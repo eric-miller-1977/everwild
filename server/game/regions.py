@@ -900,10 +900,6 @@ def _populate_city(level):
         if level.grid[y][x] == ROAD
         and (x, y) not in occupied
         and 2 <= max(abs(x - px), abs(y - py)) <= 7
-        and all(
-            max(abs(x - entity.x), abs(y - entity.y)) >= 2
-            for entity in level.entities if entity.hp > 0
-        )
     ]
     plaza_pet_candidates.sort(
         key=lambda cell: (
@@ -912,14 +908,39 @@ def _populate_city(level):
         )
     )
     plaza_pet_positions = []
-    for position in plaza_pet_candidates:
-        if all(
-            max(abs(position[0] - other[0]), abs(position[1] - other[1])) >= 3
-            for other in plaza_pet_positions
-        ):
-            plaza_pet_positions.append(position)
-        if len(plaza_pet_positions) == 4:
-            break
+    while plaza_pet_candidates and len(plaza_pet_positions) < 4:
+        if not plaza_pet_positions:
+            chosen = plaza_pet_candidates[0]
+        else:
+            spaced = [
+                cell for cell in plaza_pet_candidates
+                if min(
+                    max(abs(cell[0] - other[0]), abs(cell[1] - other[1]))
+                    for other in plaza_pet_positions
+                ) >= 3
+            ]
+            if not spaced:
+                spaced = [
+                    cell for cell in plaza_pet_candidates
+                    if min(
+                        max(abs(cell[0] - other[0]), abs(cell[1] - other[1]))
+                        for other in plaza_pet_positions
+                    ) >= 2
+                ]
+            pool = spaced or plaza_pet_candidates
+            chosen = max(
+                pool,
+                key=lambda cell: (
+                    min(
+                        max(abs(cell[0] - other[0]), abs(cell[1] - other[1]))
+                        for other in plaza_pet_positions
+                    ),
+                    -(abs(cell[0] - px) + abs(cell[1] - py)),
+                    -cell[1], -cell[0],
+                ),
+            )
+        plaza_pet_positions.append(chosen)
+        plaza_pet_candidates.remove(chosen)
     if len(plaza_pet_positions) < 4:
         raise ValueError(
             "Esterholm's starting square has too few free visible cells for city pets"
