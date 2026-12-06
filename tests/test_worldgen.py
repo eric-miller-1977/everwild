@@ -213,6 +213,12 @@ def test_capital_is_a_dense_city_with_specialist_npcs():
     assert all(core_buildings[name]["room_count"] == 2 for name in (
         "town_hall", "barracks", "tavern", "forge",
     ))
+    assert all(
+        building["room_count"] == 2
+        for building in city.city_buildings
+        if building["kind"] == "civic"
+        and building["width"] >= 14 and building["height"] >= 14
+    )
 
     pets = [entity for entity in city.entities if entity.profession == "city_pet"]
     assert {pet.char for pet in pets} >= {"m", "j"}
