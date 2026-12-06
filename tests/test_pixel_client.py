@@ -135,6 +135,18 @@ def test_client_game_support_modules_are_package_scoped():
     assert sys.modules.get("mechanics") is not client_mechanics
 
 
+def test_client_config_mirrors_server_low_object_tile_semantics():
+    import game_support.config as client_config
+    import config as server_config
+
+    assert client_config.LOW_OBJECT == server_config.LOW_OBJECT == 26
+    assert client_config.GLYPH[26] == server_config.GLYPH[26] == "▪"
+    assert client_config.WALKABLE == server_config.WALKABLE
+    assert client_config.OPAQUE == server_config.OPAQUE
+    assert 26 not in client_config.WALKABLE
+    assert 26 not in client_config.OPAQUE
+
+
 def test_pixel_map_decoder_preserves_coordinates_and_fog_state():
     state = {
         "level": {"w": 20, "h": 20},
@@ -2207,7 +2219,7 @@ def test_o_opens_journal_without_conflicting_with_hjkl_movement():
 def test_map_decoder_accepts_extended_region_tile_ids():
     state = {
         "level": {"region_id": "swamp"},
-        "view": {"x0": 7, "y0": 9, "rows": ["pZ"]},
+        "view": {"x0": 7, "y0": 9, "rows": ["pZ{["]},
     }
 
     _level, cells = PixelGame._map_data(state)
@@ -2215,6 +2227,8 @@ def test_map_decoder_accepts_extended_region_tile_ids():
     assert cells == [
         (7, 9, 15, "visible"),
         (8, 9, 25, "remembered"),
+        (9, 9, 26, "visible"),
+        (10, 9, 26, "remembered"),
     ]
 
 
