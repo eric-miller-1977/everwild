@@ -136,12 +136,13 @@ def _append_core_building_records(building_records):
 
 
 def _add_interior_rooms(grid, building, entry):
-    """Create real, connected room zones with internal door openings."""
+    """Create connected, named room zones with internal door openings."""
     x, y = building["x"], building["y"]
     width, height = building["width"], building["height"]
     x1, x2 = x + 1, x + width - 2
     y1, y2 = y + 1, y + height - 2
     kind = building["kind"]
+    object_id = building.get("object_id")
     three_room_kinds = {"residential", "civic", "barracks", "tavern"}
     make_three = (
         kind in three_room_kinds
@@ -150,18 +151,6 @@ def _add_interior_rooms(grid, building, entry):
     make_two = kind in {
         "residential", "shop", "workshop", "civic", "barracks", "tavern",
     }
-
-    if not make_two:
-        building["room_count"] = 1
-        building["internal_doors"] = ()
-        building["rooms"] = [{
-            "id": 0, "name": "Общее помещение",
-            "bounds": (x1, y1, x2, y2),
-            "access": entry,
-        }]
-        return
-
-    vertical = building["door_side"] in ("north", "south")
     doors = []
 
     def paint_partition(axis, line, start, end, opening):
@@ -171,81 +160,210 @@ def _add_interior_rooms(grid, building, entry):
             if value == opening:
                 doors.append(cell)
 
-    if vertical:
+    if not make_two:
+        rooms = [{
+            "id": 0, "name": "Общее помещение",
+            "bounds": (x1, y1, x2, y2), "access": entry,
+        }]
+    elif object_id == "town_hall":
+        # Keep the clerk and the public interaction tile together in the
+        # entrance-side reception instead of cutting them off with a wall.
+        divider_y = y + height // 2
         divider_x = x + width // 2
+        paint_partition("horizontal", divider_y, x1, x2, entry[0])
         paint_partition(
-            "vertical", divider_x, y1, y2,
-            entry[1],
+            "vertical", divider_x, y1, divider_y - 1, divider_y - 1,
         )
+        rooms = [
+            {
+                "id": 0, "name": "Приёмная",
+                "bounds": (x1, divider_y + 1, x2, y2),
+                "access": (entry[0], divider_y + 1),
+            },
+            {
+                "id": 1, "name": "Зал совета",
+                "bounds": (x1, y1, divider_x - 1, divider_y - 1),
+                "access": (divider_x - 1, divider_y - 1),
+            },
+            {
+                "id": 2, "name": "Архив",
+                "bounds": (divider_x + 1, y1, x2, divider_y - 1),
+                "access": (divider_x + 1, divider_y - 1),
+            },
+        ]
+    elif object_id == "tavern":
+        # The tavern keeper stays beside the north entrance; the bar and
+        # kitchen occupy separate sides of the upper floor.
+        divider_y = y + height // 2
+        divider_x = x + width // 2 + 2
+        paint_partition("horizontal", divider_y, x1, x2, entry[0])
+        paint_partition(
+            "vertical", divider_x, y1, divider_y - 1, divider_y - 1,
+        )
+        rooms = [
+            {
+                "id": 0, "name": "Общий зал",
+                "bounds": (x1, y1, divider_x - 1, divider_y - 1),
+                "access": (divider_x - 1, divider_y - 1),
+            },
+            {
+                "id": 1, "name": "Кухня",
+                "bounds": (divider_x + 1, y1, x2, divider_y - 1),
+                "access": (divider_x + 1, divider_y - 1),
+            },
+            {
+                "id": 2, "name": "Комнаты постояльцев",
+                "bounds": (x1, divider_y + 1, x2, y2),
+                "access": (entry[0], divider_y + 1),
+            },
+        ]
+    elif building["door_side"] in ("north", "south"):
+        divider_x = x + width // 2
+        paint_partition("vertical", divider_x, y1, y2, entry[1])
         left_access = (divider_x - 1, entry[1])
         right_access = (divider_x + 1, entry[1])
         if make_three:
             divider_y = y + height // 2
-            right_opening_x = divider_x + 1
             paint_partition(
                 "horizontal", divider_y, divider_x + 1, x2,
-                right_opening_x,
+                divider_x + 1,
             )
-            first_access = (divider_x + 1, divider_y - 1)
-            second_access = (divider_x + 1, divider_y + 1)
             rooms = [
-                {"id": 0, "name": "Спальня",
-                 "bounds": (x1, y1, divider_x - 1, y2),
-                 "access": left_access},
-                {"id": 1, "name": "Кухня",
-                 "bounds": (divider_x + 1, y1, x2, divider_y - 1),
-                 "access": first_access},
-                {"id": 2, "name": "Гостиная",
-                 "bounds": (divider_x + 1, divider_y + 1, x2, y2),
-                 "access": second_access},
+                {
+                    "id": 0,
+                    "name": (
+                        "Спальня" if kind == "residential" else
+                        "Рабочий зал" if kind == "workshop" else
+                        "Казарма" if kind == "barracks" else
+                        "Основной зал"
+                    ),
+                    "bounds": (x1, y1, divider_x - 1, y2),
+                    "access": left_access,
+                },
+                {
+                    "id": 1,
+                    "name": (
+                        "Кухня" if kind == "residential" else
+                        "Склад" if kind == "workshop" else
+                        "Оружейная" if kind == "barracks" else
+                        "Подсобное помещение"
+                    ),
+                    "bounds": (divider_x + 1, y1, x2, divider_y - 1),
+                    "access": (divider_x + 1, divider_y - 1),
+                },
+                {
+                    "id": 2,
+                    "name": (
+                        "Гостиная" if kind == "residential" else
+                        "Отделка и сборка" if kind == "workshop" else
+                        "Комната отдыха" if kind == "barracks" else
+                        "Внутреннее помещение"
+                    ),
+                    "bounds": (divider_x + 1, divider_y + 1, x2, y2),
+                    "access": (divider_x + 1, divider_y + 1),
+                },
             ]
         else:
             rooms = [
-                {"id": 0, "name": "Торговый зал",
-                 "bounds": (x1, y1, divider_x - 1, y2),
-                 "access": left_access},
-                {"id": 1, "name": "Подсобка",
-                 "bounds": (divider_x + 1, y1, x2, y2),
-                 "access": right_access},
+                {
+                    "id": 0, "name": "Торговый зал",
+                    "bounds": (x1, y1, divider_x - 1, y2),
+                    "access": left_access,
+                },
+                {
+                    "id": 1, "name": "Подсобка",
+                    "bounds": (divider_x + 1, y1, x2, y2),
+                    "access": right_access,
+                },
             ]
     else:
         divider_y = y + height // 2
-        paint_partition(
-            "horizontal", divider_y, x1, x2,
-            entry[0],
-        )
+        paint_partition("horizontal", divider_y, x1, x2, entry[0])
         top_access = (entry[0], divider_y - 1)
         if make_three:
             divider_x = x + width // 2
-            lower_opening_y = divider_y + 1
             paint_partition(
                 "vertical", divider_x, divider_y + 1, y2,
-                lower_opening_y,
+                divider_y + 1,
             )
             rooms = [
-                {"id": 0, "name": "Главный зал",
-                 "bounds": (x1, y1, x2, divider_y - 1),
-                 "access": top_access},
-                {"id": 1, "name": "Рабочая комната",
-                 "bounds": (x1, divider_y + 1, divider_x - 1, y2),
-                 "access": (divider_x - 1, divider_y + 1)},
-                {"id": 2, "name": "Хранилище",
-                 "bounds": (divider_x + 1, divider_y + 1, x2, y2),
-                 "access": (divider_x + 1, divider_y + 1)},
+                {
+                    "id": 0,
+                    "name": (
+                        "Главный зал" if kind != "workshop" else "Кузница"
+                    ),
+                    "bounds": (x1, y1, x2, divider_y - 1),
+                    "access": top_access,
+                },
+                {
+                    "id": 1,
+                    "name": (
+                        "Кабинет" if kind == "civic" else
+                        "Мастерская" if kind == "workshop" else
+                        "Помещение персонала"
+                    ),
+                    "bounds": (x1, divider_y + 1, divider_x - 1, y2),
+                    "access": (divider_x - 1, divider_y + 1),
+                },
+                {
+                    "id": 2,
+                    "name": (
+                        "Хранилище" if kind in {"civic", "workshop"} else
+                        "Запасная комната"
+                    ),
+                    "bounds": (divider_x + 1, divider_y + 1, x2, y2),
+                    "access": (divider_x + 1, divider_y + 1),
+                },
             ]
         else:
             rooms = [
-                {"id": 0, "name": "Торговый зал",
-                 "bounds": (x1, y1, x2, divider_y - 1),
-                 "access": top_access},
-                {"id": 1, "name": "Склад",
-                 "bounds": (x1, divider_y + 1, x2, y2),
-                 "access": (entry[0], divider_y + 1)},
+                {
+                    "id": 0, "name": "Торговый зал",
+                    "bounds": (x1, y1, x2, divider_y - 1),
+                    "access": top_access,
+                },
+                {
+                    "id": 1, "name": "Склад",
+                    "bounds": (x1, divider_y + 1, x2, y2),
+                    "access": (entry[0], divider_y + 1),
+                },
             ]
 
     building["rooms"] = rooms
     building["room_count"] = len(rooms)
     building["internal_doors"] = tuple(doors)
+
+    # Reserve shortest floor corridors from the outer entrance to every room
+    # so furnishing never seals a doorway or strands an NPC.
+    walkways = set()
+    for room in rooms:
+        goal = room["access"]
+        queue = [entry]
+        parents = {entry: None}
+        index = 0
+        while index < len(queue) and goal not in parents:
+            cx, cy = queue[index]
+            index += 1
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                nxt = (cx + dx, cy + dy)
+                nx, ny = nxt
+                if nxt in parents:
+                    continue
+                if not (x < nx < x + width - 1 and y < ny < y + height - 1):
+                    continue
+                if grid[ny][nx] not in (FLOOR, DOOR):
+                    continue
+                parents[nxt] = (cx, cy)
+                queue.append(nxt)
+        if goal not in parents:
+            raise ValueError(
+                f"Unreachable room {room['name']} in city building {building['id']}"
+            )
+        cell = goal
+        while cell is not None:
+            walkways.add(cell)
+            cell = parents[cell]
+    building["walkway_cells"] = tuple(walkways)
 
 
 def _furnish_city_building(grid, building):
@@ -324,6 +442,7 @@ def _furnish_city_building(grid, building):
             for fx in range(x1, x2 + 1)
             if (fx, fy) not in protected
             and (fx, fy) != entry
+            and (fx, fy) not in building.get("walkway_cells", ())
             and grid[fy][fx] == FLOOR
         ]
         # Put large furniture against the far wall, away from the room entrance.
