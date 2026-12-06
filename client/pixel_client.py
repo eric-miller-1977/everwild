@@ -120,6 +120,7 @@ class PixelGame:
     ):
         self.name = name
         self.fullscreen = bool(fullscreen)
+        self.window_size = (1280, 820)
         self.net = Network(host, port, name)
         self.welcome = None
         self.state = None
@@ -138,6 +139,7 @@ class PixelGame:
         self.font = None
         self.small_font = None
         self.tiny_font = None
+        self.bold_tiny_font = None
         self.sprites = {}
         # Visual-only movement history; server snapshots remain authoritative.
         self._movement_tracks = {}
@@ -189,7 +191,7 @@ class PixelGame:
     def _log_color(value):
         """Map journal categories to the same semantic colors as curses."""
         line = str(value).lower()
-        if "[бой]" in line or "тебя: -" in line or "погибаешь" in line:
+        if line.startswith("!") or "[бой]" in line or "тебя: -" in line or "погибаешь" in line:
             return (235, 103, 89)
         if "новый уровень" in line or "победил" in line or "король" in line:
             return (112, 194, 213)
@@ -198,12 +200,24 @@ class PixelGame:
         if "задание" in line or "квест" in line:
             return (112, 194, 213)
         if any(word in line for word in (
-            "ты бьёшь", "оглушён", "киркой", "срубаешь дерево",
-            "перекапываешь", "посадил", "урожай собран", "созрела",
-            "поливаешь", "удобрил", "накормлено", "продукция готова",
+            "киркой", "срубаешь дерево", "перекапываешь", "посадил",
+            "урожай собран", "созрела", "поливаешь", "удобрил",
+            "накормлено", "продукция готова", "получено:",
         )):
+            return (133, 200, 119)
+        if "ты бьёшь" in line or "оглушён" in line:
             return (241, 190, 91)
         return TEXT
+
+    @staticmethod
+    def _log_bold(value):
+        """Match the curses journal's bold treatment for work/production events."""
+        line = str(value).lower()
+        return any(word in line for word in (
+            "киркой", "срубаешь дерево", "перекапываешь", "посадил",
+            "урожай собран", "созрела", "поливаешь", "удобрил",
+            "накормлено", "продукция готова", "получено:",
+        ))
 
     @staticmethod
     def _crop_sprite_key(crop):
@@ -212,7 +226,7 @@ class PixelGame:
         limit = max(1, int(crop.get("limit", 1)))
         if crop.get("ready") or growth >= limit:
             return "crop_mature"
-        if growth < max(1, limit // 3):
+        if growth < limit // 2:
             return "crop_young"
         return "crop_growing"
 
@@ -234,7 +248,7 @@ class PixelGame:
     def add_log(self, value):
         line = str(value)
         self.logs.append(line)
-        self.logs = self.logs[-8:]
+        self.logs = self.logs[-80:]
         sound_kind = self._sound_kind_for_log(line)
         if sound_kind:
             self._play_sound(sound_kind)
@@ -336,8 +350,13 @@ class PixelGame:
                     if kind == "error" else False
                 )
                 if message and not suppress:
-                    self.add_log(message)
-                    self.ui.notify(message)
+                    display_message = (
+                        f"! {message}"
+                        if kind == "error" and not message.startswith("!")
+                        else message
+                    )
+                    self.add_log(display_message)
+                    self.ui.notify(display_message)
             elif kind == "chat":
                 self.add_log(f'<{packet.get("from", "?")}> {packet.get("text", "")}')
             elif kind == "entity":
@@ -519,7 +538,7 @@ class PixelGame:
         view_w = max((len(row) for row in rows), default=1)
         view_h = max(1, len(rows))
         viewport_w = max(view_w, getattr(self, "viewport_tiles_w", view_w))
-        viewport_h = max(view_h, getattr(self, "viewport_tiles_h", view_h))
+        viewport_h = max(1, getattr(self, "viewport_tiles_h", view_h))
         x0, y0 = int(view.get("x0", 0)), int(view.get("y0", 0))
         map_w, map_h = viewport_w * TILE_SIZE, viewport_h * TILE_SIZE
         base_offset_x = max(0, (surface.get_width() - map_w) // 2)
@@ -682,6 +701,9 @@ class PixelGame:
         for index, other in enumerate(state.get("players", [])):
             ox, oy = int(other["x"]), int(other["y"])
             px, py = self._cell_screen_pos(ox, oy, x0, y0, offset_x, offset_y)
+            if int(other.get("hp", 1)) <= 0:
+                surface.blit(self._sprite("player_dead"), (px, py))
+                continue
             animation_key = self._entity_animation_key(other, "player", index)
             frame = self._movement_frame(animation_key, ox, oy)
             surface.blit(self._sprite("player", frame), (px, py))
@@ -744,7 +766,13 @@ class PixelGame:
         grid = [[0 for _ in range(width)] for _ in range(height)]
 
         _level, cells = self._map_data(state)
-        for x, y, tile_id, _visible in cells:
+        for x, y, tile_id, _status in cells:
+            if 0 <= x < width and 0 <= y < height:
+                grid[y][x] = tile_id
+        # The viewport's memory cache also contains previously explored
+        # cells outside the latest network slice. Keep them in local geometry
+        # previews instead of silently treating them as default grass.
+        for (x, y), tile_id in getattr(self, "_seen_tiles", {}).items():
             if 0 <= x < width and 0 <= y < height:
                 grid[y][x] = tile_id
 
@@ -1057,8 +1085,8 @@ class PixelGame:
 
     def draw_hud(self, surface, map_bottom, state):
         h, w = surface.get_height(), surface.get_width()
-        hud_y = min(map_bottom + 10, h - 132)
-        hud_h = max(132, h - hud_y)
+        hud_y = min(map_bottom + 10, h - 160)
+        hud_h = max(160, h - hud_y)
         pygame.draw.rect(surface, HUD_BG, (0, hud_y, w, hud_h))
         # Warm timber-and-brass frame, kept separate from the moving world.
         pygame.draw.line(surface, (157, 119, 65), (0, hud_y), (w, hud_y), 3)
@@ -1128,9 +1156,11 @@ class PixelGame:
         ping_text = self.small_font.render(ping_label, True, ping_color)
         surface.blit(ping_text, ping_text.get_rect(topright=(w - 20, hud_y + 12)))
 
-        for i, line in enumerate(self.logs[-2:]):
-            surface.blit(self.tiny_font.render(line[:180], True, self._log_color(line)),
-                         (18, hud_y + 120 + i * 16))
+        for i, line in enumerate(self.logs[-3:]):
+            bold_font = getattr(self, "bold_tiny_font", None)
+            log_font = bold_font if self._log_bold(line) and bold_font else self.tiny_font
+            surface.blit(log_font.render(line[:180], True, self._log_color(line)),
+                         (18, hud_y + 108 + i * 16))
 
     def _direction(self, event):
         if event.key in DIRECTION_KEYS:
@@ -1520,10 +1550,17 @@ class PixelGame:
         elif lower == "m":
             self.ui.open_livestock()
         elif key == pygame.K_f or lower in ("f", "а"):
-            if self.auto_attack is not None:
+            if getattr(event, "mod", 0) & pygame.KMOD_SHIFT:
+                self.cancel_auto_attack()
+                self.aim_angle = self._nearest_target_angle()
+                if self.aim_angle is None:
+                    self.aim_angle = float(getattr(self, "last_angle", 0.0)) % 360
+            elif self.auto_attack is not None:
                 self.cancel_auto_attack()
             else:
                 self._start_auto_attack()
+        elif lower == "o":
+            self.ui.open_journal()
         elif lower == "v":
             self.show_range = not self.show_range
             self.ui.notify("Радиус атаки: " + ("включён" if self.show_range else "выключен"))
@@ -1547,25 +1584,30 @@ class PixelGame:
             self.closed = True
 
     def toggle_fullscreen(self):
-        """Switch display mode without changing server simulation state."""
+        """Switch display mode while preserving the last user-sized window."""
+        if self.screen is not None and not self.fullscreen:
+            self.window_size = self.screen.get_size()
         self.fullscreen = not self.fullscreen
         if self.screen is not None:
-            self._set_display_mode()
+            self._set_display_mode(
+                None if self.fullscreen else self.window_size,
+            )
             self.resize_viewport(*self.screen.get_size())
         return self.fullscreen
 
     def resize_viewport(self, width: int, height: int):
         """Keep the server's transmitted tile window sized to the Pygame viewport."""
         visible_w = max(1, width // TILE_SIZE)
-        visible_h = max(1, (height - 155) // TILE_SIZE)
+        render_h = max(1, (height - 182) // TILE_SIZE)
+        server_visible_h = max(11, render_h)
         half_w = max(5, min(40, (visible_w - 1) // 2))
-        half_h = max(5, min(40, (visible_h - 1) // 2))
+        half_h = max(5, min(40, (server_visible_h - 1) // 2))
 
         # The server clips returned rows/columns at level borders. Keep the
         # client viewport at the requested size so the HUD does not move when
         # the visible world slice becomes smaller near an edge.
         self.viewport_tiles_w = half_w * 2 + 1
-        self.viewport_tiles_h = half_h * 2 + 1
+        self.viewport_tiles_h = min(half_h * 2 + 1, render_h)
         self.net.send(t="resize", half_w=half_w, half_h=half_h)
 
     def _set_display_mode(self, window_size=None):
@@ -1573,8 +1615,9 @@ class PixelGame:
         if self.fullscreen:
             self.screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
         else:
-            size = window_size or (1280, 820)
+            size = window_size or getattr(self, "window_size", (1280, 820))
             self.screen = pygame.display.set_mode(size, pygame.RESIZABLE)
+            self.window_size = self.screen.get_size()
         return self.screen
 
     def draw(self):
@@ -1587,7 +1630,6 @@ class PixelGame:
                                  (30, 76 + i * 24))
         else:
             map_bottom = self.draw_map(self.screen, self.state)
-            self._draw_hover_tooltip(self.screen, self.state)
             self.draw_hud(self.screen, map_bottom, self.state)
         if self.chat is not None:
             h = self.screen.get_height()
@@ -1603,12 +1645,16 @@ class PixelGame:
             rendered = self.small_font.render(hint, True, ACCENT)
             self.screen.blit(rendered, (18, 8))
         self.ui.draw(self.screen)
+        # Draw last so a tooltip near the map's lower edge remains above HUD.
+        self._draw_hover_tooltip(self.screen, self.state or {})
 
     def run(self):
         pygame.init()
         self.font = pygame.font.Font(None, 28)
         self.small_font = pygame.font.Font(None, 21)
         self.tiny_font = pygame.font.Font(None, 17)
+        self.bold_tiny_font = pygame.font.Font(None, 17)
+        self.bold_tiny_font.set_bold(True)
         self._setup_audio()
         self._set_display_mode()
         pygame.display.set_caption("Everwild — Pixel Client")
@@ -1626,7 +1672,13 @@ class PixelGame:
                         self._set_display_mode(event.size)
                         self.resize_viewport(*self.screen.get_size())
                     elif event.type == pygame.MOUSEMOTION:
-                        self.mouse_pos = event.pos
+                        width, height = self.screen.get_size()
+                        self.mouse_pos = (
+                            event.pos if 0 <= event.pos[0] < width
+                            and 0 <= event.pos[1] < height else None
+                        )
+                    elif event.type == pygame.WINDOWLEAVE:
+                        self.mouse_pos = None
                     elif event.type == pygame.MOUSEBUTTONDOWN or event.type == pygame.MOUSEWHEEL:
                         self.ui.handle_mouse(event)
                     elif event.type == pygame.TEXTINPUT and self.chat is not None:
@@ -1639,6 +1691,7 @@ class PixelGame:
                     elif event.type == pygame.WINDOWFOCUSLOST:
                         self.clear_held_movement()
                         self.cancel_auto_attack()
+                        self.mouse_pos = None
                 self.update_held_movement()
                 self.update_auto_attack()
                 self.draw()

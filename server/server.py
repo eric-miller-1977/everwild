@@ -222,6 +222,7 @@ class Session:
         self.writer = writer
         self.view = view
         self.half_w, self.half_h = half_w, half_h
+        self.facing_angle = 45.0
         self.seen = {}           # ключ уровня -> клетки, которые игрок видел
         self.vis_cache = None    # (уровень, x, y, множество видимых клеток)
         self.last_action = {}
@@ -474,10 +475,14 @@ class GameServer:
                 'name': station['name'],
                 'glyph': station.get('glyph', '?'),
             })
-        others = [{'id': o.id, 'name': o.name, 'x': o.player.x, 'y': o.player.y,
-                   'hp': o.player.hp, 'maxhp': o.player.maxhp,
-                   'level': o.player.level}
-                  for o in self.players_on(lvl)
+        others = [{
+            'id': o.id, 'name': o.name, 'x': o.player.x, 'y': o.player.y,
+            'hp': o.player.hp, 'maxhp': o.player.maxhp,
+            'level': o.player.level,
+            'weapon': o.player.equipped_weapon,
+            'tool': o.player.equipped_tool,
+            'facing_angle': round(getattr(o, 'facing_angle', 45.0), 2),
+        } for o in self.players_on(lvl)
                   if o is not s and (o.player.x, o.player.y) in vis]
         biome = lvl.biomes[p.y][p.x] if lvl.biomes else None
         settlement = next((
@@ -655,6 +660,7 @@ class GameServer:
         d = self._dir(msg)
         if not d:
             return
+        s.facing_angle = math.degrees(math.atan2(d[1], d[0])) % 360
         p, lvl = s.player, s.level
         nx, ny = p.x + d[0], p.y + d[1]
         target = entity_at(lvl.entities, nx, ny)
@@ -694,6 +700,7 @@ class GameServer:
             if not d:
                 return
             angle = angle_of(*d)
+        s.facing_angle = angle
         target = aim_preview(s.view, angle)[1]
         if target is None:
             s.say('В той стороне никого.')

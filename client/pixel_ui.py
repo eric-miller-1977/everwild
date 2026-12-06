@@ -170,6 +170,10 @@ class PixelUI:
         self.side_panel = None
         self.open("pause", cursor=0)
 
+    def open_journal(self):
+        """Open the scrollable event journal, keeping the newest entries at the bottom."""
+        self.open("journal", scroll=0)
+
     def _pause_action(self, action):
         if action == "resume":
             self.close()
@@ -421,6 +425,10 @@ class PixelUI:
         if event.type == pygame.MOUSEWHEEL and self.modal:
             if self.modal["kind"] == "village":
                 self.modal["scroll"] = max(0, self.modal.get("scroll", 0) - event.y)
+            elif self.modal["kind"] == "journal":
+                self.modal["scroll"] = max(
+                    0, self.modal.get("scroll", 0) + event.y,
+                )
             else:
                 self.modal["cursor"] = max(0, self.modal.get("cursor", 0) - event.y)
             return True
@@ -538,6 +546,22 @@ class PixelUI:
         kind = modal["kind"]
         key, char = event.key, event.unicode or ""
         lower = char.lower()
+        if kind == "journal":
+            if key == pygame.K_ESCAPE or lower == "q":
+                self.close()
+            elif key in (pygame.K_UP, pygame.K_k, pygame.K_PAGEUP):
+                modal["scroll"] = min(80, modal.get("scroll", 0) + (
+                    10 if key == pygame.K_PAGEUP else 1
+                ))
+            elif key in (pygame.K_DOWN, pygame.K_j, pygame.K_PAGEDOWN):
+                modal["scroll"] = max(0, modal.get("scroll", 0) - (
+                    10 if key == pygame.K_PAGEDOWN else 1
+                ))
+            elif key == pygame.K_HOME:
+                modal["scroll"] = 80
+            elif key == pygame.K_END:
+                modal["scroll"] = 0
+            return True
         if kind == "pause":
             actions = ("resume", "sound", "fullscreen", "quit")
             if key == pygame.K_ESCAPE:
@@ -773,6 +797,7 @@ class PixelUI:
         modal = self.modal
         kind = modal["kind"]
         titles = {
+            "journal": "Журнал событий",
             "pause": "Пауза и настройки",
             "inventory": "Рюкзак", "crafting": "Ремесло",
             "skills": "Книга навыков", "livestock": "Ферма",
@@ -788,7 +813,9 @@ class PixelUI:
         me = (self.game.state or {}).get("me", {})
         counts = _stack_map(me)
 
-        if kind == "pause":
+        if kind == "journal":
+            self._draw_journal(surface, modal, left, top, width, height)
+        elif kind == "pause":
             self._draw_pause(surface, modal, left, top, width, height)
         elif kind == "inventory":
             self._draw_inventory(surface, modal, left, top, width, height, row_h, me, counts)
@@ -813,6 +840,8 @@ class PixelUI:
         elif kind == "village":
             self._draw_village(surface, modal, left, top, width, height)
         footer = (
+            "↑/↓ или колесо: прокрутка · Home/End: начало/конец · Esc: назад"
+            if kind == "journal" else
             "Сетевой мир продолжает обновляться · Esc: вернуться"
             if kind == "pause" else
             "Enter: действие    H/L или ←/→: категория    ↑/↓: выбор    Esc: назад"
@@ -822,6 +851,34 @@ class PixelUI:
         self._text(surface, modal.get("message") or self.toast or footer,
                    left, rect.bottom - 32, color=WARN if modal.get("message") else MUTED,
                    max_width=width)
+
+    def _draw_journal(self, surface, modal, left, top, width, height):
+        """Draw up to 80 retained event lines with independent scrolling."""
+        logs = list(self.game.logs[-80:])
+        line_height = self.game.tiny_font.get_linesize() + 4
+        visible_rows = max(1, height // line_height)
+        max_scroll = max(0, len(logs) - visible_rows)
+        scroll = max(0, min(max_scroll, int(modal.get("scroll", 0))))
+        modal["scroll"] = scroll
+        end = len(logs) - scroll
+        start = max(0, end - visible_rows)
+        content = pygame.Rect(left, top, width, min(height, visible_rows * line_height))
+        previous_clip = surface.get_clip()
+        surface.set_clip(previous_clip.clip(content))
+        for row, line in enumerate(logs[start:end]):
+            color = self.game._log_color(line)
+            font = (
+                getattr(self.game, "bold_tiny_font", None)
+                if self.game._log_bold(line) else None
+            ) or self.game.tiny_font
+            rendered = font.render(str(line)[:180], True, color)
+            surface.blit(rendered, (left + 4, top + row * line_height))
+        surface.set_clip(previous_clip)
+        if logs:
+            hint = f"{end}/{len(logs)}"
+            hint_surface = self.game.tiny_font.render(hint, True, MUTED)
+            surface.blit(hint_surface, (left + width - hint_surface.get_width(),
+                                        min(top + height - line_height, surface.get_height() - line_height)))
 
     def _pause_items(self):
         return (

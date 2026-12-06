@@ -435,3 +435,49 @@ def test_story_quest_is_not_serialized_as_an_ordinary_quest():
     assert packet["me"]["story_quest"]["id"] == "lost_caravan"
     assert packet["me"]["story_quest"]["stage"] == "find_trader"
 
+
+
+
+def test_remote_player_snapshot_includes_loadout_facing_and_dead_state():
+    game = server_module.GameServer(tick=10)
+    observer = game.join("Observer", FakeWriter(), 10, 8)
+    remote = game.join("Remote", FakeWriter(), 10, 8)
+
+    visible = game.visible(observer)
+    observer_pos = (observer.player.x, observer.player.y)
+    remote_pos = next(
+        position for position in sorted(
+            visible,
+            key=lambda pos: (
+                max(abs(pos[0] - observer_pos[0]), abs(pos[1] - observer_pos[1])),
+                pos[1], pos[0],
+            ),
+        )
+        if position != observer_pos
+    )
+    remote.player.x, remote.player.y = remote_pos
+    remote.player.equipped_weapon = "bow"
+    remote.player.equipped_tool = "pickaxe"
+    remote.player.hp = 0
+    remote.facing_angle = 123.456
+    observer.vis_cache = None
+
+    state = game.build_state(observer)
+    snapshot = next(
+        item for item in state["players"] if item["id"] == remote.id
+    )
+
+    assert snapshot["weapon"] == "bow"
+    assert snapshot["tool"] == "pickaxe"
+    assert snapshot["facing_angle"] == 123.46
+    assert snapshot["hp"] == 0
+    assert snapshot["maxhp"] > 0
+
+
+def test_remote_player_facing_tracks_last_valid_movement_direction():
+    game = server_module.GameServer(tick=10)
+    session = game.join("FacingPlayer", FakeWriter(), 10, 8)
+
+    game.act_move(session, {"dx": 0, "dy": 1})
+
+    assert session.facing_angle == 90.0

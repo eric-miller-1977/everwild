@@ -1,6 +1,7 @@
 """Focused tests for the optional graphical client (skipped without Pygame)."""
 from __future__ import annotations
 
+import queue
 import sys
 import time
 from pathlib import Path
@@ -13,7 +14,7 @@ CLIENT_DIR = Path(__file__).resolve().parents[1] / "client"
 if str(CLIENT_DIR) not in sys.path:
     sys.path.insert(0, str(CLIENT_DIR))
 
-from pixel_client import PixelGame
+from pixel_client import PixelGame, TILE_SIZE
 from pixel_ui import PixelUI
 
 
@@ -1364,7 +1365,10 @@ def test_crop_sprite_key_selects_three_growth_stages():
         "growth": 0, "limit": 90, "ready": False,
     }) == "crop_young"
     assert PixelGame._crop_sprite_key({
-        "growth": 40, "limit": 90, "ready": False,
+        "growth": 44, "limit": 90, "ready": False,
+    }) == "crop_young"
+    assert PixelGame._crop_sprite_key({
+        "growth": 45, "limit": 90, "ready": False,
     }) == "crop_growing"
     assert PixelGame._crop_sprite_key({
         "growth": 90, "limit": 90, "ready": True,
@@ -1492,3 +1496,245 @@ def test_pause_menu_supports_keyboard_close_and_sound_toggle(monkeypatch):
     )
     assert ui.handle_key(event) is True
     assert ui.modal is None
+
+
+
+def test_shift_f_restores_manual_aim_without_a_target():
+    game = _aim_input_game(_aim_test_state("bow", []))
+    game.last_angle = 123.0
+
+    game.handle_key(SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_f, unicode="f",
+        mod=pygame.KMOD_SHIFT,
+    ))
+
+    assert game.aim_angle == 123.0
+    assert game.auto_attack is None
+    assert game.net.commands == []
+
+
+def test_shift_f_can_rotate_and_fire_manually():
+    state = _aim_test_state("bow", [
+        {"x": 4, "y": 2, "ch": "g", "kind": "enemy",
+         "att": "hostile", "hp": 8},
+    ])
+    game = _aim_input_game(state)
+
+    game.handle_key(SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_f, unicode="f",
+        mod=pygame.KMOD_SHIFT,
+    ))
+    assert game.aim_angle == 0.0
+
+    game.handle_key(SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_RIGHT, unicode="", mod=0,
+    ))
+    assert game.aim_angle == 15.0
+
+    game.handle_key(SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_RETURN, unicode="",
+        mod=0,
+    ))
+    assert game.aim_angle is None
+    assert game.net.commands == [{"t": "attack", "angle": 15.0}]
+
+
+def test_tooltip_is_drawn_after_hud_and_modal_ui():
+    game = object.__new__(PixelGame)
+    game.screen = pygame.Surface((320, 240))
+    game.state = {}
+    game.welcome = {"version": 3}
+    game.chat = None
+    game.pending_action = None
+    game.aim_angle = None
+    events = []
+    game.draw_map = lambda _surface, _state: events.append("map") or 100
+    game.draw_hud = lambda *_args: events.append("hud")
+    game._draw_hover_tooltip = lambda *_args: events.append("tooltip")
+    game.ui = SimpleNamespace(
+        draw=lambda _surface: events.append("ui"),
+    )
+
+    game.draw()
+
+    assert events == ["map", "hud", "ui", "tooltip"]
+
+
+def test_remote_player_renderer_uses_equipment_and_dead_sprite():
+    game = _fog_render_game()
+    surface = pygame.Surface((5 * 28, 40))
+    sprites = []
+    equipment = []
+    tile = pygame.Surface((28, 28))
+    game._sprite = lambda key, *args, **kwargs: sprites.append(key) or tile
+    game._draw_held_equipment = (
+        lambda _surface, _x, _y, item, angle: equipment.append((item, angle))
+    )
+    state = _fog_state(rows=("aaaaa",))
+    state["players"] = [{
+        "id": 2, "x": 2, "y": 0, "hp": 5, "maxhp": 10,
+        "weapon": "bow", "tool": "pickaxe", "facing_angle": 90.0,
+    }]
+
+    game.draw_map(surface, state)
+
+    assert ("bow", 90.0) in equipment
+    assert "player" in sprites
+    assert "player_dead" not in sprites
+
+    sprites.clear()
+    equipment.clear()
+    state["players"][0]["hp"] = 0
+    game.draw_map(surface, state)
+
+    assert "player_dead" in sprites
+    assert equipment == []
+
+
+def test_dead_player_sprite_is_distinct_from_living_player():
+    from pixel_assets import make_sprite
+
+    alive = pygame.image.tostring(make_sprite("player"), "RGBA")
+    dead = pygame.image.tostring(make_sprite("player_dead"), "RGBA")
+
+    assert alive != dead
+    assert make_sprite("player_dead").get_size() == (16, 16)
+
+
+def test_fullscreen_toggle_restores_the_previous_window_size(monkeypatch):
+    class FakeScreen:
+        def __init__(self, size):
+            self.size = size
+
+        def get_size(self):
+            return self.size
+
+    calls = []
+
+    def fake_set_mode(size, flags):
+        calls.append((size, flags))
+        actual = (1600, 900) if flags & pygame.FULLSCREEN else size
+        return FakeScreen(actual)
+
+    monkeypatch.setattr(pygame.display, "set_mode", fake_set_mode)
+    game = object.__new__(PixelGame)
+    game.screen = FakeScreen((960, 720))
+    game.fullscreen = False
+    game.window_size = (1280, 820)
+    game.resize_viewport = lambda *_args: None
+
+    assert game.toggle_fullscreen() is True
+    assert game.window_size == (960, 720)
+    assert game.toggle_fullscreen() is False
+    assert calls[-1] == ((960, 720), pygame.RESIZABLE)
+    assert game.screen.get_size() == (960, 720)
+
+
+def test_small_window_keeps_hud_below_the_rendered_map():
+    class DummyNetwork:
+        def send(self, **_message):
+            pass
+
+    game = object.__new__(PixelGame)
+    game.net = DummyNetwork()
+
+    game.resize_viewport(1280, 430)
+
+    map_bottom = 12 + game.viewport_tiles_h * TILE_SIZE
+    assert map_bottom + 10 <= 430 - 160
+    assert game.viewport_tiles_h <= (430 - 182) // TILE_SIZE
+
+
+def test_targeting_preview_uses_remembered_tiles_outside_current_view():
+    game = object.__new__(PixelGame)
+    game._seen_tiles = {(2, 0): 4}
+    state = {
+        "level": {"w": 3, "h": 1},
+        "view": {"x0": 0, "y0": 0, "rows": ["a"]},
+        "me": {"x": 0, "y": 0, "weapon": "bow"},
+        "entities": [],
+    }
+
+    targeting = game._build_targeting_state(state)
+
+    assert targeting["current"].grid[0][2] == 4
+
+
+def test_journal_keeps_eighty_entries_and_scrolls():
+    game = object.__new__(PixelGame)
+    game.logs = []
+    game.sound_enabled = False
+    game._audio_ready = False
+    for index in range(100):
+        game.add_log(f"Событие {index}")
+
+    assert len(game.logs) == 80
+    assert game.logs[0] == "Событие 20"
+
+    ui = PixelUI(SimpleNamespace(state={"me": {}}, name="Tester"))
+    ui.open_journal()
+    ui.handle_key(SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_UP, unicode="", mod=0,
+    ))
+    assert ui.modal["scroll"] == 1
+    ui.handle_mouse(SimpleNamespace(type=pygame.MOUSEWHEEL, y=2))
+    assert ui.modal["scroll"] == 3
+    ui.handle_key(SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_ESCAPE, unicode="", mod=0,
+    ))
+    assert ui.modal is None
+
+
+def test_error_messages_keep_marker_and_get_warning_color():
+    game = object.__new__(PixelGame)
+    game.logs = []
+    game.sound_enabled = False
+    game._audio_ready = False
+    notifications = []
+    inbox = queue.Queue()
+    inbox.put({"t": "error", "text": "Недостаточно ресурсов."})
+    game.net = SimpleNamespace(inbox=inbox, last_ping=time.monotonic())
+    game.ui = SimpleNamespace(
+        notify=notifications.append,
+        update_entity_index=lambda: None,
+    )
+    game.auto_attack = None
+    game.closed = False
+
+    game.pump()
+
+    assert game.logs == ["! Недостаточно ресурсов."]
+    assert notifications == ["! Недостаточно ресурсов."]
+    assert PixelGame._log_color(game.logs[0]) == (235, 103, 89)
+
+
+def test_work_events_and_attack_events_use_different_journal_colors():
+    work = PixelGame._log_color("Ты срубаешь дерево.")
+    attack = PixelGame._log_color("Ты бьёшь гоблина.")
+    assert work == (133, 200, 119)
+    assert attack == (241, 190, 91)
+    assert PixelGame._log_bold("Ты срубаешь дерево.")
+    assert not PixelGame._log_bold("Ты бьёшь гоблина.")
+
+
+def test_o_opens_journal_without_conflicting_with_hjkl_movement():
+    opened = []
+    game = object.__new__(PixelGame)
+    game.ui = SimpleNamespace(
+        modal=None, side_panel=None,
+        open_journal=lambda: opened.append(True),
+    )
+    game.chat = None
+    game.auto_attack = None
+    game.aim_angle = None
+    game.pending_action = None
+    game.closed = False
+
+    event = SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_o, unicode="o", mod=0,
+    )
+    assert game._direction(event) is None
+
+    game.handle_key(event)
+
+    assert opened == [True]
