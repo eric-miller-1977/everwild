@@ -57,6 +57,8 @@ TILE_NAMES = {
     9: "stairs_down", 10: "stairs_up", 11: "dirt",
     12: "farmland", 13: "fence", 14: "fence_gate",
 }
+
+
 class Network:
     """Thread-safe JSON-lines socket with a single reader thread."""
 
@@ -1158,6 +1160,7 @@ class PixelGame:
         return direction_for_char(
             pygame.key.name(event.key), include_diagonals,
         )
+
     def _aim_rotation_step(self):
         weapon = ITEMS.get((self.state or {}).get("me", {}).get("weapon"), {})
         return 15 if weapon.get("ammo") else 45
