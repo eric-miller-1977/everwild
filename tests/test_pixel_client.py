@@ -387,7 +387,7 @@ def test_crafting_status_rejects_missing_station_or_materials():
 
 
 
-def test_trade_b_and_x_shortcuts_open_shop_and_sell_screens():
+def test_trade_b_requests_shop_from_server_and_x_opens_sell_screen():
     class DummyGame:
         state = {"me": {"inventory": [], "gold": 0}}
 
@@ -399,6 +399,7 @@ def test_trade_b_and_x_shortcuts_open_shop_and_sell_screens():
 
     game = DummyGame()
     ui = PixelUI(game)
+    ui.active_npc = {"id": "city_weapon_merchant_1"}
     ui.push("trade", name="Торговец")
 
     for key, char in (
@@ -420,7 +421,22 @@ def test_trade_b_and_x_shortcuts_open_shop_and_sell_screens():
     ui.handle_key(SimpleNamespace(
         type=pygame.KEYDOWN, key=pygame.K_b, unicode="b", mod=0,
     ))
+    # The client requests the shop; only the server response opens it.
+    assert ui.modal["kind"] == "trade"
+    assert game.actions == [
+        ("trade", {"action": "shop", "npc_id": "city_weapon_merchant_1"})
+    ]
+
+    ui.on_message({
+        "t": "shop",
+        "title": "Оружейная лавка",
+        "items": [{"id": "sword", "name": "Меч", "price": 25}],
+    })
     assert ui.modal["kind"] == "shop"
+    assert ui.modal["title"] == "Оружейная лавка"
+    assert ui.modal["offers"] == [
+        {"id": "sword", "name": "Меч", "price": 25}
+    ]
 
 
 def test_trade_jk_selection_and_enter_execute_selected_action():
