@@ -1140,7 +1140,7 @@ class PixelGame:
         lower = char.lower()
         direction = self._direction(event)
 
-        if self.auto_attack is not None and key == pygame.K_ESCAPE:
+        if getattr(self, "auto_attack", None) is not None and key == pygame.K_ESCAPE:
             self.cancel_auto_attack()
             return
 
