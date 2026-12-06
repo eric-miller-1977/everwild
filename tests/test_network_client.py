@@ -517,6 +517,49 @@ def test_network_render_state_preserves_known_production_stations(ui_modules):
     assert state["current"].structures == packet["level"]["structures"]
 
 
+def test_map_draws_production_stations_with_fixed_width_markers(ui_modules, monkeypatch):
+    renderer = ui_modules.render
+    calls = []
+    monkeypatch.setattr(
+        renderer, "put",
+        lambda _scr, y, x, glyph, attr=0: calls.append((y, x, glyph, attr)),
+    )
+
+    stations = [
+        {"type": "campfire", "x": 0, "y": 0, "glyph": "🔥"},
+        {"type": "workbench", "x": 1, "y": 0, "glyph": "🛠"},
+        {"type": "forge", "x": 2, "y": 0, "glyph": "⚒️"},
+    ]
+    level = SimpleNamespace(
+        grid=[[ui_modules.config.GRASS] * 3],
+        view_radius=10, is_dungeon=False,
+        structures=stations, crops={}, seen=set(),
+    )
+    player = SimpleNamespace(x=1, y=0)
+    palette = SimpleNamespace(
+        mode="pixel",
+        tile_attr=lambda *_args: 1,
+        structure_attr=lambda station_id, memory=False: {
+            "campfire": 10, "workbench": 11, "forge": 12,
+        }[station_id] + int(memory),
+        aim_attr=lambda *_args: 2,
+        ring_attr=lambda *_args: 3,
+    )
+    overlay = renderer.Overlay()
+
+    renderer._draw_map(
+        object(), level, player, {(0, 0), (1, 0), (2, 0)},
+        0, 0, 3, 1, palette, overlay, y_offset=0,
+    )
+
+    assert [(x, glyph) for _y, x, glyph, _attr in calls] == [
+        (0, "CF"), (renderer.CELL_W, "WB"), (renderer.CELL_W * 2, "FG"),
+    ]
+    assert all(len(glyph) == renderer.CELL_W and glyph.isascii()
+               for _y, _x, glyph, _attr in calls)
+    assert [attr for _y, _x, _glyph, attr in calls] == [10, 11, 12]
+
+
 def test_network_frame_uses_transmitted_viewport_dimensions(ui_modules, monkeypatch):
     renderer = ui_modules.render
     network = ui_modules.network_render
