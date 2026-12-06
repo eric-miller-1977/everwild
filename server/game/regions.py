@@ -332,6 +332,9 @@ def _add_interior_rooms(grid, building, entry):
     building["rooms"] = rooms
     building["room_count"] = len(rooms)
     building["internal_doors"] = tuple(doors)
+    building["walkable_room_access"] = tuple(
+        room["access"] for room in rooms
+    )
 
     # Reserve shortest floor corridors from the outer entrance to every room
     # so furnishing never seals a doorway or strands an NPC.
