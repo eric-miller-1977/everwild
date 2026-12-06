@@ -125,6 +125,12 @@ class PixelUI:
             if packet.get("kind") == "trader":
                 if self.active_entity:
                     self.active_npc = self.active_entity
+                else:
+                    self.active_npc = {
+                        "id": packet.get("npc_id"),
+                        "name": packet.get("name", "Торговец"),
+                        "job": packet.get("shop_category"),
+                    }
                 self.push(
                     "trade", name=packet.get("name", "Торговец"),
                     specialty=packet.get("specialty"),
