@@ -309,7 +309,10 @@ class PixelUI:
 
     def handle_mouse(self, event):
         if event.type == pygame.MOUSEWHEEL and self.modal:
-            self.modal["cursor"] = max(0, self.modal.get("cursor", 0) - event.y)
+            if self.modal["kind"] == "village":
+                self.modal["scroll"] = max(0, self.modal.get("scroll", 0) - event.y)
+            else:
+                self.modal["cursor"] = max(0, self.modal.get("cursor", 0) - event.y)
             return True
         if event.type != pygame.MOUSEBUTTONDOWN or event.button != 1:
             return False
@@ -428,8 +431,13 @@ class PixelUI:
             self.close()
             return True
         if kind == "dialogue":
-            choices = (modal.get("event") or {}).get("choices", [])
-            if char.isdigit() and "1" <= char <= "9":
+            dialogue = modal.get("event") or {}
+            choices = dialogue.get("choices", [])
+            if lower == "v" and dialogue.get("dialogue_id") == "elder":
+                self.village_data = None
+                self.send("village")
+                self.push("village", data=None)
+            elif char.isdigit() and "1" <= char <= "9":
                 idx = int(char) - 1
                 if idx < len(choices):
                     self.send("dialogue", choice=choices[idx].get("id"))
@@ -786,7 +794,13 @@ class PixelUI:
         choices = event.get("choices", [])
         rows = [(f"{i + 1}. {choice.get('text', '')}", "", "")
                 for i, choice in enumerate(choices)]
-        self._draw_rows(surface, rows, left, top + 110, width, height - 140, row_h, modal)
+        self._draw_rows(surface, rows, left, top + 110, width,
+                        height - (190 if event.get("dialogue_id") == "elder" else 140),
+                        row_h, modal)
+        if event.get("dialogue_id") == "elder":
+            self._button(surface, "Состояние деревни",
+                         pygame.Rect(left, top + height - 48, 220, 32),
+                         "open_modal", "village")
 
     def _draw_trade(self, surface, modal, left, top, width, height, row_h, me):
         self._text(surface, f"Торговец: {modal.get('name', 'Житель')}", left, top,
@@ -886,10 +900,16 @@ class PixelUI:
         lines.append("Груз торговца: " + (", ".join(f"{_name(k)} ×{v}" for k, v in sorted((data.get("cargo") or {}).items())) or "пусто"))
         if data.get("trader"):
             lines.append(data["trader"])
-        y = top
-        for line in lines:
-            self._text(surface, line, left, y, color=TEXT, max_width=width - 16)
-            y += 25
+        row_height = 25
+        visible_rows = max(1, height // row_height)
+        first = max(0, min(modal.get("scroll", 0), max(0, len(lines) - visible_rows)))
+        modal["scroll"] = first
+        for index, line in enumerate(lines[first:first + visible_rows]):
+            self._text(surface, line, left, top + index * row_height,
+                       color=TEXT, max_width=width - 16)
+        if len(lines) > visible_rows:
+            self._text(surface, f"{first + 1}–{min(len(lines), first + visible_rows)} / {len(lines)}",
+                       left + width - 130, top + height - 22, color=MUTED)
 
     def update_entity_index(self):
         modal = self.modal
