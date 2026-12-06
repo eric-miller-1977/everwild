@@ -99,7 +99,9 @@ def test_attack_rejects_a_target_id_that_does_not_match_the_actual_hit(monkeypat
 
 
 def test_entity_snapshot_exposes_stable_identity_when_target_moves():
-    game = server_module.GameServer(tick=10)
+    # This identity regression specifically exercises the overworld namespace;
+    # the normal server default now starts new characters in the capital.
+    game = server_module.GameServer(tick=10, start_region="heartlands")
     session = game.join("TargetIdentity", FakeWriter(), 10, 8)
     player = session.player
     target_x = min(player.x + 1, session.level.w - 1)
