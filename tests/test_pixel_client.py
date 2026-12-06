@@ -531,6 +531,89 @@ def test_walk_sprite_frames_are_distinct_and_keep_pixel_art_dimensions():
 
 
 
+
+def test_held_equipment_sprites_cover_weapons_and_tools_with_pixel_art():
+    from pixel_assets import make_sprite
+
+    item_ids = (
+        "sword", "king_blade", "spear", "axe", "hammer",
+        "bow", "crossbow", "stone_weapon",
+        "pickaxe", "hatchet", "shovel", "rake",
+    )
+    sprites = [make_sprite(f"held_{item_id}") for item_id in item_ids]
+
+    assert all(sprite.get_size() == (16, 16) for sprite in sprites)
+    assert all(sprite.get_bounding_rect().width > 0 for sprite in sprites)
+    assert pygame.image.tostring(sprites[0], "RGBA") != pygame.image.tostring(
+        sprites[5], "RGBA"
+    )
+    assert pygame.image.tostring(sprites[8], "RGBA") != pygame.image.tostring(
+        sprites[10], "RGBA"
+    )
+
+
+def test_f_starts_a_melee_swing_or_ranged_shot_animation():
+    melee = _aim_input_game(_aim_test_state("sword", [
+        {"x": 2, "y": 1, "ch": "g", "kind": "enemy",
+         "att": "hostile", "hp": 8},
+    ]))
+    _press_f(melee)
+
+    assert melee.action_animation["kind"] == "melee"
+    assert melee.action_animation["item_id"] == "sword"
+    assert melee.facing_angle == 315.0
+
+    ranged = _aim_input_game(_aim_test_state("bow", [
+        {"x": 4, "y": 2, "ch": "g", "kind": "enemy",
+         "att": "hostile", "hp": 8},
+    ]))
+    _press_f(ranged)
+
+    assert ranged.action_animation["kind"] == "shoot"
+    assert ranged.action_animation["item_id"] == "bow"
+    assert ranged.facing_angle == 0.0
+
+
+def test_tool_direction_starts_a_tool_swing_and_faces_the_target():
+    state = _aim_test_state("sword", [])
+    state["me"]["tool"] = "pickaxe"
+    game = _aim_input_game(state)
+    game.pending_action = "tool"
+
+    game.handle_key(SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_RIGHT, unicode="", mod=0,
+    ))
+
+    assert game.net.commands == [{"t": "tool", "dx": 1, "dy": 0}]
+    assert game.action_animation["kind"] == "tool"
+    assert game.action_animation["item_id"] == "pickaxe"
+    assert game.facing_angle == 0.0
+
+
+def test_player_feedback_draws_equipment_and_expires_action_animation():
+    game = object.__new__(PixelGame)
+    game.sprites = {}
+    game._held_sprite_cache = {}
+    game.facing_angle = 90.0
+    game.action_animation = {
+        "kind": "tool", "item_id": "pickaxe", "angle": 90.0,
+        "started_at": 1.0, "duration": 0.32,
+    }
+    surface = pygame.Surface((80, 80), pygame.SRCALPHA)
+
+    game._draw_player_feedback(
+        surface, {"weapon": "sword", "tool": "pickaxe"},
+        20, 20, now=1.10,
+    )
+    assert surface.get_bounding_rect().width > 0
+
+    game._draw_player_feedback(
+        surface, {"weapon": "sword", "tool": "pickaxe"},
+        20, 20, now=1.50,
+    )
+    assert game.action_animation is None
+
+
 def test_camera_eases_world_scroll_for_single_tile_movement():
     game = object.__new__(PixelGame)
     tile = 28
