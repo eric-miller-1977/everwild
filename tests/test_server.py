@@ -268,6 +268,55 @@ def test_move_onto_up_stairs_ascends_immediately(game, session, depth):
                for line in session.view["log"])
 
 
+def test_interact_on_stair_landing_does_not_trigger_another_transition(game, session):
+    surface = server_module.entities.Level(
+        "Surface",
+        [[server_module.config.GRASS for _ in range(9)] for _ in range(9)],
+    )
+    dungeon = server_module.entities.Level(
+        "Dungeon 1",
+        [[server_module.config.GRASS for _ in range(9)] for _ in range(9)],
+        depth=1,
+        is_dungeon=True,
+    )
+    dungeon.up_stair = (4, 4)
+    dungeon.grid[4][4] = server_module.config.STAIRS_UP
+    game.world = surface
+    game.shared["world"] = surface
+    game.shared["dungeons"] = {1: dungeon}
+    session.view["current"] = dungeon
+    session.view["overworld_return"] = (6, 6)
+    session.player.x, session.player.y = dungeon.up_stair
+
+    game.act_interact(session, {})
+
+    assert session.level is dungeon
+    assert (session.player.x, session.player.y) == dungeon.up_stair
+
+
+def test_move_onto_surface_up_stair_does_not_relocate_without_transition(
+    game, session, monkeypatch,
+):
+    surface = server_module.entities.Level(
+        "Surface",
+        [[server_module.config.GRASS for _ in range(7)] for _ in range(7)],
+    )
+    surface.grid[3][4] = server_module.config.STAIRS_UP
+    session.view["current"] = surface
+    session.player.x, session.player.y = 3, 3
+    relocations = []
+    monkeypatch.setattr(
+        game, "free_cell_near",
+        lambda *_args, **_kwargs: relocations.append(True) or (1, 1),
+    )
+
+    game.act_move(session, {"dx": 1, "dy": 0})
+
+    assert session.level is surface
+    assert (session.player.x, session.player.y) == (4, 3)
+    assert relocations == []
+
+
 def test_move_onto_last_floor_down_stairs_does_not_leave_dungeon(game, session):
     level = server_module.entities.Level(
         "Dungeon 3",
