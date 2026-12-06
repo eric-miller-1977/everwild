@@ -149,19 +149,33 @@ def test_pixel_map_decoder_preserves_coordinates_and_fog_state():
     ]
 
 
-def test_main_keyboard_direction_mapping_does_not_steal_ui_shortcuts():
+def test_main_keyboard_direction_mapping_is_vim_only():
     game = object.__new__(PixelGame)
-    up = SimpleNamespace(key=pygame.K_UP, unicode="")
-    left = SimpleNamespace(key=pygame.K_h, unicode="h")
-    b_key = SimpleNamespace(key=pygame.K_b, unicode="b")
-    n_key = SimpleNamespace(key=pygame.K_n, unicode="n")
+    expected = {
+        "h": (-1, 0), "j": (0, 1),
+        "k": (0, -1), "l": (1, 0),
+    }
+    for char, direction in expected.items():
+        assert game._direction(SimpleNamespace(
+            key=getattr(pygame, f"K_{char}"), unicode=char,
+        )) == direction
 
-    assert game._direction(up) == (0, -1)
-    assert game._direction(left) == (-1, 0)
-    assert game._direction(b_key) is None
-    assert game._direction(n_key) is None
+    for key, char in (
+        (pygame.K_w, "w"), (pygame.K_a, "a"),
+        (pygame.K_s, "s"), (pygame.K_d, "d"),
+        (pygame.K_UP, ""), (pygame.K_DOWN, ""),
+        (pygame.K_LEFT, ""), (pygame.K_RIGHT, ""),
+        (pygame.K_HOME, ""), (pygame.K_END, ""),
+        (pygame.K_PAGEUP, ""), (pygame.K_PAGEDOWN, ""),
+    ):
+        event = SimpleNamespace(key=key, unicode=char)
+        assert game._direction(event) is None
+        assert game._direction(event, include_diagonals=True) is None
 
-
+    for char in "yubn":
+        assert game._direction(SimpleNamespace(
+            key=getattr(pygame, f"K_{char}"), unicode=char,
+        )) is None
 def test_crafting_direction_accepts_physical_diagonals_in_both_layouts():
     ui = PixelUI(SimpleNamespace(state={}))
     expected = {
@@ -223,22 +237,26 @@ def test_pixel_pending_action_survives_unrelated_shortcut():
     assert game.pending_action == "tool"
 
 
-def test_pixel_action_shortcuts_follow_russian_physical_layout():
+def test_removed_p_and_e_shortcuts_are_inert_in_both_layouts():
     commands = []
     game = object.__new__(PixelGame)
     game.ui = SimpleNamespace(modal=False, side_panel=None)
     game.chat = None
     game.aim_angle = None
     game.pending_action = None
+    game.closed = False
     game.net = SimpleNamespace(send=lambda **message: commands.append(message))
 
-    game.handle_key(SimpleNamespace(
-        type=pygame.KEYDOWN, key=pygame.K_UNKNOWN, unicode="з", mod=0,
-    ))
+    for key, char in (
+        (pygame.K_p, "p"), (pygame.K_e, "e"),
+        (pygame.K_UNKNOWN, "з"), (pygame.K_UNKNOWN, "у"),
+    ):
+        game.handle_key(SimpleNamespace(
+            type=pygame.KEYDOWN, key=key, unicode=char, mod=0,
+        ))
 
-    assert commands == [{"t": "use", "item": "potion"}]
-
-
+    assert commands == []
+    assert game.closed is False
 def test_pixel_pending_action_accepts_diagonal_keys_in_both_layouts():
     for key, char, expected in (
         (pygame.K_y, "y", (-1, -1)),
@@ -313,8 +331,12 @@ def test_pixel_modal_close_shortcut_works_in_russian_layout():
 def test_pixel_hud_hints_are_generated_from_current_hotkey_table():
     first, second = pygame_hud_controls()
 
+    assert "HJKL" in first
+    assert "WASD" not in first + second
+    assert "P/E" not in first + second
+    assert "HJKL/YUBN" in second
     assert "Shift+F" in first
-    assert "V:" not in first
+    assert "V:" not in first + second
     assert "Tab/1/2" in second
     assert "O:" in second
 
@@ -361,7 +383,7 @@ def test_crafting_status_rejects_missing_station_or_materials():
 
 
 
-def test_trade_s_and_w_shortcuts_open_sell_and_shop_screens():
+def test_trade_b_and_x_shortcuts_open_shop_and_sell_screens():
     class DummyGame:
         state = {"me": {"inventory": [], "gold": 0}}
 
@@ -376,18 +398,16 @@ def test_trade_s_and_w_shortcuts_open_sell_and_shop_screens():
     ui.push("trade", name="Торговец")
 
     ui.handle_key(SimpleNamespace(
-        type=pygame.KEYDOWN, key=pygame.K_s, unicode="s", mod=0,
+        type=pygame.KEYDOWN, key=pygame.K_x, unicode="x", mod=0,
     ))
     assert ui.modal["kind"] == "sell"
 
     ui.close()
     ui.push("trade", name="Торговец")
     ui.handle_key(SimpleNamespace(
-        type=pygame.KEYDOWN, key=pygame.K_w, unicode="w", mod=0,
+        type=pygame.KEYDOWN, key=pygame.K_b, unicode="b", mod=0,
     ))
     assert ui.modal["kind"] == "shop"
-
-
 def test_original_modal_close_shortcuts_are_preserved():
     game = SimpleNamespace(state=None, send_action=lambda *args, **kwargs: None)
     ui = PixelUI(game)
@@ -991,7 +1011,7 @@ def test_tool_direction_starts_a_tool_swing_and_faces_the_target():
     game.pending_action = "tool"
 
     game.handle_key(SimpleNamespace(
-        type=pygame.KEYDOWN, key=pygame.K_RIGHT, unicode="", mod=0,
+        type=pygame.KEYDOWN, key=pygame.K_l, unicode="l", mod=0,
     ))
 
     assert game.net.commands == [{"t": "tool", "dx": 1, "dy": 0}]
@@ -1127,7 +1147,7 @@ def test_plain_f_does_not_toggle_auto_combat_and_movement_does_not_cancel_it():
     ))
     assert game.auto_attack is not None
 
-    game._start_held_movement(pygame.K_RIGHT, (1, 0))
+    game._start_held_movement(pygame.K_l, (1, 0))
     assert game.auto_attack is not None
 
 
@@ -1606,7 +1626,7 @@ def test_backpack_categories_separate_weapons_tools_food_materials_and_ammo():
     }
 
 
-def test_backpack_category_switching_uses_h_l_and_arrow_keys():
+def test_backpack_category_switching_uses_only_h_and_l():
     ui = _inventory_test_ui([
         ["sword", 1], ["pickaxe", 1], ["meat", 1],
         ["wood", 2], ["arrow", 5],
@@ -1618,18 +1638,9 @@ def test_backpack_category_switching_uses_h_l_and_arrow_keys():
 
     press(pygame.K_l, "l")
     assert ui.modal["inventory_category"] == "weapon"
-    assert ui.modal["cursor"] == 0
-
-    press(pygame.K_RIGHT)
-    assert ui.modal["inventory_category"] == "tool"
 
     press(pygame.K_h, "р")
-    assert ui.modal["inventory_category"] == "weapon"
-
-    press(pygame.K_LEFT)
     assert ui.modal["inventory_category"] == "all"
-
-
 def test_backpack_mouse_tabs_and_filtered_selection_stay_in_sync():
     sent = []
     ui = _inventory_test_ui([
@@ -1927,7 +1938,7 @@ def test_shift_f_can_rotate_and_fire_manually():
     assert game.aim_angle == 0.0
 
     game.handle_key(SimpleNamespace(
-        type=pygame.KEYDOWN, key=pygame.K_RIGHT, unicode="", mod=0,
+        type=pygame.KEYDOWN, key=pygame.K_l, unicode="l", mod=0,
     ))
     assert game.aim_angle == 15.0
 
@@ -2074,7 +2085,7 @@ def test_journal_keeps_eighty_entries_and_scrolls():
     ui = PixelUI(SimpleNamespace(state={"me": {}}, name="Tester"))
     ui.open_journal()
     ui.handle_key(SimpleNamespace(
-        type=pygame.KEYDOWN, key=pygame.K_UP, unicode="", mod=0,
+        type=pygame.KEYDOWN, key=pygame.K_k, unicode="k", mod=0,
     ))
     assert ui.modal["scroll"] == 1
     ui.handle_mouse(SimpleNamespace(type=pygame.MOUSEWHEEL, y=2))
