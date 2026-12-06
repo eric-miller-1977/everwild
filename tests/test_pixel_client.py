@@ -552,6 +552,8 @@ def test_entity_sprite_key_uses_server_role_and_entity_metadata():
     assert entity_sprite_key({"ch": "v", "elder": True}) == "npc_elder"
     assert entity_sprite_key({"ch": "v", "caravan_active": True}) == "entity_caravan"
     assert entity_sprite_key({"ch": "c"}) == "entity_c"
+    assert entity_sprite_key({"ch": "m"}) == "entity_m"
+    assert entity_sprite_key({"ch": "j"}) == "entity_j"
     assert entity_sprite_key({"ch": "G"}) == "entity_G"
 
 
@@ -562,8 +564,8 @@ def test_character_and_creature_sprites_have_distinct_pixel_art():
         "player", "npc_resident", "npc_farmer", "npc_herder",
         "npc_trader", "npc_guard", "npc_elder",
         "entity_r", "entity_g", "entity_b", "entity_w",
-        "entity_c", "entity_o", "entity_h", "entity_k",
-        "entity_d", "entity_e", "entity_p", "entity_z",
+        "entity_c", "entity_o", "entity_h", "entity_m", "entity_j",
+        "entity_k", "entity_d", "entity_e", "entity_p", "entity_z",
         "entity_s", "entity_G", "entity_C", "entity_caravan",
     ]
     rendered = [pygame.image.tostring(make_sprite(key), "RGBA")
