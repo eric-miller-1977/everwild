@@ -165,7 +165,8 @@ def _populate(level, region_id):
         ):
             add(char, name=name, profession=job, profession_name=role)
     elif region_id == "desert":
-        for char, count in (("Q", 24), ("Y", 16), ("L", 13), ("A", 18)):
+        for char, count in (("Q", 20), ("Y", 14), ("L", 12), ("A", 10),
+                            ("I", 8), ("U", 5), ("H", 2)):
             for _ in range(count):
                 add(char)
         for char, job, role, name in (
