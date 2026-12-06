@@ -16,11 +16,20 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pygame
 
 from pixel_assets import entity_sprite_key, make_sprite
 from pixel_ui import ITEMS, PixelUI
+
+# Reuse the same client-side combat geometry as the original curses renderer.
+# These helpers only calculate a local preview; the server remains authoritative.
+from data import TYPES
+from logic import aim_preview as game_aim_preview
+from logic import auto_aim_angle as game_auto_aim_angle
+from logic import is_ranged as game_is_ranged
+from logic import reach_ring as game_reach_ring
 
 PROTOCOL_VERSION = 3
 TILE_SIZE = 28
@@ -252,6 +261,13 @@ class PixelGame:
             px, py = self._cell_screen_pos(player_x, player_y, x0, y0, offset_x, offset_y)
             surface.blit(self._sprite("player"), (px, py))
 
+        # The original renderer places compact HP bars in the cell above a
+        # damaged creature (and always above bosses). While aiming, the selected
+        # target's bar is also shown at full health so the preview has feedback.
+        self._draw_entity_health_bars(
+            surface, state, x0, y0, offset_x, offset_y,
+        )
+
         tile_lookup = {(wx, wy): tile_id for wx, wy, tile_id, _visible in cells}
         self._draw_world_overlays(
             surface, state, x0, y0, offset_x, offset_y, view_w, view_h,
@@ -268,6 +284,123 @@ class PixelGame:
     def _weapon_range(self, me):
         item = ITEMS.get(me.get("weapon"), {})
         return max(1, int(item.get("range", 1)))
+
+    def _build_targeting_state(self, state=None):
+        """Adapt the network snapshot to the original client's targeting API."""
+        state = state or self.state or {}
+        level_data = state.get("level", {})
+        width = max(1, int(level_data.get("w", 1)))
+        height = max(1, int(level_data.get("h", 1)))
+        grid = [[0 for _ in range(width)] for _ in range(height)]
+
+        _level, cells = self._map_data(state)
+        for x, y, tile_id, _visible in cells:
+            if 0 <= x < width and 0 <= y < height:
+                grid[y][x] = tile_id
+
+        me = state.get("me", {})
+        player = SimpleNamespace(
+            x=int(me.get("x", 0)),
+            y=int(me.get("y", 0)),
+            equipped_weapon=me.get("weapon"),
+        )
+        entities = [
+            SimpleNamespace(
+                x=int(entity.get("x", 0)),
+                y=int(entity.get("y", 0)),
+                char=str(entity.get("ch", "?")),
+                kind=entity.get("kind", "peaceful"),
+                attitude=entity.get("att", "neutral"),
+                owner=entity.get("owner"),
+                hp=int(entity.get("hp", 0)),
+            )
+            for entity in state.get("entities", [])
+        ]
+        level = SimpleNamespace(grid=grid, entities=entities)
+        return {"player": player, "current": level}
+
+    def _aim_preview(self, state=None):
+        """Return the original client's affected cells, target and weapon mode."""
+        if self.aim_angle is None:
+            return set(), None, False
+        targeting_state = self._build_targeting_state(state)
+        cells, target = game_aim_preview(targeting_state, self.aim_angle)
+        return set(cells), target, game_is_ranged(targeting_state["player"])
+
+    @staticmethod
+    def _should_draw_entity_hp(entity, target=None):
+        """Mirror SHOW_ENEMY_HP, also showing the currently selected target."""
+        if entity.get("kind") == "chest":
+            return False
+        hp = max(0, int(entity.get("hp", 0)))
+        maxhp = max(1, int(entity.get("maxhp", 1)))
+        boss = bool(TYPES.get(str(entity.get("ch", "")), {}).get("boss", False))
+        selected = (
+            target is not None
+            and int(entity.get("x", -1)) == int(target.x)
+            and int(entity.get("y", -1)) == int(target.y)
+        )
+        return boss or hp < maxhp or selected
+
+    def _draw_entity_health_bars(
+        self, surface, state, x0, y0, offset_x, offset_y,
+    ):
+        entities = state.get("entities", [])
+        if not entities:
+            return
+
+        target = None
+        if self.aim_angle is not None:
+            _cells, target, _ranged = self._aim_preview(state)
+
+        occupied = {
+            (int(entity.get("x", -1)), int(entity.get("y", -1)))
+            for entity in entities
+        }
+        player = state.get("me", {})
+        player_pos = (int(player.get("x", -1)), int(player.get("y", -1)))
+        visible = {
+            (x, y) for x, y, _tile, is_visible in self._map_data(state)[1]
+            if is_visible
+        }
+
+        for entity in entities:
+            if not self._should_draw_entity_hp(entity, target):
+                continue
+            ex, ey = int(entity.get("x", -1)), int(entity.get("y", -1))
+            screen_y = ey - y0
+            above = (ex, ey - 1)
+
+            # Match the original renderer's collision/visibility rules for bars.
+            if screen_y <= 0 or above in occupied or above == player_pos:
+                continue
+            if above not in visible:
+                continue
+
+            hp = max(0, int(entity.get("hp", 0)))
+            maxhp = max(1, int(entity.get("maxhp", 1)))
+            ratio = min(1.0, hp / maxhp)
+            if ratio <= 0.30:
+                fill_color = (211, 70, 68)
+            elif ratio <= 0.60:
+                fill_color = (226, 166, 73)
+            else:
+                fill_color = (91, 190, 104)
+
+            tile_x = offset_x + (ex - x0) * TILE_SIZE
+            tile_y = offset_y + (screen_y - 1) * TILE_SIZE
+            bar_width, bar_height = TILE_SIZE - 6, 5
+            bar_x = tile_x + (TILE_SIZE - bar_width) // 2
+            bar_y = tile_y + (TILE_SIZE - bar_height) // 2
+            bar = pygame.Rect(bar_x, bar_y, bar_width, bar_height)
+            pygame.draw.rect(surface, (20, 24, 29), bar, border_radius=1)
+            inner = bar.inflate(-2, -2)
+            pygame.draw.rect(surface, (65, 66, 67), inner)
+            if ratio > 0:
+                fill = inner.copy()
+                fill.width = max(1, round(inner.width * ratio))
+                pygame.draw.rect(surface, fill_color, fill)
+            pygame.draw.rect(surface, (12, 15, 19), bar, 1, border_radius=1)
 
     @staticmethod
     def _has_line_of_sight(tile_lookup, x0, y0, x1, y1):
@@ -296,40 +429,72 @@ class PixelGame:
     ):
         me = state.get("me", {})
         px, py = int(me.get("x", 0)), int(me.get("y", 0))
-        reach = self._weapon_range(me)
-        player_center = (
-            offset_x + (px - x0) * TILE_SIZE + TILE_SIZE // 2,
-            offset_y + (py - y0) * TILE_SIZE + TILE_SIZE // 2,
-        )
-        if self.show_range and self.aim_angle is None:
-            for dy in range(-reach, reach + 1):
-                for dx in range(-reach, reach + 1):
-                    if (dx == 0 and dy == 0) or math.hypot(dx, dy) > reach + 0.5:
-                        continue
-                    tx, ty = px + dx, py + dy
-                    if not (x0 <= tx < x0 + view_w and y0 <= ty < y0 + view_h):
-                        continue
-                    if tile_lookup.get((tx, ty), 0) in {1, 2, 5}:
-                        continue
-                    if not self._has_line_of_sight(tile_lookup, px, py, tx, ty):
-                        continue
-                    rect = pygame.Rect(
-                        offset_x + (tx - x0) * TILE_SIZE + 3,
-                        offset_y + (ty - y0) * TILE_SIZE + 3,
-                        TILE_SIZE - 6, TILE_SIZE - 6,
-                    )
-                    pygame.draw.rect(surface, (106, 156, 205), rect, 1, border_radius=4)
+        targeting_state = self._build_targeting_state(state)
+        player = targeting_state["player"]
+        ranged = game_is_ranged(player)
+
+        # Use the same perimeter cells as client_ui/logic.py. The original
+        # client does not paint every tile in the radius as a filled square.
+        if self.show_range and (self.aim_angle is None or ranged):
+            for tx, ty in game_reach_ring(targeting_state):
+                if not (x0 <= tx < x0 + view_w and y0 <= ty < y0 + view_h):
+                    continue
+                rect = pygame.Rect(
+                    offset_x + (tx - x0) * TILE_SIZE + 3,
+                    offset_y + (ty - y0) * TILE_SIZE + 3,
+                    TILE_SIZE - 6, TILE_SIZE - 6,
+                )
+                pygame.draw.rect(
+                    surface, (106, 156, 205), rect, 1, border_radius=4,
+                )
 
         if self.aim_angle is not None:
-            radians = math.radians(self.aim_angle)
-            end = (
-                player_center[0] + math.cos(radians) * reach * TILE_SIZE,
-                player_center[1] + math.sin(radians) * reach * TILE_SIZE,
+            aim_cells, target, ranged = game_aim_preview(
+                targeting_state, self.aim_angle,
             )
-            pygame.draw.line(surface, (255, 213, 103), player_center, end, 3)
-            pygame.draw.circle(surface, (255, 213, 103), player_center, 6, 2)
-            pygame.draw.circle(surface, (255, 213, 103),
-                               (int(end[0]), int(end[1])), 5, 2)
+            # The original preview highlights the actual affected cells:
+            # a ray that ends at its first hit for ranged weapons, or the
+            # melee sector for close combat. No full-range line is drawn.
+            shade = pygame.Surface((TILE_SIZE, TILE_SIZE), pygame.SRCALPHA)
+            if ranged:
+                for tx, ty in aim_cells:
+                    if not (x0 <= tx < x0 + view_w and y0 <= ty < y0 + view_h):
+                        continue
+                    cell_x = offset_x + (tx - x0) * TILE_SIZE
+                    cell_y = offset_y + (ty - y0) * TILE_SIZE
+                    center = (cell_x + TILE_SIZE // 2, cell_y + TILE_SIZE // 2)
+                    pygame.draw.circle(surface, (255, 213, 103), center, 3)
+                    pygame.draw.circle(surface, (70, 48, 24), center, 4, 1)
+            else:
+                shade.fill((232, 190, 104, 48))
+                for tx, ty in aim_cells:
+                    if not (x0 <= tx < x0 + view_w and y0 <= ty < y0 + view_h):
+                        continue
+                    cell_x = offset_x + (tx - x0) * TILE_SIZE
+                    cell_y = offset_y + (ty - y0) * TILE_SIZE
+                    surface.blit(shade, (cell_x, cell_y))
+                    pygame.draw.rect(
+                        surface, (232, 190, 104),
+                        (cell_x + 2, cell_y + 2, TILE_SIZE - 4, TILE_SIZE - 4),
+                        1, border_radius=3,
+                    )
+
+            if target is not None:
+                if x0 <= target.x < x0 + view_w and y0 <= target.y < y0 + view_h:
+                    target_x = offset_x + (target.x - x0) * TILE_SIZE
+                    target_y = offset_y + (target.y - y0) * TILE_SIZE
+                    target_rect = pygame.Rect(
+                        target_x + 2, target_y + 2,
+                        TILE_SIZE - 4, TILE_SIZE - 4,
+                    )
+                    pygame.draw.rect(
+                        surface, (255, 104, 82), target_rect, 2,
+                        border_radius=4,
+                    )
+                    pygame.draw.circle(
+                        surface, (255, 220, 170),
+                        target_rect.center, 5, 1,
+                    )
 
         if self.pending_action:
             for dy in (-1, 0, 1):
@@ -421,30 +586,10 @@ class PixelGame:
         return 15 if weapon.get("ammo") else 45
 
     def _nearest_target_angle(self):
-        state = self.state or {}
-        me = state.get("me", {})
-        px, py = int(me.get("x", 0)), int(me.get("y", 0))
-        reach = self._weapon_range(me)
-        _level, cells = self._map_data(state)
-        tile_lookup = {(wx, wy): tile_id for wx, wy, tile_id, _visible in cells}
-        candidates = []
-        for entity in state.get("entities", []):
-            if entity.get("att") != "hostile":
-                continue
-            tx, ty = int(entity.get("x", 0)), int(entity.get("y", 0))
-            dx, dy = tx - px, ty - py
-            distance = math.hypot(dx, dy)
-            if distance == 0 or distance > reach + 0.5:
-                continue
-            if not self._has_line_of_sight(tile_lookup, px, py, tx, ty):
-                continue
-            angle = math.degrees(math.atan2(dy, dx)) % 360
-            candidates.append((max(abs(dx), abs(dy)), angle))
-        if not candidates:
-            return self.last_angle
-        _, angle = min(candidates, key=lambda item: item[0])
-        weapon = ITEMS.get(me.get("weapon"), {})
-        if not weapon.get("ammo"):
+        # Keep target selection and melee snapping identical to client.py.
+        targeting_state = self._build_targeting_state(self.state or {})
+        angle = game_auto_aim_angle(targeting_state, self.last_angle)
+        if not game_is_ranged(targeting_state["player"]):
             angle = round(angle / 45.0) * 45.0 % 360
         return angle
 
