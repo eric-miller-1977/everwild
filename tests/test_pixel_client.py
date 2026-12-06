@@ -524,3 +524,58 @@ def test_camera_centers_levels_smaller_than_viewport():
 
     assert camera_x == (world_w * tile - map_w) / 2
     assert camera_y == (world_h * tile - map_h) / 2
+
+
+
+def test_resize_viewport_remembers_requested_tile_dimensions():
+    class DummyNetwork:
+        def __init__(self):
+            self.messages = []
+
+        def send(self, **message):
+            self.messages.append(message)
+
+    game = object.__new__(PixelGame)
+    game.net = DummyNetwork()
+
+    game.resize_viewport(1280, 720)
+
+    assert game.viewport_tiles_w == 45
+    assert game.viewport_tiles_h == 19
+    assert game.net.messages == [{
+        "t": "resize", "half_w": 22, "half_h": 9,
+    }]
+
+
+def test_draw_map_keeps_bottom_anchor_fixed_when_server_view_shrinks_at_edges():
+    game = object.__new__(PixelGame)
+    game.viewport_tiles_w = 45
+    game.viewport_tiles_h = 19
+    tile_surface = pygame.Surface((28, 28))
+    game._sprite = lambda *args, **kwargs: tile_surface
+    game._movement_frame = lambda *args, **kwargs: 0
+    game._draw_entity_health_bars = lambda *args, **kwargs: None
+    game._draw_world_overlays = lambda *args, **kwargs: None
+
+    def state(y0, row_count, player_y):
+        return {
+            "level": {"w": 80, "h": 40, "structures": []},
+            "view": {
+                "x0": 0,
+                "y0": y0,
+                "rows": ["a" * 45 for _ in range(row_count)],
+            },
+            "me": {"x": 20, "y": player_y},
+            "entities": [],
+            "players": [],
+            "crops": [],
+            "day": {"phase": "day"},
+        }
+
+    surface = pygame.Surface((1280, 720))
+    full_view_bottom = game.draw_map(surface, state(8, 19, 12))
+    clipped_view_bottom = game.draw_map(surface, state(0, 10, 4))
+
+    expected_bottom = 12 + 19 * 28
+    assert full_view_bottom == expected_bottom
+    assert clipped_view_bottom == expected_bottom
