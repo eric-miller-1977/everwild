@@ -806,6 +806,9 @@ def _populate_city(level):
             "Esterholm's starting square has too few free visible cells for city pets"
         )
 
+    # Reserve every spawn cell before building patrol routes so one pet
+    # never chooses another pet's starting tile as a waypoint.
+    occupied.update(plaza_pet_positions)
     plaza_roads = [
         (x, y) for x, y in visible_cells
         if level.grid[y][x] == ROAD and (x, y) not in occupied
