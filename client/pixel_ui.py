@@ -1,0 +1,941 @@
+"""Interactive Pygame UI for the experimental Everwild graphical client.
+
+All state-changing operations are sent to the existing authoritative server.
+This module owns presentation and input only; it does not simulate gameplay.
+"""
+from __future__ import annotations
+
+import math
+import sys
+import textwrap
+from pathlib import Path
+
+import pygame
+
+_UI_DIR = Path(__file__).resolve().parent / "client_ui"
+if str(_UI_DIR) not in sys.path:
+    sys.path.insert(0, str(_UI_DIR))
+import data as game_data
+
+ITEMS = game_data.ITEMS
+CROPS = game_data.CROPS
+CROP_SEED_TO_ID = game_data.CROP_SEED_TO_ID
+RECIPES = game_data.RECIPES
+RECIPE_CATEGORIES = game_data.RECIPE_CATEGORIES
+CRAFTING_STATIONS = game_data.CRAFTING_STATIONS
+SKILLS = game_data.SKILLS
+LIVESTOCK = game_data.LIVESTOCK
+MAX_LIVESTOCK = game_data.MAX_LIVESTOCK
+SELL_PRICES = game_data.SELL_PRICES
+KIND_NAMES = game_data.KIND_NAMES
+SHOP_KEYS = "123456789abcdefghijklmnoprstuvxyz"
+
+BG = (22, 27, 34)
+PANEL = (34, 41, 51)
+PANEL_ALT = (42, 51, 62)
+BORDER = (78, 91, 105)
+TEXT = (235, 234, 222)
+MUTED = (164, 174, 183)
+ACCENT = (232, 190, 104)
+GOOD = (126, 193, 123)
+WARN = (228, 163, 91)
+BAD = (220, 112, 105)
+BLUE = (119, 171, 218)
+
+
+def _name(item_id: str) -> str:
+    return ITEMS.get(item_id, {}).get("name", item_id)
+
+
+def _stack_map(me: dict) -> dict[str, int]:
+    result = {}
+    for row in me.get("inventory", []) or []:
+        if isinstance(row, (list, tuple)) and len(row) == 2:
+            item_id, amount = row
+            if isinstance(item_id, str) and type(amount) is int and amount > 0:
+                result[item_id] = amount
+    result["gold"] = max(0, int(me.get("gold", result.get("gold", 0))))
+    return result
+
+
+class PixelUI:
+    """Mouse/keyboard modal UI that mirrors the curses client's core screens."""
+
+    def __init__(self, game):
+        self.game = game
+        self.stack: list[dict] = []
+        self.active_entity = None
+        self.active_npc = None
+        self.dialog_event = None
+        self.farm_data = None
+        self.village_data = None
+        self.toast = ""
+        self.toast_until = 0.0
+        self.hitboxes: list[tuple[pygame.Rect, str, object]] = []
+
+    @property
+    def modal(self):
+        return self.stack[-1] if self.stack else None
+
+    def notify(self, message: str):
+        if message:
+            self.toast = str(message)
+            self.toast_until = pygame.time.get_ticks() / 1000.0 + 4.0
+
+    def push(self, kind: str, **values):
+        self.stack.append({"kind": kind, "cursor": 0, "scroll": 0, **values})
+
+    def open(self, kind: str, **values):
+        self.stack.clear()
+        self.push(kind, **values)
+
+    def close(self):
+        if self.stack:
+            self.stack.pop()
+        self.hitboxes.clear()
+
+    def send(self, command: str, **payload):
+        self.game.send_action(command, **payload)
+
+    def on_message(self, packet: dict):
+        kind = packet.get("t")
+        if kind == "livestock":
+            self.farm_data = packet
+            self.update_entity_index()
+            if self.modal and self.modal["kind"] in ("livestock", "entity"):
+                self.modal["message"] = self.toast
+        elif kind == "village":
+            self.village_data = packet
+            if self.modal and self.modal["kind"] == "village":
+                self.modal["data"] = packet
+        elif kind == "dialog":
+            if packet.get("kind") == "trader":
+                if self.active_entity:
+                    self.active_npc = self.active_entity
+                self.push("trade", name=packet.get("name", "Торговец"))
+            else:
+                self.dialog_event = packet
+                if self.modal and self.modal["kind"] == "dialogue":
+                    self.modal["event"] = packet
+                    self.modal["cursor"] = 0
+                else:
+                    self.push("dialogue", event=packet)
+        elif kind == "dialog_end":
+            if self.modal and self.modal["kind"] == "dialogue":
+                self.close()
+            if packet.get("reason") == "finished":
+                self.notify("Разговор завершён.")
+        elif kind == "entity":
+            if self.active_entity:
+                if self.active_entity.get("kind") == "livestock":
+                    self.send("livestock", action="list")
+                self.push("entity", entity=self.active_entity, info=packet)
+            else:
+                self.push("entity", entity={}, info=packet)
+        elif kind == "shop":
+            self.push("shop", offers=packet.get("items", []))
+
+    def open_inventory(self):
+        self.open("inventory")
+
+    def open_crafting(self):
+        self.open("crafting", tab="recipes", placing=False, message="")
+
+    def open_skills(self):
+        self.open("skills", message="")
+
+    def open_livestock(self):
+        level = (self.game.state or {}).get("level", {})
+        if level.get("dungeon"):
+            self.notify("Животными можно управлять только на поверхности.")
+            return
+        self.farm_data = None
+        self.open("livestock", message="")
+        self.send("livestock", action="list")
+
+    def open_interaction(self):
+        self.active_entity = None
+        self.active_npc = None
+        state = self.game.state or {}
+        me = state.get("me", {})
+        px, py = int(me.get("x", 0)), int(me.get("y", 0))
+        targets = [
+            entity for entity in state.get("entities", [])
+            if int(entity.get("hp", 0)) > 0
+            and max(abs(int(entity.get("x", 0)) - px),
+                    abs(int(entity.get("y", 0)) - py)) <= 1
+        ]
+        targets.sort(key=lambda e: (
+            max(abs(int(e.get("x", 0)) - px), abs(int(e.get("y", 0)) - py)),
+            int(e.get("y", 0)), int(e.get("x", 0)), str(e.get("name", "")),
+        ))
+        # The server checks stairs before nearby entities; a plain interact is
+        # also valid when the list is empty and produces the correct feedback.
+        if len(targets) <= 1:
+            self.active_entity = targets[0] if targets else None
+            self.active_npc = self.active_entity
+            self.send("interact", index=0)
+            return
+        self.open("interaction", targets=targets)
+
+    def _selected(self, items):
+        if not items:
+            return None
+        cursor = self.modal.get("cursor", 0)
+        cursor = max(0, min(cursor, len(items) - 1))
+        self.modal["cursor"] = cursor
+        return items[cursor]
+
+    def _items(self):
+        me = (self.game.state or {}).get("me", {})
+        counts = _stack_map(me)
+        return [(key, count) for key, count in counts.items()
+                if key in ITEMS and count > 0 and key != "gold"]
+
+    def _item_action(self):
+        selected = self._selected(self._items())
+        if not selected:
+            return
+        item_id, _count = selected
+        info = ITEMS[item_id]
+        if info.get("kind") in ("weapon", "tool") or item_id in CROP_SEED_TO_ID:
+            self.send("equip", item=item_id)
+        elif info.get("heal"):
+            self.send("use", item=item_id)
+        else:
+            self.notify("С этим предметом нельзя выполнить действие из инвентаря.")
+
+    def _recipes(self):
+        return list(RECIPES.items())
+
+    def _stations(self):
+        return list(CRAFTING_STATIONS.items())
+
+    def _has_station(self, station_id):
+        state = self.game.state or {}
+        me = state.get("me", {})
+        px, py = int(me.get("x", 0)), int(me.get("y", 0))
+        level = state.get("level", {})
+        reach = CRAFTING_STATIONS.get(station_id, {}).get("range", 1)
+        return any(
+            item.get("type") == station_id
+            and max(abs(int(item.get("x", -999)) - px),
+                    abs(int(item.get("y", -999)) - py)) <= reach
+            for item in level.get("structures", [])
+        )
+
+    def _recipe_status(self, recipe):
+        me = (self.game.state or {}).get("me", {})
+        counts = _stack_map(me)
+        station_id = recipe.get("station")
+        if station_id and not self._has_station(station_id):
+            return f"Нужна станция: {CRAFTING_STATIONS.get(station_id, {}).get('name', station_id)}", False
+        missing = [_name(item) for item, amount in recipe.get("ingredients", {}).items()
+                   if counts.get(item, 0) < amount]
+        if missing:
+            return "Не хватает: " + ", ".join(missing), False
+        return "Можно изготовить", True
+
+    def _craft_action(self):
+        modal = self.modal
+        if modal.get("tab") == "recipes":
+            selected = self._selected(self._recipes())
+            if selected:
+                recipe_id, recipe = selected
+                status, allowed = self._recipe_status(recipe)
+                if allowed:
+                    self.send("craft", recipe=recipe_id)
+                else:
+                    self.notify(status)
+        else:
+            selected = self._selected(self._stations())
+            if selected:
+                modal["placing"] = True
+                modal["message"] = (
+                    f"Укажи соседнюю клетку для установки: {selected[1]['name']}"
+                )
+
+    def _direction(self, event):
+        key = event.key
+        mapping = {
+            pygame.K_UP: (0, -1), pygame.K_DOWN: (0, 1),
+            pygame.K_LEFT: (-1, 0), pygame.K_RIGHT: (1, 0),
+            pygame.K_HOME: (-1, -1), pygame.K_PAGEUP: (1, -1),
+            pygame.K_END: (-1, 1), pygame.K_PAGEDOWN: (1, 1),
+            pygame.K_y: (-1, -1), pygame.K_u: (1, -1),
+            pygame.K_b: (-1, 1), pygame.K_n: (1, 1),
+        }
+        if key in mapping:
+            return mapping[key]
+        char = (event.unicode or "").lower()
+        return {
+            "w": (0, -1), "k": (0, -1), "ц": (0, -1),
+            "s": (0, 1), "j": (0, 1), "ы": (0, 1),
+            "a": (-1, 0), "h": (-1, 0), "ф": (-1, 0),
+            "d": (1, 0), "l": (1, 0), "в": (1, 0),
+            "y": (-1, -1), "й": (-1, -1),
+            "u": (1, -1), "г": (1, -1),
+            "b": (-1, 1), "и": (-1, 1),
+            "n": (1, 1), "т": (1, 1),
+        }.get(char)
+
+    def _skill_action(self, index):
+        skills = list(SKILLS.items())
+        if 0 <= index < len(skills):
+            skill_id, skill = skills[index]
+            me = (self.game.state or {}).get("me", {})
+            level = int(me.get("level", 1))
+            rank = int((me.get("skills") or {}).get(skill_id, 0))
+            if level < skill.get("unlock_level", 1):
+                self.notify(f"Навык откроется на уровне {skill['unlock_level']}.")
+            elif rank >= skill.get("max_rank", 1):
+                self.notify("Навык уже изучен максимально.")
+            elif int(me.get("skill_points", 0)) <= 0:
+                self.notify("Нет очков навыков.")
+            else:
+                self.send("skill", id=skill_id)
+
+    def _trade_action(self, action, **payload):
+        self.send("trade", action=action, **payload)
+
+    def _buy_livestock(self, species):
+        if self.farm_data is None:
+            self.send("livestock", action="list")
+        self.send("livestock", action="buy", kind=species)
+
+    def _livestock_index(self):
+        selected = self._selected((self.farm_data or {}).get("animals", []))
+        if selected is None:
+            return None
+        me = (self.game.state or {}).get("me", {})
+        px, py = int(me.get("x", 0)), int(me.get("y", 0))
+        return selected
+
+    def handle_mouse(self, event):
+        if event.type == pygame.MOUSEWHEEL and self.modal:
+            if self.modal["kind"] == "village":
+                self.modal["scroll"] = max(0, self.modal.get("scroll", 0) - event.y)
+            else:
+                self.modal["cursor"] = max(0, self.modal.get("cursor", 0) - event.y)
+            return True
+        if event.type != pygame.MOUSEBUTTONDOWN or event.button != 1:
+            return False
+        for rect, action, payload in reversed(self.hitboxes):
+            if rect.collidepoint(event.pos):
+                if action == "row":
+                    self.modal["cursor"] = int(payload)
+                elif action == "tab":
+                    self.modal["tab"] = payload
+                    self.modal["placing"] = False
+                elif action == "close":
+                    self.close()
+                elif action == "open_modal":
+                    self.push(str(payload))
+                elif action == "trade_action":
+                    self._trade_action(str(payload))
+                elif action == "primary":
+                    self._activate()
+                elif action == "secondary":
+                    self._secondary()
+                return True
+        return bool(self.modal)
+
+    def _secondary(self):
+        if not self.modal:
+            return
+        kind = self.modal["kind"]
+        if kind == "livestock":
+            self.send("livestock", action="feed_all")
+        elif kind == "sell":
+            selected = self._selected(self._items())
+            if selected:
+                self._trade_action("sell", item=selected[0], amount=selected[1])
+        elif kind == "trade":
+            self._trade_action("sell_meat")
+
+    def _activate(self):
+        if not self.modal:
+            return
+        kind = self.modal["kind"]
+        if kind == "inventory":
+            self._item_action()
+        elif kind == "crafting":
+            self._craft_action()
+        elif kind == "skills":
+            self._skill_action(self.modal.get("cursor", 0))
+        elif kind == "interaction":
+            targets = self.modal.get("targets", [])
+            target = self._selected(targets)
+            if target:
+                self.active_entity = target
+                self.active_npc = target
+                self.close()
+                targets_now = self.game.state.get("entities", [])
+                me = self.game.state.get("me", {})
+                px, py = int(me.get("x", 0)), int(me.get("y", 0))
+                ordered = sorted(
+                    [e for e in targets_now if int(e.get("hp", 0)) > 0
+                     and max(abs(int(e.get("x", 0)) - px),
+                             abs(int(e.get("y", 0)) - py)) <= 1],
+                    key=lambda e: (
+                        max(abs(int(e.get("x", 0)) - px),
+                            abs(int(e.get("y", 0)) - py)),
+                        int(e.get("y", 0)), int(e.get("x", 0)), str(e.get("name", "")),
+                    ),
+                )
+                index = next((i for i, e in enumerate(ordered)
+                              if (e.get("x"), e.get("y"), e.get("name")) ==
+                                 (target.get("x"), target.get("y"), target.get("name"))), 0)
+                self.send("interact", index=index)
+        elif kind == "livestock":
+            animals = (self.farm_data or {}).get("animals", [])
+            selected = self._selected(animals)
+            if selected is not None:
+                index = self.modal.get("cursor", 0)
+                self.send("livestock", action="collect", index=index)
+        elif kind == "sell":
+            selected = self._selected(self._items())
+            if selected:
+                self._trade_action("sell", item=selected[0], amount=1)
+        elif kind == "shop":
+            offers = self.modal.get("offers", [])
+            offer = self._selected(offers)
+            if offer:
+                self._trade_action("shop_buy", item=offer.get("id"))
+        elif kind == "dialogue":
+            choices = (self.modal.get("event") or {}).get("choices", [])
+            choice = self._selected(choices)
+            if choice:
+                self.send("dialogue", choice=choice.get("id"))
+        elif kind == "entity":
+            entity = self.modal.get("entity", {})
+            if entity.get("kind") == "livestock":
+                index = self.modal.get("livestock_index")
+                if type(index) is int:
+                    self.send("livestock", action="collect", index=index)
+        elif kind == "trade":
+            self._trade_action("buy_potion")
+        elif kind == "village":
+            self.close()
+
+    def _handle_modal_key(self, event):
+        modal = self.modal
+        kind = modal["kind"]
+        key, char = event.key, event.unicode or ""
+        lower = char.lower()
+        close_shortcuts = {
+            "inventory": {"i"},
+            "crafting": {"c"},
+            "skills": {"b"},
+        }
+        if (key == pygame.K_ESCAPE or lower == "q"
+                or lower in close_shortcuts.get(kind, set())):
+            if kind == "dialogue":
+                self.send("dialogue", choice="__close__")
+            self.close()
+            return True
+        if kind == "dialogue":
+            dialogue = modal.get("event") or {}
+            choices = dialogue.get("choices", [])
+            if lower == "v" and dialogue.get("dialogue_id") == "elder":
+                self.village_data = None
+                self.send("village")
+                self.push("village", data=None)
+            elif char.isdigit() and "1" <= char <= "9":
+                idx = int(char) - 1
+                if idx < len(choices):
+                    self.send("dialogue", choice=choices[idx].get("id"))
+            elif key in (pygame.K_UP, pygame.K_k):
+                modal["cursor"] = max(0, modal.get("cursor", 0) - 1)
+            elif key in (pygame.K_DOWN, pygame.K_j):
+                modal["cursor"] = min(max(0, len(choices) - 1), modal.get("cursor", 0) + 1)
+            elif key in (pygame.K_RETURN, pygame.K_SPACE):
+                self._activate()
+            return True
+
+        if kind == "crafting":
+            if key == pygame.K_TAB:
+                modal["tab"] = "stations" if modal.get("tab") == "recipes" else "recipes"
+                modal["cursor"] = 0
+                modal["placing"] = False
+                return True
+            if modal.get("placing"):
+                direction = self._direction(event)
+                if direction:
+                    station = self._selected(self._stations())
+                    if station:
+                        self.send("build", station=station[0],
+                                  dx=direction[0], dy=direction[1])
+                    modal["placing"] = False
+                    return True
+                return True
+            if key in (pygame.K_RETURN, pygame.K_SPACE):
+                self._activate()
+                return True
+
+        # W/S are the original list-navigation aliases, but in the trade
+        # menu they remain shortcuts for weapon shop and selling.
+        if kind == "village":
+            if key in (pygame.K_UP, pygame.K_w, pygame.K_k):
+                modal["scroll"] = max(0, modal.get("scroll", 0) - 1)
+            elif key in (pygame.K_DOWN, pygame.K_s, pygame.K_j):
+                modal["scroll"] = modal.get("scroll", 0) + 1
+            return True
+
+        nav_up = (pygame.K_UP, pygame.K_k) if kind == "trade" else (
+            pygame.K_UP, pygame.K_w, pygame.K_k)
+        nav_down = (pygame.K_DOWN, pygame.K_j) if kind == "trade" else (
+            pygame.K_DOWN, pygame.K_s, pygame.K_j)
+        if key in nav_up:
+            modal["cursor"] = max(0, modal.get("cursor", 0) - 1)
+            return True
+        if key in nav_down:
+            modal["cursor"] = modal.get("cursor", 0) + 1
+            return True
+        elif kind == "inventory":
+            if key in (pygame.K_RETURN, pygame.K_SPACE, pygame.K_u):
+                self._activate()
+                return True
+        elif kind == "skills":
+            if char.isdigit() and "1" <= char <= "9":
+                self._skill_action(int(char) - 1)
+            elif key in (pygame.K_RETURN, pygame.K_SPACE):
+                self._activate()
+            return True
+        elif kind == "livestock":
+            if char in ("1", "2", "3"):
+                species = {"1": "chicken", "2": "cow", "3": "sheep"}[char]
+                self.send("livestock", action="buy", kind=species)
+            elif char == "f":
+                self.send("livestock", action="feed", index=modal.get("cursor", 0))
+            elif char == "F":
+                self.send("livestock", action="feed_all")
+            elif char == "A":
+                self.send("livestock", action="collect_all")
+            elif key in (pygame.K_RETURN, pygame.K_SPACE):
+                self._activate()
+            return True
+        elif kind == "trade":
+            if lower == "1":
+                self._trade_action("buy_potion")
+            elif lower == "2":
+                self._trade_action("upgrade_weapon")
+            elif lower == "3":
+                self._trade_action("upgrade_armor")
+            elif lower == "4":
+                self._trade_action("sell_meat")
+            elif lower == "s":
+                self.push("sell")
+            elif lower == "w":
+                self.push("shop")
+            elif lower == "v" and self.active_npc and (
+                    self.active_npc.get("elder") or self.active_npc.get("job") == "elder"):
+                self.village_data = None
+                self.send("village")
+                self.push("village", data=None)
+            elif lower == "5" and self.active_npc and self.active_npc.get("elder"):
+                self._trade_action("quest")
+            elif key in (pygame.K_RETURN, pygame.K_SPACE):
+                self._activate()
+            return True
+        elif kind == "sell":
+            if lower == "a":
+                self._secondary()
+            elif key in (pygame.K_RETURN, pygame.K_SPACE):
+                self._activate()
+            return True
+        elif kind == "shop":
+            if key in (pygame.K_RETURN, pygame.K_SPACE):
+                self._activate()
+            return True
+        elif kind == "entity":
+            entity = modal.get("entity", {})
+            if lower == "f" and entity.get("kind") == "livestock":
+                index = modal.get("livestock_index")
+                if type(index) is int:
+                    self.send("livestock", action="feed", index=index)
+            elif lower == "m" and entity.get("kind") == "livestock":
+                self.open_livestock()
+            elif key in (pygame.K_RETURN, pygame.K_SPACE):
+                self._activate()
+            return True
+        elif kind == "village":
+            return True
+        elif kind == "interaction":
+            if key in (pygame.K_RETURN, pygame.K_SPACE):
+                self._activate()
+            return True
+        return True
+
+    def handle_key(self, event) -> bool:
+        """Return True if the modal UI consumed the key event."""
+        if not self.modal or event.type != pygame.KEYDOWN:
+            return False
+        return self._handle_modal_key(event)
+
+    def _panel(self, surface, title):
+        width = min(820, surface.get_width() - 36)
+        height = min(690, surface.get_height() - 36)
+        rect = pygame.Rect((surface.get_width() - width) // 2,
+                           (surface.get_height() - height) // 2,
+                           width, height)
+        shade = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
+        shade.fill((0, 0, 0, 135))
+        surface.blit(shade, (0, 0))
+        pygame.draw.rect(surface, PANEL, rect, border_radius=14)
+        pygame.draw.rect(surface, BORDER, rect, 2, border_radius=14)
+        self._text(surface, title, rect.x + 24, rect.y + 18,
+                   color=ACCENT, font=self.game.font)
+        self.hitboxes = [(pygame.Rect(rect.right - 42, rect.y + 12, 28, 28), "close", None)]
+        self._text(surface, "×", rect.right - 36, rect.y + 13, color=TEXT)
+        return rect
+
+    def _text(self, surface, value, x, y, color=TEXT, font=None, max_width=None):
+        font = font or self.game.small_font
+        text = str(value)
+        if max_width:
+            pieces = []
+            for paragraph in text.split("\n"):
+                pieces.extend(textwrap.wrap(paragraph, width=max(8, int(max_width / max(6, font.size("M")[0])))) or [""])
+            text = "\n".join(pieces)
+        for i, line in enumerate(text.split("\n")):
+            rendered = font.render(line, True, color)
+            surface.blit(rendered, (x, y + i * (font.get_linesize() + 2)))
+
+    def _button(self, surface, label, rect, action, payload=None, color=PANEL_ALT):
+        pygame.draw.rect(surface, color, rect, border_radius=7)
+        pygame.draw.rect(surface, BORDER, rect, 1, border_radius=7)
+        rendered = self.game.small_font.render(label, True, TEXT)
+        surface.blit(rendered, rendered.get_rect(center=rect.center))
+        self.hitboxes.append((rect, action, payload))
+
+    def draw(self, surface):
+        if not self.modal:
+            if self.toast and pygame.time.get_ticks() / 1000.0 < self.toast_until:
+                rendered = self.game.small_font.render(self.toast, True, TEXT)
+                rect = rendered.get_rect(midbottom=(surface.get_width() // 2,
+                                                    surface.get_height() - 12))
+                bg = rect.inflate(24, 14)
+                pygame.draw.rect(surface, PANEL, bg, border_radius=8)
+                pygame.draw.rect(surface, BORDER, bg, 1, border_radius=8)
+                surface.blit(rendered, rect)
+            return
+        modal = self.modal
+        kind = modal["kind"]
+        titles = {
+            "inventory": "Рюкзак", "crafting": "Ремесло",
+            "skills": "Книга навыков", "livestock": "Ферма",
+            "interaction": "Взаимодействие", "dialogue": "Разговор",
+            "trade": "Торговля", "sell": "Продажа предметов",
+            "shop": "Магазин", "entity": "Информация",
+            "village": "Состояние деревни",
+        }
+        rect = self._panel(surface, titles.get(kind, "Everwild"))
+        left, top = rect.x + 24, rect.y + 62
+        width, height = rect.width - 48, rect.height - 100
+        row_h = 44
+        me = (self.game.state or {}).get("me", {})
+        counts = _stack_map(me)
+
+        if kind == "inventory":
+            self._draw_inventory(surface, modal, left, top, width, height, row_h, me, counts)
+        elif kind == "crafting":
+            self._draw_crafting(surface, modal, left, top, width, height, row_h, counts)
+        elif kind == "skills":
+            self._draw_skills(surface, modal, left, top, width, height, row_h, me)
+        elif kind == "livestock":
+            self._draw_livestock(surface, modal, left, top, width, height, row_h)
+        elif kind == "interaction":
+            self._draw_interaction(surface, modal, left, top, width, height, row_h)
+        elif kind == "dialogue":
+            self._draw_dialogue(surface, modal, left, top, width, height, row_h)
+        elif kind == "trade":
+            self._draw_trade(surface, modal, left, top, width, height, row_h, me)
+        elif kind == "sell":
+            self._draw_sell(surface, modal, left, top, width, height, row_h, counts)
+        elif kind == "shop":
+            self._draw_shop(surface, modal, left, top, width, height, row_h, counts)
+        elif kind == "entity":
+            self._draw_entity(surface, modal, left, top, width, height)
+        elif kind == "village":
+            self._draw_village(surface, modal, left, top, width, height)
+        footer = "Enter: действие    Esc: назад    ↑/↓: выбор"
+        self._text(surface, modal.get("message") or self.toast or footer,
+                   left, rect.bottom - 32, color=WARN if modal.get("message") else MUTED,
+                   max_width=width)
+
+    def _draw_rows(self, surface, rows, left, top, width, height, row_h, modal):
+        max_rows = max(1, height // row_h)
+        cursor = modal.get("cursor", 0)
+        first = max(0, min(cursor - max_rows // 2, len(rows) - max_rows))
+        modal["scroll"] = first
+        for i, row in enumerate(rows[first:first + max_rows]):
+            index = first + i
+            y = top + i * row_h
+            chosen = index == cursor
+            row_rect = pygame.Rect(left, y, width, row_h - 5)
+            pygame.draw.rect(surface, PANEL_ALT if chosen else BG, row_rect, border_radius=6)
+            if chosen:
+                pygame.draw.rect(surface, ACCENT, row_rect, 1, border_radius=6)
+            label, detail, status = row
+            self._text(surface, label, left + 12, y + 4,
+                       color=ACCENT if chosen else TEXT, max_width=width - 24)
+            if detail:
+                self._text(surface, detail, left + 12, y + 23,
+                           color=MUTED, max_width=width - 24)
+            if status:
+                self._text(surface, status, left + width - min(240, width // 2),
+                           y + 4, color=GOOD if status in ("Можно изготовить", "Готово")
+                           else WARN, max_width=min(220, width // 2))
+            self.hitboxes.append((row_rect, "row", index))
+
+    def _draw_inventory(self, surface, modal, left, top, width, height, row_h, me, counts):
+        stacks = [(item, amount) for item, amount in counts.items()
+                  if item in ITEMS and item != "gold" and amount > 0]
+        if not stacks:
+            self._text(surface, "Рюкзак пуст.", left, top, color=MUTED)
+            return
+        rows = []
+        for item, amount in stacks:
+            info = ITEMS[item]
+            equipped = ((info.get("kind") == "weapon" and item == me.get("weapon"))
+                        or (info.get("kind") == "tool" and item == me.get("tool")))
+            suffix = " · экипировано" if equipped else ""
+            rows.append((f"{info['name']}  ×{amount}{suffix}",
+                         KIND_NAMES.get(info.get("kind"), info.get("kind", "")),
+                         ""))
+        self._draw_rows(surface, rows, left, top, width, height - 70, row_h, modal)
+        idx = max(0, min(modal.get("cursor", 0), len(stacks) - 1))
+        item_id = stacks[idx][0]
+        info = ITEMS[item_id]
+        detail_y = top + max(1, height - 64)
+        self._text(surface, info.get("desc", ""), left, detail_y, color=MUTED, max_width=width - 20)
+        if info.get("kind") == "weapon":
+            atk = info.get("atk", (0, 0))
+            extra = f"Урон {atk[0]}–{atk[1]} · дальность {info.get('range', 1)}"
+            if info.get("ammo"):
+                extra += f" · боеприпасы: {counts.get(info['ammo'], 0)}"
+            self._text(surface, extra, left, detail_y + 24, color=ACCENT)
+        elif item_id == "watering_can":
+            self._text(surface, f"Воды: {me.get('water', 0)}/5", left, detail_y + 24, color=ACCENT)
+        self._button(surface, "Действие / экипировать", pygame.Rect(left, detail_y + 48, 230, 32), "primary")
+
+    def _draw_crafting(self, surface, modal, left, top, width, height, row_h, counts):
+        tab = modal.get("tab", "recipes")
+        tab_y = top - 2
+        self._button(surface, "Рецепты", pygame.Rect(left, tab_y, 120, 30), "tab", "recipes")
+        self._button(surface, "Станции", pygame.Rect(left + 132, tab_y, 120, 30), "tab", "stations")
+        if tab == "recipes":
+            rows = []
+            for _rid, recipe in self._recipes():
+                status, _allowed = self._recipe_status(recipe)
+                ingredients = ", ".join(f"{_name(k)} ×{v}" for k, v in recipe.get("ingredients", {}).items())
+                station = CRAFTING_STATIONS.get(recipe.get("station"), {}).get("name", "Не требуется")
+                category = RECIPE_CATEGORIES.get(recipe.get("category"), "Разное")
+                label = f"{recipe['name']} → {_name(recipe['result'])} ×{recipe.get('amount', 1)}"
+                rows.append((label, f"{ingredients} · Станция: {station} · Категория: {category}", status))
+        else:
+            rows = []
+            structures = (self.game.state or {}).get("level", {}).get("structures", [])
+            for station_id, station in self._stations():
+                installed = sum(1 for item in structures if item.get("type") == station_id)
+                cost = ", ".join(f"{_name(k)} ×{v}" for k, v in station.get("cost", {}).items())
+                rows.append((station["name"], f"Материалы: {cost} · Радиус: {station.get('range', 1)}",
+                             f"Установлено: {installed}"))
+        self._draw_rows(surface, rows, left, top + 38, width, height - 100, row_h, modal)
+        if modal.get("placing"):
+            self._text(surface, "Установка: выбери направление стрелками или WASD/HJKL/YUBN.",
+                       left, top + height - 45, color=ACCENT)
+
+    def _draw_skills(self, surface, modal, left, top, width, height, row_h, me):
+        rows = []
+        for skill_id, skill in SKILLS.items():
+            rank = int((me.get("skills") or {}).get(skill_id, 0))
+            unlock = skill.get("unlock_level", 1)
+            status = (f"Откроется на уровне {unlock}" if int(me.get("level", 1)) < unlock
+                      else "Максимальный ранг" if rank >= skill.get("max_rank", 1)
+                      else "Доступно" if int(me.get("skill_points", 0)) > 0
+                      else "Нет очков навыков")
+            rows.append((f"{skill['name']}  [{rank}/{skill.get('max_rank', 1)}]",
+                         skill.get("desc", ""), status))
+        xp_next = int(me.get("xp_next", 20))
+        self._text(surface, f"Уровень {me.get('level', 1)} · Опыт {me.get('xp', 0)}/{xp_next} · Очки навыков {me.get('skill_points', 0)}",
+                   left, top, color=ACCENT)
+        self._draw_rows(surface, rows, left, top + 38, width, height - 100, row_h, modal)
+
+    def _draw_livestock(self, surface, modal, left, top, width, height, row_h):
+        farm = self.farm_data or {}
+        animals = farm.get("animals", [])
+        self._text(surface,
+                   f"Золото: {farm.get('gold', 0)} · Сено: {farm.get('hay', 0)} · "
+                   f"Животные: {len(animals)}/{farm.get('max', MAX_LIVESTOCK)}",
+                   left, top, color=ACCENT)
+        rows = []
+        for animal in animals:
+            status = animal.get("status") or ("Готово к сбору" if animal.get("ready") else
+                                               "Накормлено" if animal.get("fed") else "Голодно")
+            rows.append((f"{animal.get('name', animal.get('kind', 'Животное'))}  ({animal.get('x')},{animal.get('y')})",
+                         f"Прогресс: {animal.get('product_progress', 0)}", status))
+        self._draw_rows(surface, rows, left, top + 38, width, height - 155, row_h, modal)
+        prices = farm.get("prices", {})
+        buy = "Покупка: " + " · ".join(
+            f"{key} — {prices.get(key, {}).get('name', LIVESTOCK[key]['name'])} "
+            f"({prices.get(key, {}).get('price', LIVESTOCK[key]['price'])} зол.)"
+            for key in ("chicken", "cow", "sheep"))
+        self._text(surface, buy, left, top + height - 92, color=MUTED, max_width=width)
+        self._text(surface, "1/2/3 купить · F кормить всех · A собрать всё · f кормить выбранное · Enter собрать",
+                   left, top + height - 54, color=ACCENT, max_width=width)
+
+    def _draw_interaction(self, surface, modal, left, top, width, height, row_h):
+        rows = []
+        for entity in modal.get("targets", []):
+            relation = entity.get("att", "neutral")
+            relation_text = {"hostile": "Враждебное", "friendly": "Дружественное",
+                             "neutral": "Нейтральное", "owned": "Твоё"}.get(relation, relation)
+            rows.append((entity.get("name", "Существо"),
+                         f"{entity.get('kind', 'существо')} · {relation_text} · HP {entity.get('hp', 0)}/{entity.get('maxhp', 1)}",
+                         ""))
+        self._draw_rows(surface, rows, left, top, width, height - 42, row_h, modal)
+
+    def _draw_dialogue(self, surface, modal, left, top, width, height, row_h):
+        event = modal.get("event") or {}
+        self._text(surface, event.get("name", "Житель"), left, top,
+                   color=ACCENT, font=self.game.font)
+        self._text(surface, event.get("text", ""), left, top + 42,
+                   color=TEXT, max_width=width - 24)
+        choices = event.get("choices", [])
+        rows = [(f"{i + 1}. {choice.get('text', '')}", "", "")
+                for i, choice in enumerate(choices)]
+        self._draw_rows(surface, rows, left, top + 110, width,
+                        height - (190 if event.get("dialogue_id") == "elder" else 140),
+                        row_h, modal)
+        if event.get("dialogue_id") == "elder":
+            self._button(surface, "Состояние деревни",
+                         pygame.Rect(left, top + height - 48, 220, 32),
+                         "open_modal", "village")
+
+    def _draw_trade(self, surface, modal, left, top, width, height, row_h, me):
+        self._text(surface, f"Торговец: {modal.get('name', 'Житель')}", left, top,
+                   color=ACCENT, font=self.game.font)
+        self._text(surface,
+                   f"Золото: {me.get('gold', 0)} · Оружие +{me.get('weapon_bonus', 0)} · Доспех +{me.get('armor_bonus', 0)}",
+                   left, top + 38, color=MUTED)
+        actions = [
+            ("Зелье лечения (+12 HP) · 15 золота", "buy_potion"),
+            ("Улучшить оружие · +1 к урону", "upgrade_weapon"),
+            ("Улучшить доспех · +1 к защите", "upgrade_armor"),
+            ("Продать всё мясо", "sell_meat"),
+        ]
+        y = top + 82
+        for label, action in actions:
+            self._button(surface, label, pygame.Rect(left, y, min(width - 8, 430), 34),
+                         "trade_action", action)
+            y += 42
+        self._button(surface, "Продать предметы из рюкзака",
+                     pygame.Rect(left, y, 250, 34), "open_modal", "sell")
+        self._button(surface, "Магазин оружия и инструментов",
+                     pygame.Rect(left + 265, y, 280, 34), "open_modal", "shop")
+        self._text(surface, "S: продажа · W: магазин · V: обзор деревни у Старейшины",
+                   left, y + 48, color=MUTED, max_width=width)
+
+    def _draw_sell(self, surface, modal, left, top, width, height, row_h, counts):
+        stacks = [(item, amount) for item, amount in counts.items()
+                  if item in ITEMS and item != "gold" and amount > 0]
+        rows = []
+        for item, amount in stacks:
+            unit = SELL_PRICES.get(item, max(1, ITEMS[item].get("price", 2) // 2))
+            rows.append((f"{_name(item)} ×{amount}",
+                         f"{unit} зол./шт. · всего {unit * amount} зол.", ""))
+        self._draw_rows(surface, rows, left, top, width, height - 105, row_h, modal)
+        button_y = top + height - 74
+        self._button(surface, "Продать одну",
+                     pygame.Rect(left, button_y, 150, 32), "primary")
+        self._button(surface, "Продать всю стопку",
+                     pygame.Rect(left + 164, button_y, 190, 32), "secondary")
+
+    def _draw_shop(self, surface, modal, left, top, width, height, row_h, counts):
+        offers = modal.get("offers")
+        if offers is None:
+            village = (self.active_npc or {}).get("village", 0)
+            tier = min(max(0, int(village or 0)), 2)
+            offers = [
+                {"id": item, "name": info["name"], "price": info["price"]}
+                for item, info in ITEMS.items()
+                if info.get("shop_tier", 99) <= tier and "price" in info
+            ]
+            modal["offers"] = offers
+        rows = [(f"{item.get('name', item.get('id'))}  · {item.get('price')} зол.",
+                 f"Уже есть: {counts.get(item.get('id'), 0)}", "")
+                for item in offers]
+        self._draw_rows(surface, rows, left, top, width, height - 92, row_h, modal)
+        self._button(surface, "Купить выбранный предмет",
+                     pygame.Rect(left, top + height - 62, 250, 32), "primary")
+
+    def _draw_entity(self, surface, modal, left, top, width, height):
+        entity, info = modal.get("entity", {}), modal.get("info", {})
+        relation = info.get("att", entity.get("att", "neutral"))
+        relation_name = {
+            "hostile": "Враждебное", "friendly": "Дружественное",
+            "neutral": "Нейтральное", "owned": "Твоё",
+        }.get(relation, relation)
+        lines = [
+            f"{info.get('name', entity.get('name', 'Существо'))}",
+            f"Здоровье: {info.get('hp', entity.get('hp', 0))}/{info.get('maxhp', entity.get('maxhp', 1))}",
+            f"Отношение: {relation_name}",
+        ]
+        if info.get("job") or entity.get("job"):
+            lines.append(f"Профессия: {info.get('job') or entity.get('job')}")
+        if info.get("task") or entity.get("current_task"):
+            lines.append(f"Сейчас: {info.get('task') or entity.get('current_task')}")
+        if info.get("cargo") or entity.get("cargo"):
+            cargo = info.get("cargo") or entity.get("cargo") or {}
+            lines.append("Груз: " + ", ".join(f"{key} ×{value}" for key, value in cargo.items()))
+        if entity.get("kind") == "livestock":
+            lines.extend(["F: покормить · Enter: собрать продукцию · M: вся ферма"])
+        elif entity.get("kind") == "animal":
+            lines.append("Это животное не принадлежит твоей ферме.")
+        for i, line in enumerate(lines):
+            self._text(surface, line, left, top + i * 34,
+                       color=ACCENT if i == 0 else TEXT, max_width=width - 20)
+
+    def _draw_village(self, surface, modal, left, top, width, height):
+        data = modal.get("data") or self.village_data
+        if not data:
+            self._text(surface, "Запрашиваю состояние поселения…", left, top, color=MUTED)
+            return
+        lines = [
+            f"{data.get('name', 'Деревня')} · население {data.get('population', 0)}",
+            f"Казна: {data.get('treasury', 0)} золота · Специализация: {data.get('specialty', '—')}",
+            f"Дома: {data.get('houses', 0)} · Поля: {data.get('fields', 0)}",
+            "Загоны: " + (", ".join(data.get("pens", [])) or "нет"),
+            "Скот: " + (", ".join(f"{k}: {v}" for k, v in (data.get("animals") or {}).items()) or "нет"),
+            "Профессии:",
+        ]
+        lines.extend(f"  {role}: {count}" for role, count in sorted((data.get("professions") or {}).items()))
+        lines.append("Общий склад:")
+        lines.extend(f"  {_name(item)}: {amount}" for item, amount in sorted((data.get("stock") or {}).items()))
+        lines.append("Груз торговца: " + (", ".join(f"{_name(k)} ×{v}" for k, v in sorted((data.get("cargo") or {}).items())) or "пусто"))
+        if data.get("trader"):
+            lines.append(data["trader"])
+        row_height = 25
+        visible_rows = max(1, height // row_height)
+        first = max(0, min(modal.get("scroll", 0), max(0, len(lines) - visible_rows)))
+        modal["scroll"] = first
+        for index, line in enumerate(lines[first:first + visible_rows]):
+            self._text(surface, line, left, top + index * row_height,
+                       color=TEXT, max_width=width - 16)
+        if len(lines) > visible_rows:
+            self._text(surface, f"{first + 1}–{min(len(lines), first + visible_rows)} / {len(lines)}",
+                       left + width - 130, top + height - 22, color=MUTED)
+
+    def update_entity_index(self):
+        modal = self.modal
+        if not modal or modal["kind"] != "entity" or not self.farm_data:
+            return
+        entity = modal.get("entity") or {}
+        modal["livestock_index"] = next(
+            (i for i, animal in enumerate(self.farm_data.get("animals", []))
+             if (animal.get("x"), animal.get("y"), animal.get("name")) ==
+                (entity.get("x"), entity.get("y"), entity.get("name"))),
+            None,
+        )
