@@ -103,6 +103,9 @@ def test_creative_teleport_visits_and_reuses_surface_regions():
                    if message.get("t") == "welcome")
     assert welcome["creative"] is True
 
+    session.vis_cache = (
+        session.level, session.player.x, session.player.y, set(),
+    )
     game.act_teleport(session, {"region": "capital"})
     city = session.level
     assert city.region_id == "capital"
