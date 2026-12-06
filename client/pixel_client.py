@@ -140,6 +140,11 @@ class PixelGame:
         self.sprites = {}
         # Visual-only movement history; server snapshots remain authoritative.
         self._movement_tracks = {}
+        # Remember terrain explored on this level, including tiles that later
+        # fall outside the server's current view window.
+        self.seen: set[tuple[int, int]] = set()
+        self._seen_tiles: dict[tuple[int, int], int] = {}
+        self._seen_level_key: tuple[str, int, int, int] | None = None
         self.facing_angle = 45.0
         self.action_animation = None
         self._held_sprite_cache = {}
@@ -216,6 +221,7 @@ class PixelGame:
 
     @staticmethod
     def _map_data(state):
+        """Decode lower-case visible tiles and upper-case remembered tiles."""
         level = state.get("level", {})
         view = state.get("view", {})
         x0, y0 = int(view.get("x0", 0)), int(view.get("y0", 0))
@@ -226,10 +232,10 @@ class PixelGame:
                 if char == " ":
                     continue
                 wx = x0 + col_index
-                visible = char.islower()
+                status = "visible" if char.islower() else "remembered"
                 tile_id = ord(char.lower()) - ord("a")
                 if 0 <= tile_id <= 14:
-                    cells.append((wx, wy, tile_id, visible))
+                    cells.append((wx, wy, tile_id, status))
         return level, cells
 
     @staticmethod
@@ -345,6 +351,27 @@ class PixelGame:
 
     def draw_map(self, surface, state):
         level, cells = self._map_data(state)
+
+        # Name/depth identify the current level; dimensions also guard against
+        # a same-named replacement map being mistaken for the previous one.
+        level_key = (
+            str(level.get("name") or ""),
+            int(level.get("depth", 0)),
+            int(level.get("w", 0)),
+            int(level.get("h", 0)),
+        )
+        if getattr(self, "_seen_level_key", None) != level_key:
+            self.seen = set()
+            self._seen_tiles = {}
+            self._seen_level_key = level_key
+
+        current_status = {}
+        for wx, wy, tile_id, status in cells:
+            position = (wx, wy)
+            self.seen.add(position)
+            self._seen_tiles[position] = tile_id
+            current_status[position] = status
+
         view = state.get("view", {})
         me = state.get("me", {})
         player_x, player_y = int(me.get("x", 0)), int(me.get("y", 0))
@@ -373,7 +400,28 @@ class PixelGame:
         surface.fill(MAP_BG)
         surface.set_clip(previous_clip.clip(viewport))
         water_animation_frame = int(time.monotonic() * 2) % 2
-        cell_ids = {(wx, wy): tile_id for wx, wy, tile_id, _visible in cells}
+        # Restrict iteration to this viewport instead of scanning the player's
+        # entire explored map on every frame.
+        first_x = max(0, math.floor(camera_x / TILE_SIZE))
+        first_y = max(0, math.floor(camera_y / TILE_SIZE))
+        last_x = math.ceil((camera_x + map_w) / TILE_SIZE)
+        last_y = math.ceil((camera_y + map_h) / TILE_SIZE)
+        if level.get("w") is not None:
+            last_x = min(last_x, int(level["w"]))
+        if level.get("h") is not None:
+            last_y = min(last_y, int(level["h"]))
+
+        cell_ids = self._seen_tiles
+        render_cells = []
+        for wy in range(first_y, max(first_y, last_y)):
+            for wx in range(first_x, max(first_x, last_x)):
+                tile_id = cell_ids.get((wx, wy))
+                if tile_id is None:
+                    continue
+                render_cells.append((
+                    wx, wy, tile_id,
+                    current_status.get((wx, wy), "remembered"),
+                ))
 
         def neighbor_mask(wx, wy, matching_ids):
             mask = 0
@@ -385,7 +433,8 @@ class PixelGame:
             return mask
 
         is_dungeon = bool(level.get("dungeon"))
-        for wx, wy, tile_id, visible in cells:
+        remembered_cells = set()
+        for wx, wy, tile_id, status in render_cells:
             px, py = self._cell_screen_pos(wx, wy, x0, y0, offset_x, offset_y)
             tile_key = TILE_NAMES.get(tile_id, "grass")
 
@@ -448,10 +497,8 @@ class PixelGame:
             ) & 3
             tile_frame = water_animation_frame if tile_key == "water" else 0
             surface.blit(self._sprite(tile_key, tile_frame, variant), (px, py))
-            if not visible:
-                shade = pygame.Surface((TILE_SIZE, TILE_SIZE), pygame.SRCALPHA)
-                shade.fill((8, 12, 20, 145))
-                surface.blit(shade, (px, py))
+            if status == "remembered":
+                remembered_cells.add((wx, wy))
 
         for crop in state.get("crops", []):
             cx, cy = int(crop["x"]), int(crop["y"])
@@ -467,6 +514,19 @@ class PixelGame:
                 int(time.monotonic() * 4) % 2 if structure_type == "campfire" else 0
             )
             surface.blit(self._sprite(structure_type, structure_frame), (px, py))
+
+        # Shade terrain, crops and structures together; live entities are only
+        # supplied by the server for currently visible cells.
+        if remembered_cells:
+            memory_shade = pygame.Surface(
+                (TILE_SIZE, TILE_SIZE), pygame.SRCALPHA,
+            )
+            memory_shade.fill((8, 12, 20, 90))
+            for wx, wy in remembered_cells:
+                px, py = self._cell_screen_pos(
+                    wx, wy, x0, y0, offset_x, offset_y,
+                )
+                surface.blit(memory_shade, (px, py))
 
         for index, entity in enumerate(state.get("entities", [])):
             ex, ey = int(entity["x"]), int(entity["y"])
