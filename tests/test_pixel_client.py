@@ -321,7 +321,7 @@ def test_auto_attack_retargets_another_hostile_when_the_current_target_dies():
         {"id": "enemy:g:TargetA:2:1", "x": 2, "y": 1,
          "ch": "g", "name": "TargetA", "kind": "enemy",
          "att": "hostile", "hp": 8},
-        {"id": "enemy:g:TargetB:3:2", "x": 3, "y": 2,
+        {"id": "enemy:g:TargetB:2:3", "x": 2, "y": 3,
          "ch": "g", "name": "TargetB", "kind": "enemy",
          "att": "hostile", "hp": 8},
     ])
