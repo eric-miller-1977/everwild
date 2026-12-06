@@ -1956,6 +1956,7 @@ def test_pause_menu_supports_keyboard_close_and_sound_toggle(monkeypatch):
     assert ui.modal is None
 
 
+
 def test_shift_f_restores_manual_aim_without_a_target():
     game = _aim_input_game(_aim_test_state("bow", []))
     game.last_angle = 123.0
