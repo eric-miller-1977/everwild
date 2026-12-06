@@ -161,6 +161,17 @@ def test_city_cat_can_be_petted_fed_and_played_with(monkeypatch):
     game.act_pet(session, {"target_id": target_id, "action": "pet"})
     assert cat.pet_affection == 6
     assert any("Ириска неожиданно говорит" in line for line in session.view["log"])
+    assert session.dialogue_id == "city_cat_easter_egg"
+    assert session.dialogue_npc is cat
+    speech = json.loads(session.writer.messages[-1])
+    assert speech["t"] == "dialog"
+    assert speech["dialogue_id"] == "city_cat_easter_egg"
+    assert speech["name"] == "Ириска"
+    assert speech["choices"] == []
+
+    # The player can dismiss the one-line Easter-egg dialogue normally.
+    game.act_dialogue(session, {"choice": "__close__"})
+    assert session.dialogue_id is None
 
     snapshot = game.build_state(session)
     cat_entry = next(item for item in snapshot["entities"] if item["name"] == "Ириска")
