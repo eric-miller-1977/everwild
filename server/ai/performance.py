@@ -1,6 +1,4 @@
 """Shared scheduling and bounded pathfinding work for NPC simulation."""
-from time import perf_counter
-
 from .states import ATTACK, CHASE, FLEE, INVESTIGATE, RETURN
 
 
@@ -169,9 +167,6 @@ class PathfindingBudget:
         self.cache_hits = 0
         self.route_reuses = 0
         self.budget_skips = 0
-        self.elapsed_ms = 0.0
-        self.decisions = 0
-        self.decision_skips = 0
         self._cache = {}
 
     def step(self, grid, start, goal, blocked, max_dist=12):
@@ -196,13 +191,9 @@ class PathfindingBudget:
         if self.requests >= self.max_requests:
             self.budget_skips += 1
             return None
-        started = perf_counter()
-        try:
-            result = self._bfs_step(
-                grid, start, goal, blocked, max_dist=max_dist,
-            )
-        finally:
-            self.elapsed_ms += (perf_counter() - started) * 1000.0
+        result = self._bfs_step(
+            grid, start, goal, blocked, max_dist=max_dist,
+        )
         self.requests += 1
         if result is not None:
             self._cache[key] = result
@@ -288,13 +279,9 @@ class PathfindingBudget:
             if self.requests >= self.max_requests:
                 self.budget_skips += 1
                 return None
-            started = perf_counter()
-            try:
-                path = list(self._bfs_path(
-                    grid, start, goal, blocked, max_dist=max_dist,
-                ) or ())
-            finally:
-                self.elapsed_ms += (perf_counter() - started) * 1000.0
+            path = list(self._bfs_path(
+                grid, start, goal, blocked, max_dist=max_dist,
+            ) or ())
             self.requests += 1
             if path:
                 self._cache[key] = tuple(path)
@@ -355,26 +342,6 @@ class PathfindingBudget:
             npc, grid, start, goal, blocked, max_dist=max_dist, walkable=walkable,
         )
 
-    def record(self, profiler=None, metrics=None):
-        values = {
-            "ai_path_requests": self.requests,
-            "ai_path_cache_hits": self.cache_hits,
-            "ai_path_route_reuses": self.route_reuses,
-            "ai_path_budget_skips": self.budget_skips,
-            "ai_path_time_ms": self.elapsed_ms,
-            "ai_decisions": self.decisions,
-            "ai_decision_skips": self.decision_skips,
-        }
-        if profiler is not None:
-            for name, value in values.items():
-                profiler.increment(name, value)
-            observe = getattr(profiler, "observe", None)
-            if callable(observe):
-                observe("ai_pathfinding", self.elapsed_ms / 1000.0)
-        if metrics is not None:
-            for name, value in values.items():
-                metrics[name] = metrics.get(name, 0) + value
-        return values
 
 
 def _stable_phase(npc, interval):
