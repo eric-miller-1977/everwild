@@ -789,10 +789,11 @@ class PixelGame:
                 kind=entity.get("kind", "peaceful"),
                 attitude=entity.get("att", "neutral"),
                 owner=entity.get("owner"),
-                hp=int(entity.get("hp", 0)),
+                hp=int(entity.get("hp", 1)),
                 target_id=self._entity_target_id(entity),
             )
             for entity in state.get("entities", [])
+            if int(entity.get("hp", 1)) > 0
         ]
         visible = {
             (x, y) for x, y, _tile, status in cells if status == "visible"
