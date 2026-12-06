@@ -554,7 +554,13 @@ class PixelGame:
         viewport = pygame.Rect(base_offset_x, base_offset_y, map_w, map_h)
         previous_clip = surface.get_clip()
 
-        surface.fill(MAP_BG)
+        region_id = level.get("region_id", "heartlands")
+        region_backgrounds = {
+            "frostlands": (177, 202, 211),
+            "desert": (184, 150, 94),
+            "swamp": (39, 62, 53),
+        }
+        surface.fill(region_backgrounds.get(region_id, MAP_BG))
         surface.set_clip(previous_clip.clip(viewport))
         water_animation_frame = int(time.monotonic() * 2) % 2
         # Restrict iteration to this viewport instead of scanning the player's
