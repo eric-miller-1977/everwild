@@ -1445,7 +1445,7 @@ class GameServer:
                     if not should_update_npc(
                         m, tick, nearest_distance, SIGHT, urgent=urgent_alarm,
                     ):
-                            step = path_budget.cached_step(
+                        step = path_budget.cached_step(
                             m, grid, (m.x, m.y), occupied, walkable,
                         )
                         if step and id(m) not in dialogue_npc_ids:
