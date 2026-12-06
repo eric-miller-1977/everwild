@@ -92,6 +92,13 @@ def _schedule_for(entity, phase, day_tick):
         index = (day_tick // GUARD_PATROL_TICKS) % len(route)
         return 'дежурит и патрулирует', route[index]
 
+    if role in {
+        'city_weapon_merchant', 'city_armor_merchant',
+        'city_food_merchant', 'city_material_merchant',
+        'city_tool_merchant', 'city_general_merchant',
+    } and phase in ('dawn', 'day'):
+        return 'торгует на рынке', work
+
     if role == 'elder':
         if phase == 'day':
             return 'принимает жителей в ратуше', work
