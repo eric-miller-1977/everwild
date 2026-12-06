@@ -1679,6 +1679,10 @@ def test_journal_keeps_eighty_entries_and_scrolls():
     assert ui.modal["scroll"] == 1
     ui.handle_mouse(SimpleNamespace(type=pygame.MOUSEWHEEL, y=2))
     assert ui.modal["scroll"] == 3
+    ui.handle_key(SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_ESCAPE, unicode="", mod=0,
+    ))
+    assert ui.modal is None
 
 
 def test_error_messages_keep_marker_and_get_warning_color():
