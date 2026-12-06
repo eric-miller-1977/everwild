@@ -108,3 +108,56 @@ def test_new_regions_are_square_have_unique_exits_and_regional_creatures():
                 assert hidden
     finally:
         RNG.setstate(previous_rng_state)
+
+
+
+def test_capital_is_a_dense_city_with_specialist_npcs():
+    previous_rng_state = RNG.getstate()
+    try:
+        RNG.seed(20261227)
+        city = generate_region("capital")
+    finally:
+        RNG.setstate(previous_rng_state)
+
+    assert (city.w, city.h) == (WORLD_W, WORLD_H)
+    assert city.region_id == "capital"
+    assert city.region_name == "Эстерхольм"
+    assert len(city.exits) == 1
+    (gate_x, gate_y), (target_region, target_entry) = next(
+        iter(city.exits.items())
+    )
+    assert (gate_x, gate_y) == (WORLD_W - 1, WORLD_H // 2)
+    assert city.grid[gate_y][gate_x] == REGION_GATE
+    assert target_region == "heartlands"
+    assert city.grid[target_entry[1]][target_entry[0]] in WALKABLE
+    assert city.grid[city.player_start[1]][city.player_start[0]] == ROAD
+
+    # City blocks contain many walkable interiors and continuous paved streets.
+    house_cells = sum(tile == HOUSE for row in city.grid for tile in row)
+    road_cells = sum(tile == ROAD for row in city.grid for tile in row)
+    assert house_cells > 1000
+    assert road_cells > 30000
+
+    jobs = {entity.profession for entity in city.entities}
+    shop_categories = {
+        entity.shop_category for entity in city.entities
+        if entity.shop_category is not None
+    }
+    assert {
+        "city_weapon_merchant", "city_armor_merchant",
+        "city_food_merchant", "city_material_merchant",
+        "city_tool_merchant", "city_general_merchant",
+        "city_guard", "city_captain", "city_gate_guard",
+        "city_clerk", "city_magistrate", "city_scribe",
+        "city_blacksmith", "city_carpenter",
+        "city_leatherworker", "city_alchemist",
+        "resident", "crop_farmer", "herder", "elder",
+    } <= jobs
+    assert shop_categories == {
+        "weapons", "armor", "food", "materials", "tools", "general",
+    }
+    assert len(city.entities) >= 60
+    assert all(
+        city.grid[entity.y][entity.x] == ROAD
+        for entity in city.entities
+    )
