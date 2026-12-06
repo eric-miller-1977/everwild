@@ -1281,6 +1281,7 @@ class GameServer:
             bfs_path=bfs_path,
         )
         actor = lambda session: session.player
+        dialogue_npc_ids = self.shared.get('dialogue_npc_ids', ())
 
         for m in rotated_entities(lvl.entities, tick):
             try:
@@ -1355,7 +1356,7 @@ class GameServer:
                         continue
                     step = _ambient_step(m, grid, occupied)
 
-                if step:
+                if step and id(m) not in dialogue_npc_ids:
                     occupied.discard((m.x, m.y))
                     m.x += step[0]
                     m.y += step[1]
