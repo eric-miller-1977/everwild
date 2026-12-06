@@ -82,64 +82,102 @@ def test_creative_mode_grants_all_catalog_items_and_refills_on_reconnect():
         assert restored.player.inventory.count(item_id) == expected
 
 
-def test_teleport_is_rejected_outside_creative_mode(game, session):
+def test_teleport_chat_command_is_rejected_outside_creative_mode(game, session):
+    observer_writer = FakeWriter()
+    game.join("ChatObserver", observer_writer, 10, 8)
     original_level = session.level
     original_position = (session.player.x, session.player.y)
 
-    game.act_teleport(session, {"region": "capital"})
+    game.act_chat(session, {"text": ":tp city"})
 
     assert session.level is original_level
     assert (session.player.x, session.player.y) == original_position
-    assert "creative" in session.view["log"][-1].lower()
+    assert any(
+        message.get("t") == "log"
+        and any("creative" in line.lower() for line in message.get("lines", []))
+        for message in session.writer.messages
+    )
+    assert not any(message.get("t") == "chat" for message in observer_writer.messages)
 
 
-def test_creative_teleport_visits_and_reuses_surface_regions():
+def test_creative_chat_teleport_supports_all_region_aliases_and_reuses_regions():
     game = server_module.GameServer(tick=0.01, creative=True)
     writer = FakeWriter()
+    observer_writer = FakeWriter()
     session = game.join("CreativeTeleporter", writer, 10, 8)
+    game.join("TeleportObserver", observer_writer, 10, 8)
 
-    game.welcome(session)
-    welcome = next(message for message in writer.messages
-                   if message.get("t") == "welcome")
-    assert welcome["creative"] is True
-
-    session.vis_cache = (
-        session.level, session.player.x, session.player.y, set(),
+    destinations = (
+        ("city", "capital"),
+        ("snow", "frostlands"),
+        ("swamp", "swamp"),
+        ("sand", "desert"),
+        ("forest", "heartlands"),
     )
-    game.act_teleport(session, {"region": "capital"})
-    city = session.level
-    assert city.region_id == "capital"
-    assert server_module.walkable(city.grid, session.player.x, session.player.y)
-    assert session.vis_cache is None
-    assert "Эстерхольм" in session.view["log"][-1]
+    city = None
+    saved_entity = None
+    saved_hp = None
 
-    original_entity = city.entities[0]
-    original_entity.hp -= 1
-    saved_hp = original_entity.hp
+    for alias, expected_region in destinations:
+        game.act_chat(session, {"text": f":tp {alias}"})
+        if expected_region == "heartlands":
+            assert session.level is game.world
+        else:
+            assert session.level.region_id == expected_region
+        assert server_module.walkable(
+            session.level.grid, session.player.x, session.player.y,
+        )
 
-    game.act_teleport(session, {"region": "heartlands"})
-    assert session.level is game.world
-    assert server_module.walkable(
-        game.world.grid, session.player.x, session.player.y,
-    )
+        if alias == "city":
+            city = session.level
+            saved_entity = city.entities[0]
+            saved_entity.hp -= 1
+            saved_hp = saved_entity.hp
 
-    game.act_teleport(session, {"region": "capital"})
+    game.act_chat(session, {"text": ":TP   CITY"})
     assert session.level is city
-    assert city.entities[0] is original_entity
-    assert city.entities[0].hp == saved_hp
+    assert city.entities[0] is saved_entity
+    assert saved_entity.hp == saved_hp
+
+    assert not any(message.get("t") == "chat" for message in observer_writer.messages)
+    assert any(
+        message.get("t") == "log"
+        and any("Эстерхольм" in line for line in message.get("lines", []))
+        for message in writer.messages
+    )
 
 
-def test_creative_teleport_rejects_unknown_region_without_moving():
+@pytest.mark.parametrize("text", [":tp", ":tp city extra", ":tp moon"])
+def test_creative_chat_teleport_rejects_invalid_arguments(text):
     game = server_module.GameServer(tick=0.01, creative=True)
-    session = game.join("CreativeTeleporterInvalid", FakeWriter(), 10, 8)
+    writer = FakeWriter()
+    session = game.join("CreativeTeleporterInvalid", writer, 10, 8)
     original_level = session.level
     original_position = (session.player.x, session.player.y)
 
-    game.act_teleport(session, {"region": "../unknown"})
+    game.act_chat(session, {"text": text})
 
     assert session.level is original_level
     assert (session.player.x, session.player.y) == original_position
-    assert "Неизвестная локация" in session.view["log"][-1]
+    assert any(message.get("t") == "log" for message in writer.messages)
+    assert not any(message.get("t") == "chat" for message in writer.messages)
+
+
+def test_dead_creative_player_cannot_use_chat_teleport():
+    game = server_module.GameServer(tick=0.01, creative=True)
+    writer = FakeWriter()
+    session = game.join("DeadCreativeTeleporter", writer, 10, 8)
+    original_level = session.level
+    session.player.hp = 0
+
+    game.act_chat(session, {"text": ":tp city"})
+
+    assert session.level is original_level
+    assert any(
+        message.get("t") == "log"
+        and any("возродись" in line.lower() for line in message.get("lines", []))
+        for message in writer.messages
+    )
 
 
 def test_player_view_keeps_personal_state_separate(game):
