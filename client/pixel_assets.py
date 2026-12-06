@@ -8,14 +8,14 @@ from __future__ import annotations
 import pygame
 
 TILE_COLORS = {
-    "grass": (83, 145, 75), "tree": (53, 105, 62),
-    "rock": (112, 119, 125), "cave": (67, 65, 72),
-    "water": (55, 125, 177), "house": (151, 104, 72),
-    "door": (137, 91, 55), "road": (166, 143, 104),
-    "floor": (115, 105, 91), "stairs_down": (94, 84, 75),
-    "stairs_up": (130, 119, 103), "dirt": (139, 103, 68),
-    "farmland": (112, 85, 55), "fence": (151, 113, 72),
-    "fence_gate": (151, 113, 72),
+    "grass": (76, 132, 72), "tree": (49, 105, 59),
+    "rock": (111, 119, 117), "cave": (47, 48, 57),
+    "water": (49, 111, 145), "house": (174, 119, 75),
+    "door": (139, 67, 49), "road": (177, 143, 96),
+    "floor": (105, 98, 84), "stairs_down": (72, 76, 77),
+    "stairs_up": (164, 157, 139), "dirt": (125, 83, 55),
+    "farmland": (100, 69, 49), "fence": (184, 132, 76),
+    "fence_gate": (184, 132, 76),
 }
 
 NPC_SPRITES = {
