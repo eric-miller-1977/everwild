@@ -745,3 +745,84 @@ def test_draw_map_replaces_grass_backed_mountain_rocks_with_connected_cliffs():
     assert any(key.startswith("mountain_rock_") for key in keys)
     assert "grass" not in keys
     assert "rock" not in keys
+
+
+
+def test_forest_ground_and_tree_species_have_distinct_pixel_art():
+    from pixel_assets import make_sprite
+
+    meadow = make_sprite("grass", variant=0)
+    forest_floor = make_sprite("forest_floor", variant=0)
+    trees = [make_sprite("tree", variant=index) for index in range(4)]
+
+    assert meadow.get_size() == forest_floor.get_size() == (16, 16)
+    assert pygame.image.tostring(meadow, "RGBA") != pygame.image.tostring(
+        forest_floor, "RGBA"
+    )
+    assert len({
+        pygame.image.tostring(tree, "RGBA") for tree in trees
+    }) == 4
+    assert all(tree.get_bounding_rect().width > 0 for tree in trees)
+
+
+def test_connected_trails_and_fences_have_directional_shapes():
+    from pixel_assets import make_sprite
+
+    path_caps = make_sprite("path_0", variant=1)
+    path_vertical = make_sprite("path_5", variant=1)
+    path_horizontal = make_sprite("path_10", variant=1)
+    path_cross = make_sprite("path_15", variant=1)
+    assert len({
+        pygame.image.tostring(sprite, "RGBA")
+        for sprite in (path_caps, path_vertical, path_horizontal, path_cross)
+    }) == 4
+
+    fence_vertical = make_sprite("fence_5", variant=0)
+    fence_horizontal = make_sprite("fence_10", variant=0)
+    gate_horizontal = make_sprite("fence_gate_10", variant=0)
+    assert len({
+        pygame.image.tostring(sprite, "RGBA")
+        for sprite in (fence_vertical, fence_horizontal, gate_horizontal)
+    }) == 3
+
+
+def test_draw_map_uses_forest_floor_and_connects_road_segments():
+    state = {
+        "level": {"w": 3, "h": 3, "dungeon": False, "structures": []},
+        # b=tree, a=grass, h=road; the central meadow tile is enclosed by trees.
+        "view": {"x0": 0, "y0": 0, "rows": ["bbb", "bab", "hhh"]},
+        "me": {"x": 1, "y": 1},
+        "entities": [], "players": [], "crops": [],
+        "day": {"phase": "day"},
+    }
+
+    keys = _render_map_tile_keys(state)
+
+    assert "forest_floor" in keys
+    assert "path_10" in keys
+    assert "road" not in keys
+
+
+def test_draw_map_connects_fence_segments_and_animates_campfire_only():
+    state = {
+        "level": {"w": 3, "h": 2, "dungeon": False, "structures": [
+            {"type": "campfire", "x": 1, "y": 1},
+            {"type": "workbench", "x": 2, "y": 1},
+        ]},
+        "view": {"x0": 0, "y0": 0, "rows": ["nnn", "aaa"]},
+        "me": {"x": 1, "y": 1},
+        "entities": [], "players": [], "crops": [],
+        "day": {"phase": "day"},
+    }
+
+    keys = _render_map_tile_keys(state)
+
+    assert "fence_10" in keys
+    assert "fence" not in keys
+    from pixel_assets import make_sprite
+    assert pygame.image.tostring(
+        make_sprite("campfire", frame=0), "RGBA"
+    ) != pygame.image.tostring(make_sprite("campfire", frame=1), "RGBA")
+    assert pygame.image.tostring(
+        make_sprite("workbench"), "RGBA"
+    ) != pygame.image.tostring(make_sprite("forge"), "RGBA")
