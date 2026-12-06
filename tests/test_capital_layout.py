@@ -66,10 +66,11 @@ def test_build_capital_core_paints_geometry_and_uses_nonopaque_low_objects():
     grid = [[GRASS for _ in range(240)] for _ in range(240)]
     build_capital_core(grid, gate=(239, 120))
     ox, oy = CORE_ORIGIN.x, CORE_ORIGIN.y
+    gate_x, gate_y = REGIONS["capital"]["gate"]
     assert grid[oy + 29][ox + 5] == ROAD
     assert grid[oy + 28][ox + 28] == LOW_OBJECT
     assert grid[oy + 29][ox + 29] == WATER
-    assert grid[120][230] == ROAD
+    assert grid[gate_y][gate_x - 9] == ROAD
     assert grid[oy - 1][ox] == GRASS
     assert LOW_OBJECT not in WALKABLE
     assert LOW_OBJECT not in OPAQUE
@@ -95,12 +96,13 @@ def test_generate_region_integrates_core_and_preserves_regional_exit():
     finally:
         RNG.setstate(previous_rng_state)
     ox, oy = CORE_ORIGIN.x, CORE_ORIGIN.y
+    gate_x, gate_y = REGIONS["capital"]["gate"]
     assert capital.grid[oy + 29][ox + 5] == ROAD
     assert capital.grid[oy + 28][ox + 28] == LOW_OBJECT
     assert capital.grid[oy + 29][ox + 29] == WATER
-    assert capital.grid[120][230] == ROAD
+    assert capital.grid[gate_y][gate_x - 9] == ROAD
     assert capital.grid[118][118] == ROAD
-    assert capital.grid[120][239] == REGION_GATE
+    assert capital.grid[gate_y][gate_x] == REGION_GATE
     assert capital.player_start == REGIONS["capital"]["entry"]
     assert capital.exits == {
         REGIONS["capital"]["gate"]: (
