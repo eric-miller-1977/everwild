@@ -826,3 +826,126 @@ def test_draw_map_connects_fence_segments_and_animates_campfire_only():
     assert pygame.image.tostring(
         make_sprite("workbench"), "RGBA"
     ) != pygame.image.tostring(make_sprite("forge"), "RGBA")
+
+
+
+def _inventory_test_ui(inventory):
+    ui = object.__new__(PixelUI)
+    ui.game = SimpleNamespace(state={"me": {
+        "inventory": inventory,
+        "gold": 0,
+        "weapon": "sword",
+        "tool": "pickaxe",
+    }})
+    ui.stack = [{
+        "kind": "inventory",
+        "inventory_category": "all",
+        "cursor": 0,
+        "scroll": 0,
+    }]
+    ui.hitboxes = []
+    return ui
+
+
+def test_backpack_categories_separate_weapons_tools_food_materials_and_ammo():
+    ui = _inventory_test_ui([
+        ["sword", 1],
+        ["pickaxe", 1],
+        ["meat", 3],
+        ["potion", 2],
+        ["wood", 12],
+        ["wheat_seed", 4],
+        ["arrow", 8],
+        ["bolt", 5],
+        ["stone", 6],
+        ["bread", 1],
+    ])
+
+    expected = {
+        "weapon": {"sword"},
+        "tool": {"pickaxe"},
+        "food": {"meat", "potion", "bread"},
+        "material": {"wood", "wheat_seed"},
+        "ammo": {"arrow", "bolt", "stone"},
+        "all": {
+            "sword", "pickaxe", "meat", "potion", "wood",
+            "wheat_seed", "arrow", "bolt", "stone", "bread",
+        },
+    }
+    for category, item_ids in expected.items():
+        assert {
+            item_id for item_id, _amount in ui._inventory_items(category)
+        } == item_ids
+
+    tabs = {category: count for category, _label, count in ui._inventory_tabs()}
+    assert tabs == {
+        "all": 10,
+        "weapon": 1,
+        "tool": 1,
+        "food": 3,
+        "material": 2,
+        "ammo": 3,
+    }
+
+
+def test_backpack_category_switching_uses_h_l_and_arrow_keys():
+    ui = _inventory_test_ui([
+        ["sword", 1], ["pickaxe", 1], ["meat", 1],
+        ["wood", 2], ["arrow", 5],
+    ])
+
+    def press(key, char=""):
+        event = SimpleNamespace(type=pygame.KEYDOWN, key=key, unicode=char)
+        assert ui.handle_key(event)
+
+    press(pygame.K_l, "l")
+    assert ui.modal["inventory_category"] == "weapon"
+    assert ui.modal["cursor"] == 0
+
+    press(pygame.K_RIGHT)
+    assert ui.modal["inventory_category"] == "tool"
+
+    press(pygame.K_h, "р")
+    assert ui.modal["inventory_category"] == "weapon"
+
+    press(pygame.K_LEFT)
+    assert ui.modal["inventory_category"] == "all"
+
+
+def test_backpack_mouse_tabs_and_filtered_selection_stay_in_sync():
+    sent = []
+    ui = _inventory_test_ui([
+        ["sword", 1], ["potion", 2], ["arrow", 6],
+    ])
+    ui.game.send_action = lambda command, **payload: sent.append((command, payload))
+    ui.hitboxes = [
+        (pygame.Rect(10, 10, 100, 32), "inventory_category", "food"),
+    ]
+
+    event = SimpleNamespace(
+        type=pygame.MOUSEBUTTONDOWN, button=1, pos=(20, 20),
+    )
+    assert ui.handle_mouse(event)
+    assert ui.modal["inventory_category"] == "food"
+    assert ui.modal["cursor"] == 0
+
+    ui._item_action()
+    assert sent == [("use", {"item": "potion"})]
+
+
+def test_backpack_shows_miscellaneous_tab_only_when_needed(monkeypatch):
+    import pixel_ui
+
+    monkeypatch.setitem(
+        pixel_ui.ITEMS, "amulet", {"name": "Амулет", "kind": "trinket"},
+    )
+    ui = _inventory_test_ui([["amulet", 1], ["sword", 1]])
+
+    tabs = {category for category, _label, _count in ui._inventory_tabs()}
+    assert "other" in tabs
+    assert ui._inventory_items("other") == [("amulet", 1)]
+
+    normal_ui = _inventory_test_ui([["sword", 1]])
+    assert "other" not in {
+        category for category, _label, _count in normal_ui._inventory_tabs()
+    }
