@@ -87,7 +87,7 @@ def _make_city_terrain():
               (128, 164), (172, 208), (216, 236))
     for row, (y0, y1) in enumerate(blocks):
         for column, (x0, x1) in enumerate(blocks):
-            if (row, column) == (2, 2):
+            if (row, column) in {(0, 2), (2, 2), (2, 3), (3, 2)}:
                 continue
             slots = (
                 (x0 + 2, y0 + 2, "south"),
