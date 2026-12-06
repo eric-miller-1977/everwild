@@ -5,6 +5,7 @@ from config import (
     WALKABLE, WATER, WORLD_H, WORLD_W, RNG,
 )
 from entities import Level, spawn
+from capital_layout import build_capital_core
 
 
 REGIONS = {
@@ -127,6 +128,9 @@ def _make_city_terrain():
             grid[y][x] = GRASS
     for x, y in ((108, 10), (120, 10), (108, 21), (120, 21)):
         grid[y][x] = TREE
+
+    # Use the authored blockout for the fixed Esterholm core.
+    build_capital_core(grid)
 
     # Perimeter walls; the eastern gate is opened after terrain generation.
     for x in range(WORLD_W):
