@@ -299,6 +299,12 @@ class GameServer:
     def level_key(self, lvl):
         return 'world' if lvl is self.world else lvl.depth
 
+    def entity_target_id(self, lvl, entity):
+        """Stable identity for a level entity, independent of its current cell."""
+        home = getattr(entity, 'home', None) or (entity.x, entity.y)
+        return (f"{self.level_key(lvl)}:{entity.kind}:{entity.char}:"
+                f"{entity.name}:{home[0]}:{home[1]}")
+
     def players_on(self, lvl):
         return [s for s in self.sessions.values() if s.level is lvl]
 
@@ -413,9 +419,7 @@ class GameServer:
             return x0 <= e.x <= x1 and y0 <= e.y <= y1 and (e.x, e.y) in vis
 
         ents = [{
-            'id': f"{self.level_key(lvl)}:{e.kind}:{e.char}:{e.name}:"
-                  f"{getattr(e, 'home', (e.x, e.y))[0]}:"
-                  f"{getattr(e, 'home', (e.x, e.y))[1]}",
+            'id': self.entity_target_id(lvl, e),
             'x': e.x, 'y': e.y, 'ch': e.char, 'name': e.name,
             'hp': e.hp, 'maxhp': e.maxhp, 'kind': e.kind,
             'att': ('owned' if e.kind == 'livestock' and getattr(e, 'owner_account', None) == s.name
@@ -677,6 +681,11 @@ class GameServer:
         target = aim_preview(s.view, angle)[1]
         if target is None:
             s.say('В той стороне никого.')
+            return
+        locked_target_id = msg.get('target_id')
+        if (locked_target_id is not None
+                and self.entity_target_id(s.level, target) != str(locked_target_id)):
+            s.say('Захваченная цель больше не находится на линии атаки.')
             return
         if target.kind == 'livestock' or getattr(target, 'owner', None) == 'player':
             s.say('Это домашнее животное — его нельзя бить.')
