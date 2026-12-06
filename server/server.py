@@ -673,6 +673,20 @@ class GameServer:
         if any(o is not s and o.player.hp > 0 and (o.player.x, o.player.y) == (nx, ny)
                for o in self.players_on(lvl)):
             return
+        # При попытке войти на ресурсную клетку автоматически используем
+        # подходящий экипированный инструмент. Сама добыча остаётся серверной.
+        if 0 <= nx < lvl.w and 0 <= ny < lvl.h:
+            tile = lvl.grid[ny][nx]
+            tool_action = ITEMS.get(p.equipped_tool, {}).get('tool_action')
+            required_action = {
+                config.ROCK: 'mine',
+                config.TREE: 'chop',
+            }.get(tile)
+            if required_action and tool_action == required_action:
+                if not use_tool(s.view, *d):
+                    return
+                self.invalidate_visibility(lvl)
+
         if not walkable(lvl.grid, nx, ny):
             return
         p.x, p.y = nx, ny
