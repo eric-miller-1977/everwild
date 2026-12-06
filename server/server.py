@@ -62,7 +62,7 @@ from logic import (MODE_EXPLORE, _advance_crops, _ambient_step, threats_near,
                    open_chest, player_attack, use_item, use_tool,
                    PATROL_CHANCE)
 import husbandry
-from regions import generate_region
+from regions import REGIONS, generate_region
 import dialogue_engine
 from ai.controller import decide_npc_action, perceive_target
 from ai.performance import (
@@ -692,6 +692,55 @@ class GameServer:
     def act_respawn(self, s, msg):
         if s.player.hp <= 0:
             self.respawn(s)
+
+    def act_teleport(self, s, msg):
+        """Move a creative-mode player to a cached surface region."""
+        if not self.creative:
+            s.say("Телепортация доступна только на creative-сервере.")
+            return
+
+        region_id = msg.get("region")
+        if not isinstance(region_id, str):
+            s.say("Неизвестная локация.")
+            return
+        if region_id == "heartlands":
+            target = self.world
+        elif region_id in REGIONS:
+            target = self.get_region(region_id)
+        else:
+            s.say("Неизвестная локация.")
+            return
+
+        if target is s.level:
+            s.say(f"Ты уже находишься в локации: {getattr(target, 'region_name', target.name)}.")
+            return
+
+        entry = getattr(target, "player_start", None)
+        if not isinstance(entry, (tuple, list)) or len(entry) != 2:
+            s.say("У этой локации не настроена точка появления.")
+            return
+
+        x, y = self.free_cell_near(
+            target, int(entry[0]), int(entry[1]), exclude=s,
+        )
+        if not walkable(target.grid, x, y):
+            s.say("Не удалось найти свободную точку появления.")
+            return
+
+        s.view["current"] = target
+        s.player.x, s.player.y = x, y
+        s.view["overworld_return"] = None
+        s.view["mode"] = MODE_EXPLORE
+        s.view["combat_turn"] = 0
+        s.view["calm_turns"] = 0
+        s.dialogue_id = None
+        s.dialogue_node = None
+        s.dialogue_npc = None
+        s.vis_cache = None
+        s.facing_angle = 45.0
+        s.dirty = True
+        location_name = getattr(target, "region_name", target.name)
+        s.say(f"Ты телепортируешься в локацию: {location_name}.")
 
     def act_move(self, s, msg):
         d = self._dir(msg)
@@ -1544,6 +1593,7 @@ class GameServer:
         s.send({
             't': 'welcome', 'version': PROTOCOL_VERSION, 'id': s.id,
             'name': s.name, 'tick_seconds': self.tick_seconds,
+            'creative': self.creative,
             'tiles': tiles,
             'tile_encoding': 'visible tile = chr(97+id), remembered = chr(65+id), unknown = space',
             'items': {i: {'name': v['name'], 'kind': v['kind']} for i, v in ITEMS.items()},
