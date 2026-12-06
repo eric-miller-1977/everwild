@@ -181,6 +181,7 @@ def update_villagers(state, profiler=None):
     world = state['world']
     phase = state.get('day_phase', phase_for_tick(state.get('day_tick', 0)))
     day_tick = int(state.get('day_tick', 0))
+    dialogue_npc_ids = state.get('dialogue_npc_ids', ())
     player_on_surface = state.get('current') is world
     player = state['player']
 
@@ -300,6 +301,12 @@ def update_villagers(state, profiler=None):
                 )
             entity.schedule_phase = phase
             entity.schedule_target = scheduled_target
+
+            if id(entity) in dialogue_npc_ids:
+                # Keep the villager's needs and AI state current, but don't let
+                # their schedule or threat response move them during dialogue.
+                entity.current_task = 'разговаривает с игроком'
+                continue
 
             if position == decision.target:
                 at_target += 1
