@@ -104,8 +104,11 @@ class Network:
 
 
 class PixelGame:
-    def __init__(self, host: str, port: int, name: str):
+    def __init__(
+        self, host: str, port: int, name: str, *, fullscreen: bool = True,
+    ):
         self.name = name
+        self.fullscreen = bool(fullscreen)
         self.net = Network(host, port, name)
         self.welcome = None
         self.state = None
@@ -688,6 +691,15 @@ class PixelGame:
         half_h = max(5, min(40, (visible_h - 1) // 2))
         self.net.send(t="resize", half_w=half_w, half_h=half_h)
 
+    def _set_display_mode(self, window_size=None):
+        """Create the display in fullscreen by default, preserving windowed mode on request."""
+        if self.fullscreen:
+            self.screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+        else:
+            size = window_size or (1280, 820)
+            self.screen = pygame.display.set_mode(size, pygame.RESIZABLE)
+        return self.screen
+
     def draw(self):
         if not self.state or not self.welcome:
             self.screen.fill(MAP_BG)
@@ -719,7 +731,7 @@ class PixelGame:
         self.font = pygame.font.Font(None, 28)
         self.small_font = pygame.font.Font(None, 21)
         self.tiny_font = pygame.font.Font(None, 17)
-        self.screen = pygame.display.set_mode((1280, 820), pygame.RESIZABLE)
+        self._set_display_mode()
         pygame.display.set_caption("Everwild — Pixel Client")
         clock = pygame.time.Clock()
         self.resize_viewport(*self.screen.get_size())
@@ -730,8 +742,10 @@ class PixelGame:
                     if event.type == pygame.QUIT:
                         self.closed = True
                     elif event.type == pygame.VIDEORESIZE:
-                        self.screen = pygame.display.set_mode(event.size, pygame.RESIZABLE)
-                        self.resize_viewport(*event.size)
+                        # A resize notification must never silently turn a
+                        # fullscreen display back into a decorated window.
+                        self._set_display_mode(event.size)
+                        self.resize_viewport(*self.screen.get_size())
                     elif event.type == pygame.MOUSEBUTTONDOWN or event.type == pygame.MOUSEWHEEL:
                         self.ui.handle_mouse(event)
                     elif event.type == pygame.TEXTINPUT and self.chat is not None:
@@ -752,12 +766,16 @@ def main():
     parser.add_argument("host", nargs="?", default="127.0.0.1")
     parser.add_argument("port", nargs="?", type=int, default=7777)
     parser.add_argument("--name", default=None)
+    parser.add_argument(
+        "--windowed", action="store_true",
+        help="Запустить в обычном изменяемом окне вместо полноэкранного режима",
+    )
     args = parser.parse_args()
     name = args.name or input("Имя персонажа: ").strip()
     if not name:
         parser.error("Имя не может быть пустым")
     try:
-        PixelGame(args.host, args.port, name).run()
+        PixelGame(args.host, args.port, name, fullscreen=not args.windowed).run()
     except OSError as exc:
         sys.exit(f"Не удалось подключиться к {args.host}:{args.port}: {exc}")
 
