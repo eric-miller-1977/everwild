@@ -23,6 +23,10 @@ import pygame
 
 from pixel_assets import entity_sprite_key, make_sprite
 from pixel_ui import CROPS, ITEMS, PixelUI
+from keymap import (
+    HOTKEYS, direction_for_char, normalize_pygame_event,
+    pygame_hud_controls,
+)
 
 # Reuse the same client-side combat geometry as the original curses renderer.
 # These helpers only calculate a local preview; the server remains authoritative.
@@ -34,6 +38,7 @@ from logic import reach_ring as game_reach_ring
 
 PROTOCOL_VERSION = 3
 TILE_SIZE = 28
+
 # The server enforces a 120 ms movement cooldown; a slightly longer client
 # repeat interval avoids sending commands that are guaranteed to be rejected.
 MOVE_REPEAT_INTERVAL = 0.15
@@ -1131,15 +1136,8 @@ class PixelGame:
             quest_text = f"Сюжет: {story.get('text', story.get('stage', ''))}"
         surface.blit(self.small_font.render(quest_text or "Нет активного задания", True, MUTED),
                      (300, hud_y + 40))
-        controls = (
-            "WASD/HJKL: ход · T: взаимодействие · F: прицел при наличии врага · "
-            "V: радиус · I: рюкзак · C: ремесло · B: навыки · M: ферма"
-        )
+        controls, controls2 = pygame_hud_controls()
         surface.blit(self.tiny_font.render(controls, True, MUTED), (18, hud_y + 82))
-        controls2 = (
-            "G/Z/N + направление: инструмент/посев/удобрение · P/E: зелье/мясо · "
-            "Enter: чат · Esc/Space: меню · Tab: статистика/задания · Q: выход"
-        )
         surface.blit(self.tiny_font.render(controls2, True, MUTED), (18, hud_y + 102))
         location = self._place_name(state)
         location_text = self.small_font.render(f"Локация: {location}", True, ACCENT)
@@ -1161,17 +1159,16 @@ class PixelGame:
             surface.blit(log_font.render(line[:180], True, self._log_color(line)),
                          (18, hud_y + 108 + i * 16))
 
-    def _direction(self, event):
+    def _direction(self, event, *, include_diagonals=False):
         if event.key in DIRECTION_KEYS:
             return DIRECTION_KEYS[event.key]
-        char = (event.unicode or "").lower()
-        mapping = {
-            "w": (0, -1), "k": (0, -1), "ц": (0, -1),
-            "s": (0, 1), "j": (0, 1), "ы": (0, 1),
-            "a": (-1, 0), "h": (-1, 0), "ф": (-1, 0),
-            "d": (1, 0), "l": (1, 0), "в": (1, 0),
-        }
-        return mapping.get(char)
+        char = getattr(event, "unicode", "") or ""
+        direction = direction_for_char(char, include_diagonals)
+        if direction is not None:
+            return direction
+        return direction_for_char(
+            pygame.key.name(event.key), include_diagonals,
+        )
 
     def _aim_rotation_step(self):
         weapon = ITEMS.get((self.state or {}).get("me", {}).get("weapon"), {})
@@ -1462,7 +1459,9 @@ class PixelGame:
         self.next_move_at = time.monotonic() + MOVE_REPEAT_INTERVAL
 
     def handle_key_up(self, event):
-        """Stop repeating a direction as soon as its physical key is released."""
+        """Stop repeating the physical key that started the movement."""
+        # Keep the original SDL key symbol here: KEYUP must match the exact
+        # identity stored by KEYDOWN, even when the active layout is Cyrillic.
         key = event.key
         previous_direction = self._held_move_direction()
         self.held_move_keys.pop(key, None)
@@ -1509,12 +1508,14 @@ class PixelGame:
             self.ui.side_panel = None
             return
 
-        key, char = event.key, event.unicode or ""
+        key, char = normalize_pygame_event(event, pygame.key.key_code)
         lower = char.lower()
-        direction = self._direction(event)
+        direction = self._direction(
+            event, include_diagonals=self.pending_action is not None,
+        )
 
         if self.aim_angle is not None:
-            if key in (pygame.K_ESCAPE, pygame.K_q, pygame.K_x) or lower == "x":
+            if key in (pygame.K_ESCAPE, pygame.K_q, pygame.K_x) or lower in ("q", "x"):
                 self.aim_angle = None
             elif key in (pygame.K_LEFT, pygame.K_a) or lower in ("a", "h", "ф"):
                 step = self._aim_rotation_step()
@@ -1529,7 +1530,8 @@ class PixelGame:
         if self.pending_action:
             if key == pygame.K_ESCAPE:
                 self.pending_action = None
-            elif direction:
+                return
+            if direction:
                 action, self.pending_action = self.pending_action, None
                 dx, dy = direction
                 self.net.send(t=action, dx=dx, dy=dy)
@@ -1539,27 +1541,33 @@ class PixelGame:
                     self._start_action_animation(
                         angle, "tool", item_id=me.get("tool"),
                     )
-            return
+                return
+            # Escape cancels; Q is intentionally unavailable until the
+            # pending mode is cancelled so a stray key cannot close the game.
+            if lower == HOTKEYS["quit"].lower():
+                return
+            # Other keys retain their normal shortcuts while the requested
+            # direction remains pending.
 
         if direction:
-            self._start_held_movement(key, direction)
+            self._start_held_movement(event.key, direction)
         elif key == pygame.K_PERIOD or char == ".":
             self.net.send(t="wait")
-        elif lower == "t":
+        elif lower == HOTKEYS["interact"].lower():
             self.ui.open_interaction()
-        elif lower == "p":
+        elif lower == HOTKEYS["potion"].lower():
             self.net.send(t="use", item="potion")
-        elif lower == "e":
+        elif lower == HOTKEYS["meat"].lower():
             self.net.send(t="use", item="meat")
-        elif lower == "r":
+        elif lower == HOTKEYS["respawn"].lower():
             self.net.send(t="respawn")
-        elif lower == "i":
+        elif lower == HOTKEYS["inventory"].lower():
             self.ui.open_inventory()
-        elif lower == "c":
+        elif lower == HOTKEYS["crafting"].lower():
             self.ui.open_crafting()
-        elif lower == "b":
+        elif lower == HOTKEYS["skills"].lower():
             self.ui.open_skills()
-        elif lower == "m":
+        elif lower == HOTKEYS["livestock"].lower():
             self.ui.open_livestock()
         elif ((key == pygame.K_f or lower in ("f", "а"))
               and getattr(event, "mod", 0) & pygame.KMOD_SHIFT):
@@ -1567,7 +1575,7 @@ class PixelGame:
             self.aim_angle = self._nearest_target_angle()
             if self.aim_angle is None:
                 self.aim_angle = float(getattr(self, "last_angle", 0.0)) % 360
-        elif lower == "o":
+        elif lower == HOTKEYS["journal"].lower():
             self.ui.open_journal()
         elif lower == "g":
             self.pending_action = "tool"
@@ -1585,7 +1593,7 @@ class PixelGame:
             self.ui.open_pause()
         elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
             self._open_chat()
-        elif key == pygame.K_q:
+        elif key == pygame.K_q or lower == HOTKEYS["quit"].lower():
             self.closed = True
 
     def toggle_fullscreen(self):

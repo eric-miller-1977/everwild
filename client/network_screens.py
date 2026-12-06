@@ -11,6 +11,8 @@ import time
 import textwrap
 from types import SimpleNamespace
 
+from keymap import normalize_curses_key
+
 
 class NetworkWindow:
     """Small curses-window proxy that pumps network messages during modal screens."""
@@ -22,12 +24,22 @@ class NetworkWindow:
         return getattr(self._window, name)
 
     def getch(self):
-        # Original screens use blocking getch(). Keep their source unchanged while
-        # allowing server ticks/chat/state to be consumed during an open screen.
+        # Keep original screens unchanged: all input flows through this proxy,
+        # including wide characters and timeout events from get_wch().
         self._client.pump_messages()
         deferred = getattr(self._client, '_deferred_modal_keys', None)
-        key = deferred.popleft() if deferred else self._window.getch()
+        try:
+            if deferred:
+                key = deferred.popleft()
+            else:
+                reader = getattr(self._window, 'get_wch', None)
+                if not callable(reader):
+                    reader = self._window.getch
+                key = reader()
+        except curses.error:
+            key = -1
         self._client.pump_messages()
+        key = normalize_curses_key(key, curses.KEY_MAX)
         if key == curses.KEY_RESIZE:
             self._client.resize_viewport(*self._window.getmaxyx())
         return key
