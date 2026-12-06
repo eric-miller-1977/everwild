@@ -698,10 +698,31 @@ class GameServer:
             return
         p.x, p.y = nx, ny
         tile = lvl.grid[ny][nx]
+        self._use_stairs(s, tile)
+
+    def _use_stairs(self, s, tile):
+        """Activate a staircase immediately when the player enters its tile."""
+        player, level = s.player, s.level
         if tile == STAIRS_DOWN:
-            s.say('Ты у лестницы вниз. Используй interact, чтобы спуститься.')
+            if level.is_dungeon and level.depth >= config.DUNGEON_DEPTH:
+                s.say('Ниже лестницы нет.')
+                return True
+            descend(s.view)
         elif tile == STAIRS_UP:
-            s.say('Ты у лестницы вверх. Используй interact, чтобы подняться.')
+            ascend(s.view)
+        else:
+            return False
+
+        # Some staircase tiles can be present where no transition is possible
+        # (for example, an up-stair tile on the surface). Do not relocate the
+        # player unless the level actually changed.
+        if s.level is level:
+            return True
+
+        player.x, player.y = self.free_cell_near(
+            s.level, player.x, player.y, exclude=s,
+        )
+        return True
 
     def act_attack(self, s, msg):
         if 'angle' in msg:
@@ -833,20 +854,7 @@ class GameServer:
                 s.say(message)
 
     def act_interact(self, s, msg):
-        """Лестницы, сундуки; у жителей — их описание. Торговля — отдельные команды."""
-        p, lvl = s.player, s.level
-        tile = lvl.grid[p.y][p.x]
-        if tile == STAIRS_DOWN:
-            if lvl.is_dungeon and lvl.depth >= config.DUNGEON_DEPTH:
-                s.say('Ниже лестницы нет.')
-            else:
-                descend(s.view)
-                p.x, p.y = self.free_cell_near(s.level, p.x, p.y, exclude=s)
-            return
-        if tile == STAIRS_UP:
-            ascend(s.view)
-            p.x, p.y = self.free_cell_near(s.level, p.x, p.y, exclude=s)
-            return
+        """Interact with nearby entities; stairs activate when entered."""
         near = self.adjacent_entities(s)
         if not near:
             s.say('Рядом нет объектов или существ для взаимодействия.')

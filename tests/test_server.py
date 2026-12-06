@@ -206,6 +206,135 @@ def test_move_automatically_opens_chest_and_enters_its_cell(
     assert any("Ты открываешь сундук:" in line for line in session.view["log"])
 
 
+def test_move_onto_down_stairs_descends_immediately(game, session):
+    level = server_module.entities.Level(
+        "Stair entrance",
+        [[server_module.config.GRASS for _ in range(7)] for _ in range(7)],
+    )
+    level.grid[3][4] = server_module.config.STAIRS_DOWN
+    session.view["current"] = level
+    session.player.x, session.player.y = 3, 3
+
+    game.act_move(session, {"dx": 1, "dy": 0})
+
+    dungeon = session.level
+    assert dungeon.is_dungeon
+    assert dungeon.depth == 1
+    assert (session.player.x, session.player.y) == dungeon.up_stair
+    assert any("Ты спускаешься" in line for line in session.view["log"])
+
+
+@pytest.mark.parametrize("depth", [1, 2])
+def test_move_onto_up_stairs_ascends_immediately(game, session, depth):
+    surface = server_module.entities.Level(
+        "Surface",
+        [[server_module.config.GRASS for _ in range(9)] for _ in range(9)],
+    )
+    dungeon = server_module.entities.Level(
+        f"Dungeon {depth}",
+        [[server_module.config.GRASS for _ in range(9)] for _ in range(9)],
+        depth=depth,
+        is_dungeon=True,
+    )
+    dungeon.grid[3][4] = server_module.config.STAIRS_UP
+    session.view["current"] = dungeon
+    session.player.x, session.player.y = 3, 3
+
+    if depth == 1:
+        game.world = surface
+        game.shared["world"] = surface
+        game.shared["dungeons"] = {1: dungeon}
+        session.view["overworld_return"] = (6, 6)
+        expected_level = surface
+        expected_position = (6, 6)
+    else:
+        previous = server_module.entities.Level(
+            "Dungeon 1",
+            [[server_module.config.GRASS for _ in range(9)] for _ in range(9)],
+            depth=1,
+            is_dungeon=True,
+        )
+        previous.grid[5][5] = server_module.config.STAIRS_DOWN
+        previous.down_stair = (5, 5)
+        game.shared["dungeons"] = {1: previous, 2: dungeon}
+        expected_level = previous
+        expected_position = previous.down_stair
+
+    game.act_move(session, {"dx": 1, "dy": 0})
+
+    assert session.level is expected_level
+    assert (session.player.x, session.player.y) == expected_position
+    assert any("Ты поднимаешься" in line or "возвращаешься на поверхность" in line
+               for line in session.view["log"])
+
+
+def test_interact_on_stair_landing_does_not_trigger_another_transition(game, session):
+    surface = server_module.entities.Level(
+        "Surface",
+        [[server_module.config.GRASS for _ in range(9)] for _ in range(9)],
+    )
+    dungeon = server_module.entities.Level(
+        "Dungeon 1",
+        [[server_module.config.GRASS for _ in range(9)] for _ in range(9)],
+        depth=1,
+        is_dungeon=True,
+    )
+    dungeon.up_stair = (4, 4)
+    dungeon.grid[4][4] = server_module.config.STAIRS_UP
+    game.world = surface
+    game.shared["world"] = surface
+    game.shared["dungeons"] = {1: dungeon}
+    session.view["current"] = dungeon
+    session.view["overworld_return"] = (6, 6)
+    session.player.x, session.player.y = dungeon.up_stair
+
+    game.act_interact(session, {})
+
+    assert session.level is dungeon
+    assert (session.player.x, session.player.y) == dungeon.up_stair
+
+
+def test_move_onto_surface_up_stair_does_not_relocate_without_transition(
+    game, session, monkeypatch,
+):
+    surface = server_module.entities.Level(
+        "Surface",
+        [[server_module.config.GRASS for _ in range(7)] for _ in range(7)],
+    )
+    surface.grid[3][4] = server_module.config.STAIRS_UP
+    session.view["current"] = surface
+    session.player.x, session.player.y = 3, 3
+    relocations = []
+    monkeypatch.setattr(
+        game, "free_cell_near",
+        lambda *_args, **_kwargs: relocations.append(True) or (1, 1),
+    )
+
+    game.act_move(session, {"dx": 1, "dy": 0})
+
+    assert session.level is surface
+    assert (session.player.x, session.player.y) == (4, 3)
+    assert relocations == []
+
+
+def test_move_onto_last_floor_down_stairs_does_not_leave_dungeon(game, session):
+    level = server_module.entities.Level(
+        "Dungeon 3",
+        [[server_module.config.GRASS for _ in range(7)] for _ in range(7)],
+        depth=server_module.config.DUNGEON_DEPTH,
+        is_dungeon=True,
+    )
+    level.grid[3][4] = server_module.config.STAIRS_DOWN
+    session.view["current"] = level
+    session.player.x, session.player.y = 3, 3
+
+    game.act_move(session, {"dx": 1, "dy": 0})
+
+    assert session.level is level
+    assert (session.player.x, session.player.y) == (4, 3)
+    assert any("Ниже лестницы нет." in line for line in session.view["log"])
+
+
 @pytest.mark.parametrize(
     ("resource_tile", "wrong_tool"),
     [
