@@ -53,15 +53,23 @@ def test_validator_reports_empty_stall_counter_without_crashing(monkeypatch):
     assert any("invalid counter footprint" in error for error in errors)
 
 
-def test_validator_detects_disconnected_market_aisle(monkeypatch):
-    broken_roads = capital_layout.CORE_ROAD_CELLS - {
-        capital_layout.Cell(35, 25),
-    }
+def test_validator_detects_disconnected_stall_access(monkeypatch):
+    northern_stall = next(
+        stall for stall in MARKET_STALLS if stall.category == "weapons"
+    )
+    isolated_connector = capital_layout.Cell(
+        northern_stall.front_access_cell.x,
+        northern_stall.front_access_cell.y + 1,
+    )
+    broken_roads = capital_layout.CORE_ROAD_CELLS - {isolated_connector}
     monkeypatch.setattr(capital_layout, "CORE_ROAD_CELLS", broken_roads)
 
     errors = validate_capital_layout()
 
-    assert any("customer access is disconnected" in error for error in errors)
+    assert any(
+        f"{northern_stall.object_id}: customer access is disconnected" in error
+        for error in errors
+    )
 
 
 def test_validator_detects_incomplete_fountain_footprint(monkeypatch):
