@@ -32,6 +32,9 @@ from logic import reach_ring as game_reach_ring
 
 PROTOCOL_VERSION = 3
 TILE_SIZE = 28
+# The server enforces a 120 ms movement cooldown; a slightly longer client
+# repeat interval avoids sending commands that are guaranteed to be rejected.
+MOVE_REPEAT_INTERVAL = 0.15
 MAP_BG = (20, 25, 31)
 HUD_BG = (27, 31, 39)
 TEXT = (235, 231, 215)
@@ -116,6 +119,8 @@ class PixelGame:
         self.closed = False
         self.protocol_error = None
         self.pending_action = None
+        self.held_move_keys: dict[int, tuple[int, int]] = {}
+        self.next_move_at = 0.0
         self.aim_angle: float | None = None
         self.last_angle = 0.0
         self.show_range = True
@@ -598,6 +603,58 @@ class PixelGame:
         except pygame.error:
             pass
 
+    def _held_move_direction(self):
+        """Return the most recently pressed movement direction, if any."""
+        if not self.held_move_keys:
+            return None
+        last_key = next(reversed(self.held_move_keys))
+        return self.held_move_keys[last_key]
+
+    def _send_move(self, direction):
+        dx, dy = direction
+        self.net.send(t="move", dx=dx, dy=dy)
+
+    def _start_held_movement(self, key, direction):
+        """Move immediately, then repeat while this physical key stays down."""
+        if key in self.held_move_keys:
+            # Ignore OS-generated repeated KEYDOWN events for an already-held key.
+            return
+
+        previous_direction = self._held_move_direction()
+        self.held_move_keys[key] = direction
+        if direction != previous_direction:
+            self._send_move(direction)
+        self.next_move_at = time.monotonic() + MOVE_REPEAT_INTERVAL
+
+    def handle_key_up(self, event):
+        """Stop repeating a direction as soon as its physical key is released."""
+        key = event.key
+        previous_direction = self._held_move_direction()
+        self.held_move_keys.pop(key, None)
+        current_direction = self._held_move_direction()
+        if current_direction is None:
+            self.next_move_at = 0.0
+        elif current_direction != previous_direction:
+            self.next_move_at = time.monotonic() + MOVE_REPEAT_INTERVAL
+
+    def clear_held_movement(self):
+        self.held_move_keys.clear()
+        self.next_move_at = 0.0
+
+    def update_held_movement(self, now=None):
+        """Send fixed-rate movement repeats without depending on OS key repeat."""
+        if (self.ui.modal or self.chat is not None or self.aim_angle is not None
+                or self.pending_action is not None or self.closed):
+            self.clear_held_movement()
+            return
+        direction = self._held_move_direction()
+        if direction is None:
+            return
+        now = time.monotonic() if now is None else now
+        if now >= self.next_move_at:
+            self._send_move(direction)
+            self.next_move_at = now + MOVE_REPEAT_INTERVAL
+
     def handle_key(self, event):
         if self.ui.modal:
             self.ui.handle_key(event)
@@ -646,7 +703,7 @@ class PixelGame:
             if event.mod & pygame.KMOD_SHIFT:
                 self.net.send(t="attack", dx=dx, dy=dy)
             else:
-                self.net.send(t="move", dx=dx, dy=dy)
+                self._start_held_movement(key, direction)
         elif key == pygame.K_PERIOD or char == ".":
             self.net.send(t="wait")
         elif lower == "t":
@@ -753,6 +810,11 @@ class PixelGame:
                         self.chat += event.text[:remaining]
                     elif event.type == pygame.KEYDOWN:
                         self.handle_key(event)
+                    elif event.type == pygame.KEYUP:
+                        self.handle_key_up(event)
+                    elif event.type == pygame.WINDOWFOCUSLOST:
+                        self.clear_held_movement()
+                self.update_held_movement()
                 self.draw()
                 pygame.display.flip()
                 clock.tick(60)
