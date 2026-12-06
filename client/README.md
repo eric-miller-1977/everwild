@@ -92,6 +92,14 @@ python3 -m pip install -r requirements-graphics.txt
 python3 pixel_client.py 127.0.0.1 7777 --name PixelPlayer
 ```
 
+Графический клиент по умолчанию запускается в полноэкранном режиме и
+использует текущее разрешение монитора. Для запуска в обычном изменяемом окне
+добавь параметр `--windowed`:
+
+```bash
+python3 pixel_client.py 127.0.0.1 7777 --name PixelPlayer --windowed
+```
+
 ### Управление
 
 | Клавиша | Действие |
