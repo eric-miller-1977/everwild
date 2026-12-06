@@ -21,7 +21,7 @@ from types import SimpleNamespace
 import pygame
 
 from pixel_assets import entity_sprite_key, make_sprite
-from pixel_ui import CROPS, ITEMS, PixelUI
+from pixel_ui import ITEMS, PixelUI
 from keymap import (
     HOTKEYS, direction_for_char, normalize_pygame_event,
     pygame_hud_controls,
