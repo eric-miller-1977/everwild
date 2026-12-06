@@ -982,14 +982,14 @@ class PixelGame:
 
         if self.pending_action:
             for dx, dy in MOVE_DIRECTIONS.values():
-                    tx, ty = px + dx, py + dy
-                    if x0 <= tx < x0 + view_w and y0 <= ty < y0 + view_h:
-                        rect = pygame.Rect(
-                            offset_x + (tx - x0) * TILE_SIZE + 2,
-                            offset_y + (ty - y0) * TILE_SIZE + 2,
-                            TILE_SIZE - 4, TILE_SIZE - 4,
-                        )
-                        pygame.draw.rect(surface, ACCENT, rect, 2, border_radius=4)
+                tx, ty = px + dx, py + dy
+                if x0 <= tx < x0 + view_w and y0 <= ty < y0 + view_h:
+                    rect = pygame.Rect(
+                        offset_x + (tx - x0) * TILE_SIZE + 2,
+                        offset_y + (ty - y0) * TILE_SIZE + 2,
+                        TILE_SIZE - 4, TILE_SIZE - 4,
+                    )
+                    pygame.draw.rect(surface, ACCENT, rect, 2, border_radius=4)
 
     def draw_hud(self, surface, map_bottom, state):
         h, w = surface.get_height(), surface.get_width()
