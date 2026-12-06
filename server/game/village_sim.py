@@ -226,13 +226,21 @@ def update_villagers(state):
             if getattr(entity, 'caravan_status', None) in ('outbound', 'returning'):
                 continue
 
-            task, scheduled_target = _schedule_for(entity, phase, day_tick)
             position = (entity.x, entity.y)
             home = tuple(getattr(
                 entity, 'home_pos', getattr(entity, 'home', position),
             ))
-            scheduled_target = tuple(scheduled_target)
             clock = int(state.get('clock', day_tick))
+            play_target = getattr(entity, 'play_target', None)
+            play_until = int(getattr(entity, 'play_until_clock', -1))
+            if (getattr(entity, 'profession', None) == 'city_pet'
+                    and play_target is not None and clock <= play_until):
+                task, scheduled_target = 'играет с тобой', tuple(play_target)
+            else:
+                if getattr(entity, 'profession', None) == 'city_pet':
+                    entity.play_target = None
+                task, scheduled_target = _schedule_for(entity, phase, day_tick)
+            scheduled_target = tuple(scheduled_target)
 
             visible_threat, _distance = perceive_target(
                 entity, threats, world.grid, SIGHT, has_los,

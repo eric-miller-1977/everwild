@@ -70,6 +70,9 @@ def entity_sprite_key(entity: dict) -> str:
     if profession in NPC_SPRITES:
         return NPC_SPRITES[profession]
     char = str(entity.get("ch", "?"))
+    if char == "m":
+        coat = int(entity.get("coat_variant", 0)) % 8
+        return f"entity_cat_{coat}"
     if char == "v":
         return NPC_SPRITES["resident"]
     if char == "f":
@@ -282,7 +285,7 @@ def _draw_person(image: pygame.Surface, role: str) -> None:
         p((205, 205, 195), 13, 8, 2, 6)
 
 
-def _draw_animal(image: pygame.Surface, species: str) -> None:
+def _draw_animal(image: pygame.Surface, species: str, variant: int = 0) -> None:
     """Draw species-specific silhouettes rather than recolouring one person."""
     p = lambda color, x, y, w=1, h=1: pygame.draw.rect(
         image, color, (x, y, w, h)
@@ -385,16 +388,64 @@ def _draw_animal(image: pygame.Surface, species: str) -> None:
         p(dark, 14, 5)
         p((211, 70, 75), 15, 7)
     elif species == "cat":
-        pygame.draw.ellipse(image, (174, 111, 57), (2, 7, 10, 7))
-        pygame.draw.ellipse(image, (205, 151, 83), (8, 5, 7, 6))
-        pygame.draw.polygon(image, (205, 151, 83), [(9, 6), (9, 1), (12, 5)])
-        pygame.draw.polygon(image, (205, 151, 83), [(13, 5), (15, 1), (15, 7)])
-        pygame.draw.polygon(image, (235, 188, 139), [(10, 3), (10, 1), (12, 4)])
-        pygame.draw.line(image, (125, 78, 48), (3, 10), (0, 7), 2)
-        p((38, 32, 30), 13, 7)
+        # Eight readable coat patterns.  The body silhouette stays consistent,
+        # while patches, socks, facial blaze and tabby stripes make each coat
+        # identifiable even at the native 16×16 sprite size.
+        coats = (
+            ((177, 105, 48), (218, 158, 83), (112, 65, 34), (240, 207, 157)),  # ginger
+            ((120, 128, 139), (166, 173, 180), (69, 76, 88), (222, 220, 208)),  # blue-grey
+            ((43, 43, 49), (65, 65, 73), (22, 23, 28), (220, 216, 201)),       # black
+            ((222, 218, 207), (244, 239, 225), (135, 139, 147), (252, 247, 231)), # white
+            ((42, 42, 47), (60, 60, 66), (24, 24, 29), (235, 230, 216)),       # tuxedo
+            ((225, 225, 211), (243, 239, 222), (64, 61, 59), (250, 242, 221)), # calico base
+            ((66, 52, 46), (91, 69, 57), (30, 29, 31), (221, 201, 175)),       # tortie
+            ((208, 174, 122), (235, 209, 166), (122, 88, 60), (250, 231, 195)), # cream
+        )
+        body, head, shade, pale = coats[int(variant) % len(coats)]
+        pygame.draw.ellipse(image, body, (2, 7, 10, 7))
+        pygame.draw.ellipse(image, head, (8, 5, 7, 6))
+        pygame.draw.polygon(image, head, [(9, 6), (9, 1), (12, 5)])
+        pygame.draw.polygon(image, head, [(13, 5), (15, 1), (15, 7)])
+        pygame.draw.polygon(image, pale, [(10, 3), (10, 1), (12, 4)])
+        pygame.draw.line(image, shade, (3, 10), (0, 7), 2)
+        p(shade, 13, 7)
         for x in (5, 10):
-            p((102, 66, 43), x, 12, 1, 3)
-        pygame.draw.line(image, (230, 203, 166), (13, 9), (15, 8), 1)
+            p(shade, x, 12, 1, 3)
+        pygame.draw.line(image, pale, (13, 9), (15, 8), 1)
+        pattern = int(variant) % 8
+        if pattern in (0, 1):
+            stripe = (115, 66, 35) if pattern == 0 else (75, 82, 95)
+            for sx, sy in ((4, 8), (7, 10), (10, 8)):
+                pygame.draw.line(image, stripe, (sx, sy), (sx + 1, sy + 2), 1)
+            pygame.draw.line(image, stripe, (10, 6), (11, 5), 1)
+        elif pattern == 2:
+            p((226, 222, 210), 8, 10, 3, 3)
+            p((226, 222, 210), 11, 8, 2, 2)
+            p((226, 222, 210), 5, 12, 1, 2)
+        elif pattern == 3:
+            p((143, 147, 154), 9, 5, 3, 2)
+            p((143, 147, 154), 2, 8, 3, 2)
+            p((143, 147, 154), 13, 3, 2, 2)
+            p((143, 147, 154), 3, 12, 1, 2)
+        elif pattern == 4:
+            p((232, 228, 214), 8, 10, 3, 3)
+            p((232, 228, 214), 9, 5, 2, 2)
+            p((232, 228, 214), 5, 12, 1, 2)
+        elif pattern == 5:
+            p((205, 116, 56), 3, 8, 3, 3)
+            p((57, 55, 55), 7, 10, 3, 3)
+            p((206, 117, 57), 12, 5, 2, 2)
+            p((57, 55, 55), 13, 9, 2, 2)
+        elif pattern == 6:
+            p((191, 104, 52), 3, 8, 3, 2)
+            p((185, 143, 89), 7, 11, 3, 2)
+            p((198, 113, 60), 12, 5, 2, 2)
+            p((181, 128, 71), 4, 12, 1, 2)
+        elif pattern == 7:
+            p((129, 89, 61), 9, 5, 2, 2)
+            p((129, 89, 61), 13, 4, 2, 2)
+            p((129, 89, 61), 3, 12, 1, 2)
+        p((38, 32, 30), 13, 7)
     elif species == "dog":
         pygame.draw.ellipse(image, (157, 111, 70), (2, 7, 11, 7))
         pygame.draw.ellipse(image, (185, 139, 91), (8, 5, 7, 7))
@@ -1217,6 +1268,12 @@ def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surfac
         _draw_caravan(image)
     elif kind == "entity_C":
         _draw_chest(image)
+    elif kind.startswith("entity_cat_"):
+        try:
+            coat = int(kind.rsplit("_", 1)[1]) % 8
+        except ValueError:
+            coat = 0
+        _draw_animal(image, "cat", coat)
     elif kind.startswith("entity_"):
         species = {
             "entity_r": "rat", "entity_w": "wolf",

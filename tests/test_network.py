@@ -131,6 +131,77 @@ def test_entity_snapshot_exposes_stable_identity_when_target_moves():
     assert second_entry["id"].startswith("world:enemy:g:Target identity test:")
 
 
+def test_city_cat_can_be_petted_fed_and_played_with(monkeypatch):
+    game = server_module.GameServer(tick=10, start_region="heartlands")
+    session = game.join("CatFriend", FakeWriter(), 10, 8)
+    player = session.player
+    cat = server_module.entities.Entity(
+        player.x + 1, player.y, "m", "Ириска", 10, (0, 0),
+        kind="animal",
+    )
+    cat.profession = "city_pet"
+    cat.coat_variant = 5
+    cat.pet_affection = 0
+    session.level.entities.append(cat)
+    target_id = game.entity_target_id(session.level, cat)
+
+    player.inventory.set("fish", 1)
+    monkeypatch.setattr(server_module.RNG, "random", lambda: 0.5)
+    game.act_pet(session, {"target_id": target_id, "action": "feed"})
+    assert player.inventory.count("fish") == 0
+    assert cat.pet_affection == 3
+    assert "кормишь Ириска" in session.view["log"][-1]
+
+    game.act_pet(session, {"target_id": target_id, "action": "play"})
+    assert cat.pet_affection == 5
+    assert cat.play_target == (player.x, player.y)
+    assert cat.play_until_clock == game.shared["clock"] + 12
+
+    monkeypatch.setattr(server_module.RNG, "random", lambda: 0.0)
+    game.act_pet(session, {"target_id": target_id, "action": "pet"})
+    assert cat.pet_affection == 6
+    assert any("Ириска неожиданно говорит" in line for line in session.view["log"])
+    assert session.dialogue_id == "city_cat_easter_egg"
+    assert session.dialogue_npc is cat
+    speech = json.loads(session.writer.messages[-1])
+    assert speech["t"] == "dialog"
+    assert speech["dialogue_id"] == "city_cat_easter_egg"
+    assert speech["name"] == "Ириска"
+    assert speech["choices"] == []
+
+    # The player can dismiss the one-line Easter-egg dialogue normally.
+    game.act_dialogue(session, {"choice": "__close__"})
+    assert session.dialogue_id is None
+
+    snapshot = game.build_state(session)
+    cat_entry = next(item for item in snapshot["entities"] if item["name"] == "Ириска")
+    assert cat_entry["coat_variant"] == 5
+    assert cat_entry["pet_affection"] == 6
+
+
+def test_city_cat_actions_reject_distant_or_non_city_animals():
+    game = server_module.GameServer(tick=10, start_region="heartlands")
+    session = game.join("CatSafety", FakeWriter(), 10, 8)
+    player = session.player
+    cat = server_module.entities.Entity(
+        player.x + 2, player.y, "m", "Далёкая кошка", 10, (0, 0),
+        kind="animal",
+    )
+    cat.profession = "city_pet"
+    session.level.entities.append(cat)
+    target_id = game.entity_target_id(session.level, cat)
+
+    game.act_pet(session, {"target_id": target_id, "action": "pet"})
+    assert cat.pet_affection == 0
+    assert "Подойди поближе" in session.view["log"][-1]
+
+    cat.x = player.x + 1
+    cat.profession = "wildlife"
+    game.act_pet(session, {"target_id": target_id, "action": "pet"})
+    assert cat.pet_affection == 0
+    assert "больше не рядом" in session.view["log"][-1]
+
+
 def test_tcp_two_players_receive_welcome_state_and_pong():
     async def scenario():
         game = server_module.GameServer(tick=0.01)

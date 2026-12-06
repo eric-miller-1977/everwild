@@ -210,6 +210,16 @@ class PixelUI:
         self.open("livestock", message="")
         self.send("livestock", action="list")
 
+    @staticmethod
+    def _is_city_cat(entity):
+        return entity.get("ch") == "m" and entity.get("job") == "city_pet"
+
+    def _open_cat_actions(self, entity):
+        self.open(
+            "pet", name=entity.get("name", "Кошка"),
+            target_id=entity.get("id"), affection=entity.get("pet_affection", 0),
+        )
+
     def open_interaction(self):
         self.active_entity = None
         self.active_npc = None
@@ -231,7 +241,10 @@ class PixelUI:
         if len(targets) <= 1:
             self.active_entity = targets[0] if targets else None
             self.active_npc = self.active_entity
-            self.send("interact", index=0)
+            if targets and self._is_city_cat(targets[0]):
+                self._open_cat_actions(targets[0])
+            else:
+                self.send("interact", index=0)
             return
         self.open("interaction", targets=targets)
 
@@ -444,6 +457,9 @@ class PixelUI:
                 self.active_entity = target
                 self.active_npc = target
                 self.close()
+                if self._is_city_cat(target):
+                    self._open_cat_actions(target)
+                    return
                 targets_now = self.game.state.get("entities", [])
                 me = self.game.state.get("me", {})
                 px, py = int(me.get("x", 0)), int(me.get("y", 0))
@@ -461,6 +477,19 @@ class PixelUI:
                               if (e.get("x"), e.get("y"), e.get("name")) ==
                                  (target.get("x"), target.get("y"), target.get("name"))), 0)
                 self.send("interact", index=index)
+        elif kind == "pet":
+            options = (
+                ("pet", "Погладить"),
+                ("feed", "Покормить"),
+                ("play", "Поиграть"),
+            )
+            selected = self._selected(options)
+            if selected:
+                self.send(
+                    "pet", action=selected[0],
+                    target_id=self.modal.get("target_id"),
+                )
+                self.close()
         elif kind == "livestock":
             animals = (self.farm_data or {}).get("animals", [])
             selected = self._selected(animals)
@@ -658,7 +687,7 @@ class PixelUI:
             return True
         elif kind == "village":
             return True
-        elif kind == "interaction":
+        elif kind in ("interaction", "pet"):
             if key in (pygame.K_RETURN, pygame.K_SPACE):
                 self._activate()
             return True
@@ -739,7 +768,8 @@ class PixelUI:
             "pause": "Пауза и настройки",
             "inventory": "Рюкзак", "crafting": "Ремесло",
             "skills": "Книга навыков", "livestock": "Ферма",
-            "interaction": "Взаимодействие", "dialogue": "Разговор",
+            "interaction": "Взаимодействие", "pet": "Кошка",
+            "dialogue": "Разговор",
             "trade": "Торговля", "sell": "Продажа предметов",
             "shop": "Магазин", "entity": "Информация",
             "village": "Состояние деревни",
@@ -765,6 +795,8 @@ class PixelUI:
             self._draw_livestock(surface, modal, left, top, width, height, row_h)
         elif kind == "interaction":
             self._draw_interaction(surface, modal, left, top, width, height, row_h)
+        elif kind == "pet":
+            self._draw_pet(surface, modal, left, top, width, height, row_h)
         elif kind == "dialogue":
             self._draw_dialogue(surface, modal, left, top, width, height, row_h)
         elif kind == "trade":
@@ -1121,6 +1153,24 @@ class PixelUI:
                          f"{entity.get('kind', 'существо')} · {relation_text} · HP {entity.get('hp', 0)}/{entity.get('maxhp', 1)}",
                          ""))
         self._draw_rows(surface, rows, left, top, width, height - 42, row_h, modal)
+
+    def _draw_pet(self, surface, modal, left, top, width, height, row_h):
+        name = modal.get("name", "Кошка")
+        affection = max(0, int(modal.get("affection", 0)))
+        self._text(
+            surface, f"{name} смотрит на тебя и ждёт внимания.",
+            left, top, color=ACCENT, font=self.game.font,
+        )
+        self._text(
+            surface, f"Доверие: {affection}/100 · Корм для кошек: рыба, мясо, молоко, яйцо или хлеб.",
+            left, top + 42, color=MUTED, max_width=width - 12,
+        )
+        rows = [
+            ("Погладить", "Кошка замурлычет", ""),
+            ("Покормить", "Потрать одну порцию еды из рюкзака", ""),
+            ("Поиграть", "Кошка немного побудет рядом", ""),
+        ]
+        self._draw_rows(surface, rows, left, top + 92, width, height - 100, row_h, modal)
 
     def _draw_dialogue(self, surface, modal, left, top, width, height, row_h):
         event = modal.get("event") or {}
