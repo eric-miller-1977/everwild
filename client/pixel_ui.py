@@ -320,6 +320,10 @@ class PixelUI:
                     self.modal["placing"] = False
                 elif action == "close":
                     self.close()
+                elif action == "open_modal":
+                    self.push(str(payload))
+                elif action == "trade_action":
+                    self._trade_action(str(payload))
                 elif action == "primary":
                     self._activate()
                 elif action == "secondary":
@@ -429,12 +433,6 @@ class PixelUI:
                 self._activate()
             return True
 
-        if key in (pygame.K_UP, pygame.K_w, pygame.K_k):
-            modal["cursor"] = max(0, modal.get("cursor", 0) - 1)
-            return True
-        if key in (pygame.K_DOWN, pygame.K_s, pygame.K_j):
-            modal["cursor"] = modal.get("cursor", 0) + 1
-            return True
         if kind == "crafting":
             if key == pygame.K_TAB:
                 modal["tab"] = "stations" if modal.get("tab") == "recipes" else "recipes"
@@ -450,9 +448,17 @@ class PixelUI:
                                   dx=direction[0], dy=direction[1])
                     modal["placing"] = False
                     return True
+                return True
             if key in (pygame.K_RETURN, pygame.K_SPACE):
                 self._activate()
                 return True
+
+        if key in (pygame.K_UP, pygame.K_w, pygame.K_k):
+            modal["cursor"] = max(0, modal.get("cursor", 0) - 1)
+            return True
+        if key in (pygame.K_DOWN, pygame.K_s, pygame.K_j):
+            modal["cursor"] = modal.get("cursor", 0) + 1
+            return True
         elif kind == "inventory":
             if key in (pygame.K_RETURN, pygame.K_SPACE, pygame.K_u):
                 self._activate()
@@ -769,21 +775,28 @@ class PixelUI:
         self._draw_rows(surface, rows, left, top + 110, width, height - 140, row_h, modal)
 
     def _draw_trade(self, surface, modal, left, top, width, height, row_h, me):
-        info = [
-            f"Торговец: {modal.get('name', 'Житель')}",
-            f"Золото: {me.get('gold', 0)} · Оружие +{me.get('weapon_bonus', 0)} · Доспех +{me.get('armor_bonus', 0)}",
-            "[1] Зелье лечения (+12 HP) · 15 золота",
-            "[2] Улучшить оружие · +1 к урону",
-            "[3] Улучшить доспех · +1 к защите",
-            "[4] Продать всё мясо",
-            "[S] Продать предметы из рюкзака",
-            "[W] Магазин оружия и инструментов",
-            "[V] Состояние деревни (у Старейшины)",
-            "[Q] Закончить торговлю",
+        self._text(surface, f"Торговец: {modal.get('name', 'Житель')}", left, top,
+                   color=ACCENT, font=self.game.font)
+        self._text(surface,
+                   f"Золото: {me.get('gold', 0)} · Оружие +{me.get('weapon_bonus', 0)} · Доспех +{me.get('armor_bonus', 0)}",
+                   left, top + 38, color=MUTED)
+        actions = [
+            ("Зелье лечения (+12 HP) · 15 золота", "buy_potion"),
+            ("Улучшить оружие · +1 к урону", "upgrade_weapon"),
+            ("Улучшить доспех · +1 к защите", "upgrade_armor"),
+            ("Продать всё мясо", "sell_meat"),
         ]
-        for i, line in enumerate(info):
-            self._text(surface, line, left, top + i * 36,
-                       color=ACCENT if i >= 2 else TEXT)
+        y = top + 82
+        for label, action in actions:
+            self._button(surface, label, pygame.Rect(left, y, min(width - 8, 430), 34),
+                         "trade_action", action)
+            y += 42
+        self._button(surface, "Продать предметы из рюкзака",
+                     pygame.Rect(left, y, 250, 34), "open_modal", "sell")
+        self._button(surface, "Магазин оружия и инструментов",
+                     pygame.Rect(left + 265, y, 280, 34), "open_modal", "shop")
+        self._text(surface, "S: продажа · W: магазин · V: обзор деревни у Старейшины",
+                   left, y + 48, color=MUTED, max_width=width)
 
     def _draw_sell(self, surface, modal, left, top, width, height, row_h, counts):
         stacks = [(item, amount) for item, amount in counts.items()
@@ -793,9 +806,12 @@ class PixelUI:
             unit = SELL_PRICES.get(item, max(1, ITEMS[item].get("price", 2) // 2))
             rows.append((f"{_name(item)} ×{amount}",
                          f"{unit} зол./шт. · всего {unit * amount} зол.", ""))
-        self._draw_rows(surface, rows, left, top, width, height - 65, row_h, modal)
-        self._text(surface, "Enter: продать одну штуку · A: продать всю стопку",
-                   left, top + height - 48, color=ACCENT)
+        self._draw_rows(surface, rows, left, top, width, height - 105, row_h, modal)
+        button_y = top + height - 74
+        self._button(surface, "Продать одну",
+                     pygame.Rect(left, button_y, 150, 32), "primary")
+        self._button(surface, "Продать всю стопку",
+                     pygame.Rect(left + 164, button_y, 190, 32), "secondary")
 
     def _draw_shop(self, surface, modal, left, top, width, height, row_h, counts):
         offers = modal.get("offers")
@@ -811,7 +827,9 @@ class PixelUI:
         rows = [(f"{item.get('name', item.get('id'))}  · {item.get('price')} зол.",
                  f"Уже есть: {counts.get(item.get('id'), 0)}", "")
                 for item in offers]
-        self._draw_rows(surface, rows, left, top, width, height - 50, row_h, modal)
+        self._draw_rows(surface, rows, left, top, width, height - 92, row_h, modal)
+        self._button(surface, "Купить выбранный предмет",
+                     pygame.Rect(left, top + height - 62, 250, 32), "primary")
 
     def _draw_entity(self, surface, modal, left, top, width, height):
         entity, info = modal.get("entity", {}), modal.get("info", {})
