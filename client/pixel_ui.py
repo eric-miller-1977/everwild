@@ -123,14 +123,12 @@ class PixelUI:
                 self.modal["data"] = packet
         elif kind == "dialog":
             if packet.get("kind") == "trader":
-                if self.active_entity:
-                    self.active_npc = self.active_entity
-                else:
-                    self.active_npc = {
-                        "id": packet.get("npc_id"),
-                        "name": packet.get("name", "Торговец"),
-                        "job": packet.get("shop_category"),
-                    }
+                self.active_npc = {
+                    "id": packet.get("npc_id"),
+                    "name": packet.get("name", "Торговец"),
+                    "profession_name": packet.get("specialty"),
+                    "shop_category": packet.get("shop_category", "general"),
+                }
                 self.push(
                     "trade", name=packet.get("name", "Торговец"),
                     specialty=packet.get("specialty"),
@@ -490,9 +488,10 @@ class PixelUI:
                 if type(index) is int:
                     self.send("livestock", action="collect", index=index)
         elif kind == "trade":
-            actions = (
-                "buy_potion", "upgrade_weapon", "upgrade_armor", "sell_meat",
-            )
+            actions = [
+                action for action, _label
+                in self._trade_options(self.modal)
+            ]
             selected = self._selected(actions)
             if selected:
                 self._trade_action(selected)
@@ -619,18 +618,13 @@ class PixelUI:
                 self._activate()
             return True
         elif kind == "trade":
-            if lower == "1":
-                self._trade_action("buy_potion")
-            elif lower == "2":
-                self._trade_action("upgrade_weapon")
-            elif lower == "3":
-                self._trade_action("upgrade_armor")
-            elif lower == "4":
-                self._trade_action("sell_meat")
+            options = self._trade_options(modal)
+            if lower in "12345" and int(lower) <= len(options):
+                self._trade_action(options[int(lower) - 1][0])
             elif lower == "x":
                 self.push("sell")
             elif lower == "b":
-                self.push("shop")
+                self._trade_action("shop")
             elif lower == "v" and self.active_npc and (
                     self.active_npc.get("elder") or self.active_npc.get("job") == "elder"):
                 self.village_data = None
@@ -1144,6 +1138,45 @@ class PixelUI:
             self._draw_control(surface, "V: состояние деревни",
                                pygame.Rect(left, top + height - 48, 230, 32))
 
+    @staticmethod
+    def _trade_options(modal):
+        """Return only the actions supported by this exact merchant specialty."""
+        category = modal.get("shop_category", "general")
+        options = {
+            "weapons": (
+                ("shop", "Открыть оружейную лавку"),
+                ("upgrade_weapon", "Улучшить оружие"),
+                ("sell_meat", "Продать всё мясо"),
+            ),
+            "armor": (
+                ("shop", "Открыть доспешную лавку"),
+                ("upgrade_armor", "Улучшить доспех"),
+                ("sell_meat", "Продать всё мясо"),
+            ),
+            "food": (
+                ("shop", "Открыть лавку провизии"),
+                ("buy_potion", "Купить зелье лечения"),
+                ("sell_meat", "Продать всё мясо"),
+            ),
+            "materials": (
+                ("shop", "Открыть лавку материалов"),
+                ("sell_meat", "Продать всё мясо"),
+            ),
+            "tools": (
+                ("shop", "Открыть лавку инструментов"),
+                ("sell_meat", "Продать всё мясо"),
+            ),
+        }
+        if category in options:
+            return options[category]
+        return (
+            ("buy_potion", "Купить зелье лечения (+12 HP)"),
+            ("upgrade_weapon", "Улучшить оружие · +1 к урону"),
+            ("upgrade_armor", "Улучшить доспех · +1 к защите"),
+            ("sell_meat", "Продать всё мясо"),
+            ("shop", "Открыть магазин"),
+        )
+
     def _draw_trade(self, surface, modal, left, top, width, height, row_h, me):
         title = modal.get("specialty") or "Торговец"
         self._text(
@@ -1155,18 +1188,17 @@ class PixelUI:
             f"Золото: {me.get('gold', 0)} · Оружие +{me.get('weapon_bonus', 0)} · Доспех +{me.get('armor_bonus', 0)}",
             left, top + 38, color=MUTED,
         )
+        options = self._trade_options(modal)
         rows = [
-            ("1. Зелье лечения (+12 HP) · 15 золота", "", ""),
-            ("2. Улучшить оружие · +1 к урону", "", ""),
-            ("3. Улучшить доспех · +1 к защите", "", ""),
-            ("4. Продать всё мясо", "", ""),
+            (f"{index}. {label}", "", "")
+            for index, (_action, label) in enumerate(options, 1)
         ]
         self._draw_rows(
             surface, rows, left, top + 82, width, height - 150, row_h, modal,
         )
         self._text(
             surface,
-            "J/K: выбор · Enter: выполнить · 1–4: быстрый выбор · X: продажа · B: магазин",
+            "J/K: выбор · Enter: выполнить · 1–5: быстрый выбор · X: продажа · B: магазин",
             left, top + height - 48, color=MUTED, max_width=width,
         )
         if self.active_npc and (
