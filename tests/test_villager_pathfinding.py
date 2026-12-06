@@ -11,13 +11,12 @@ import village_sim  # noqa: E402
 from config import GRASS, ROCK  # noqa: E402
 
 
-
-
 def test_path_failure_reports_distance_limit():
     grid = [[GRASS] * 5]
 
     step = village_sim._find_step(
-        grid, (0, 0), (4, 0), set(), max_dist=2,     )
+        grid, (0, 0), (4, 0), set(), max_dist=2,
+    )
 
     assert step is None
 
@@ -28,7 +27,8 @@ def test_path_failure_reports_exhausted_search():
             [ROCK, ROCK, GRASS]]
 
     step = village_sim._find_step(
-        grid, (0, 0), (2, 2), set(),     )
+        grid, (0, 0), (2, 2), set(),
+    )
 
     assert step is None
 
@@ -73,7 +73,6 @@ def test_villager_can_select_its_current_cell_as_fallback_destination(monkeypatc
     assert (villager.x, villager.y) == (2, 2)
 
 
-
 def test_angry_villager_is_not_also_moved_by_schedule(monkeypatch):
     monkeypatch.setattr(village_sim, "MOVE_CHANCE", 2.0)
     villager = SimpleNamespace(
@@ -96,7 +95,6 @@ def test_angry_villager_is_not_also_moved_by_schedule(monkeypatch):
     )
 
     assert (villager.x, villager.y) == (2, 2)
-
 
 
 def test_update_villagers_continues_after_one_resident_fails(monkeypatch, caplog):
@@ -137,13 +135,11 @@ def test_update_villagers_continues_after_one_resident_fails(monkeypatch, caplog
     assert "ошибка обновления жителя Broken resident" in caplog.text
 
 
-
 def test_village_sim_facade_reexports_extracted_subsystems():
     assert village_sim.initialize_villages.__module__ == "village_layout"
     assert village_sim.advance_village_production.__module__ == "village_production"
     assert village_sim._prepare_local_herd.__module__ == "village_layout"
     assert village_sim._advance_village_herd.__module__ == "village_production"
-
 
 
 def test_resident_uses_shared_work_state_and_blackboard(monkeypatch):
@@ -242,7 +238,6 @@ def test_exhausted_resident_prioritizes_returning_home_over_work(monkeypatch):
     assert resident.x < 4 or resident.y != 2
 
 
-
 def test_resident_does_not_perceive_hostile_through_a_wall(monkeypatch):
     monkeypatch.setattr(village_sim, "MOVE_CHANCE", 0.0)
     resident = SimpleNamespace(
@@ -290,7 +285,6 @@ def test_resting_resident_is_interrupted_by_a_visible_threat(monkeypatch):
 
     assert resident.ai_state == "flee"
     assert resident.ai_last_seen_position == (3, 2)
-
 
 
 def test_player_presence_alone_is_not_a_villager_threat(monkeypatch):
