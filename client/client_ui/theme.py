@@ -157,6 +157,27 @@ class Palette:
             return curses.A_DIM
         return 0
 
+    def structure_attr(self, station_id, memory=False):
+        """High-contrast marker styling for fixed-width production stations."""
+        if self.mode == 'pixel':
+            colors = {
+                'campfire': (220, 52),
+                'workbench': (51, 17),
+                'forge': (214, 53),
+            }
+            fg, bg = colors.get(station_id, (255, 234))
+            attr = self.pair(fg, bg) | curses.A_BOLD
+        elif self.mode == 'color':
+            colors = {
+                'campfire': self.R,
+                'workbench': self.C,
+                'forge': self.Y,
+            }
+            attr = colors.get(station_id, self.WH) | curses.A_BOLD
+        else:
+            attr = curses.A_BOLD | curses.A_REVERSE
+        return attr | (curses.A_DIM if memory else 0)
+
     def ring_attr(self, tile, light):
         if self.mode == 'pixel':
             bg = _STYLE.get(tile, _STYLE[GRASS])[0][light]
