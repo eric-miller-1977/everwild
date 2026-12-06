@@ -17,6 +17,11 @@ import sys
 import threading
 import time
 
+from keymap import (
+    ATTACK_DIRECTIONS, MOVE_DIRECTIONS, PENDING_DIRECTIONS,
+    normalize_curses_key as normalize_key,
+)
+
 os.environ.setdefault('ESCDELAY', '25')
 
 MIN_H, MIN_W = 18, 60
@@ -42,22 +47,25 @@ def viewport_half_size(rows, cols):
     half_h = max(MIN_VIEW_HALF, min(MAX_VIEW_HALF, (map_height - 1) // 2))
     return half_w, half_h
 
-MOVES = {
-    curses.KEY_UP: (0, -1), ord('w'): (0, -1), ord('k'): (0, -1), ord('ц'): (0, -1),
-    curses.KEY_DOWN: (0, 1), ord('s'): (0, 1), ord('j'): (0, 1), ord('ы'): (0, 1),
-    curses.KEY_LEFT: (-1, 0), ord('a'): (-1, 0), ord('h'): (-1, 0), ord('ф'): (-1, 0),
-    curses.KEY_RIGHT: (1, 0), ord('d'): (1, 0), ord('l'): (1, 0), ord('в'): (1, 0),
+MOVES = {ord(key): direction for key, direction in MOVE_DIRECTIONS.items()}
+MOVES.update({
+    curses.KEY_UP: (0, -1), curses.KEY_DOWN: (0, 1),
+    curses.KEY_LEFT: (-1, 0), curses.KEY_RIGHT: (1, 0),
     curses.KEY_HOME: (-1, -1), curses.KEY_PPAGE: (1, -1),
     curses.KEY_END: (-1, 1), curses.KEY_NPAGE: (1, 1),
-}
+})
 ATTACKS = {
-    ord('W'): (0, -1), ord('K'): (0, -1), ord('Ц'): (0, -1),
-    ord('S'): (0, 1), ord('J'): (0, 1), ord('Ы'): (0, 1),
-    ord('A'): (-1, 0), ord('H'): (-1, 0), ord('Ф'): (-1, 0),
-    ord('D'): (1, 0), ord('L'): (1, 0), ord('В'): (1, 0),
-    ord('Y'): (-1, -1), ord('U'): (1, -1), ord('B'): (-1, 1), ord('N'): (1, 1),
-    ord('Й'): (-1, -1), ord('У'): (1, -1), ord('Я'): (-1, 1), ord('С'): (1, 1),
+    ord(key): direction for key, direction in ATTACK_DIRECTIONS.items()
 }
+PENDING_MOVES = {
+    ord(key): direction for key, direction in PENDING_DIRECTIONS.items()
+}
+PENDING_MOVES.update({
+    curses.KEY_UP: (0, -1), curses.KEY_DOWN: (0, 1),
+    curses.KEY_LEFT: (-1, 0), curses.KEY_RIGHT: (1, 0),
+    curses.KEY_HOME: (-1, -1), curses.KEY_PPAGE: (1, -1),
+    curses.KEY_END: (-1, 1), curses.KEY_NPAGE: (1, 1),
+})
 KEYS_OK = (10, 13, curses.KEY_ENTER, ord(' '))
 
 HELP = ('Стрелки/wasd ход · Shift+направление атака · t взаимодействие · '
@@ -314,7 +322,10 @@ class Client:
             # the main loop and modal message pump of incoming network updates.
             window.timeout(0)
             try:
-                key = window.getch()
+                reader = getattr(window, 'get_wch', None)
+                if not callable(reader):
+                    reader = window.getch
+                key = reader()
             finally:
                 window.timeout(UI_POLL_INTERVAL_MS)
         except (AttributeError, curses.error):
@@ -338,8 +349,12 @@ class Client:
         keys.clear()
         for key in reversed(pending):
             try:
-                curses.ungetch(key)
-            except curses.error:
+                unget_wch = getattr(curses, 'unget_wch', None)
+                if isinstance(key, str) and len(key) == 1 and callable(unget_wch):
+                    unget_wch(key)
+                else:
+                    curses.ungetch(ord(key) if isinstance(key, str) and len(key) == 1 else key)
+            except (curses.error, TypeError, ValueError):
                 self.add_log('! Не удалось вернуть отложенный ввод терминала.')
 
     def perform_action(self, kind, **payload):
@@ -405,10 +420,9 @@ class Client:
                 except ValueError:
                     pass
             return
-        if isinstance(key, str):
-            if len(key) != 1:
-                return
-            key = ord(key)
+        key = normalize_key(key, curses.KEY_MAX)
+        if not isinstance(key, int):
+            return
         if self.aim_angle is not None:
             state = self.get_render_state()
             step = 15 if self.visual.is_ranged(state['player']) else 45
@@ -423,11 +437,18 @@ class Client:
                 send(t='attack', angle=self.aim_angle)
                 self.aim_angle = None
             return
-        if self.pending:
-            action, self.pending = self.pending, None
-            if key in MOVES:
-                send(t=action, dx=MOVES[key][0], dy=MOVES[key][1])
+        if self.pending and key == 27:
+            self.pending = None
             return
+        if self.pending:
+            direction_key = key + 32 if 65 <= key <= 90 else key
+            if direction_key in PENDING_MOVES:
+                action, self.pending = self.pending, None
+                dx, dy = PENDING_MOVES[direction_key]
+                send(t=action, dx=dx, dy=dy)
+                return
+            # Non-direction keys keep their normal meaning; pending mode stays
+            # active until a direction is chosen or Esc is pressed.
         if key in MOVES:
             send(t='move', dx=MOVES[key][0], dy=MOVES[key][1])
         elif key in ATTACKS:
@@ -541,8 +562,9 @@ class Client:
                 if key == curses.KEY_RESIZE:
                     self.resize_viewport(*scr.getmaxyx())
                     continue
-                if (key in (ord('q'), 'q') and self.chat is None
-                        and not self.pending and self.aim_angle is None):
+                if (normalize_key(key, curses.KEY_MAX) == ord('q')
+                        and self.chat is None and not self.pending
+                        and self.aim_angle is None):
                     break
                 if key in (27, '\x1b') and self.pending:
                     self.pending = None

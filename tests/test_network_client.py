@@ -12,6 +12,10 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 CLIENT_DIR = ROOT / "client"
 UI_DIR = CLIENT_DIR / "client_ui"
+if str(CLIENT_DIR) not in sys.path:
+    sys.path.insert(0, str(CLIENT_DIR))
+
+from keymap import normalize_curses_key
 
 # client.py only imports the UI bridge when Client is instantiated. Loading it
 # under a private module name lets keyboard handling be tested without curses UI.
@@ -798,8 +802,8 @@ def test_modal_action_result_uses_request_correlated_result(ui_modules):
         ("ц", (0, -1)), ("ы", (0, 1)), ("ф", (-1, 0)), ("в", (1, 0)),
     ],
 )
-def test_russian_keyboard_cardinal_movement(key, direction):
-    assert CLIENT_MODULE.MOVES[ord(key)] == direction
+def test_russian_keyboard_cardinal_movement_uses_normalized_physical_keys(key, direction):
+    assert CLIENT_MODULE.MOVES[normalize_curses_key(key)] == direction
 
 
 @pytest.mark.parametrize(
@@ -815,9 +819,220 @@ def test_diagonal_movement_uses_dedicated_navigation_keys(key, direction):
     assert CLIENT_MODULE.MOVES[key] == direction
 
 
-@pytest.mark.parametrize("key", ["й", "у", "я", "с", "b", "n"])
+@pytest.mark.parametrize(
+    ("key", "direction"),
+    [
+        ("Y", (-1, -1)), ("U", (1, -1)),
+        ("B", (-1, 1)), ("N", (1, 1)),
+    ],
+)
+def test_diagonal_attack_uses_physical_yubn_keys(key, direction):
+    assert CLIENT_MODULE.ATTACKS[ord(key)] == direction
+
+
+@pytest.mark.parametrize(
+    "key", [ord("й"), ord("у"), ord("я"), ord("с"), ord("н"), ord("г"), ord("и"), ord("т")],
+)
 def test_diagonal_aliases_do_not_shadow_gameplay_hotkeys(key):
-    assert ord(key) not in CLIENT_MODULE.MOVES
+    assert key not in CLIENT_MODULE.MOVES
+    assert key not in CLIENT_MODULE.ATTACKS
+
+
+@pytest.mark.parametrize(
+    ("key", "physical"),
+    [("н", "y"), ("г", "u"), ("и", "b"), ("т", "n"),
+     ("з", "p"), ("З", "P")],
+)
+def test_keyboard_layout_normalizes_unicode_characters_and_codepoints(key, physical):
+    assert CLIENT_MODULE.normalize_key(key) == ord(physical)
+    assert CLIENT_MODULE.normalize_key(ord(key)) == ord(physical)
+
+
+def test_pending_action_keeps_mode_when_non_direction_shortcut_is_used():
+    sent = []
+    client = CLIENT_MODULE.Client.__new__(CLIENT_MODULE.Client)
+    client.net = SimpleNamespace(send=lambda **message: sent.append(message))
+    client.chat = None
+    client.aim_angle = None
+    client.pending = "tool"
+
+    client.key(ord("з"))
+
+    assert sent == [{"t": "use", "item": "potion"}]
+    assert client.pending == "tool"
+
+
+def test_pending_action_accepts_eight_way_direction_and_clears_mode():
+    sent = []
+    client = CLIENT_MODULE.Client.__new__(CLIENT_MODULE.Client)
+    client.net = SimpleNamespace(send=lambda **message: sent.append(message))
+    client.chat = None
+    client.aim_angle = None
+    client.pending = "tool"
+
+    client.key(ord("н"))
+
+    assert sent == [{"t": "tool", "dx": -1, "dy": -1}]
+    assert client.pending is None
+
+
+def test_escape_cancels_pending_action_without_sending_command():
+    sent = []
+    client = CLIENT_MODULE.Client.__new__(CLIENT_MODULE.Client)
+    client.net = SimpleNamespace(send=lambda **message: sent.append(message))
+    client.chat = None
+    client.aim_angle = None
+    client.pending = "tool"
+
+    client.key(27)
+
+    assert client.pending is None
+    assert sent == []
+
+
+def test_q_is_not_a_pending_action_direction_or_implicit_exit():
+    sent = []
+    client = CLIENT_MODULE.Client.__new__(CLIENT_MODULE.Client)
+    client.net = SimpleNamespace(send=lambda **message: sent.append(message))
+    client.chat = None
+    client.aim_angle = None
+    client.pending = "tool"
+
+    client.key(ord("q"))
+
+    assert client.pending == "tool"
+    assert sent == []
+
+
+def test_chat_preserves_russian_text_without_keyboard_layout_translation():
+    sent = []
+    client = CLIENT_MODULE.Client.__new__(CLIENT_MODULE.Client)
+    client.net = SimpleNamespace(send=lambda **message: sent.append(message))
+    client.chat = ""
+    client.pending = None
+
+    client.key("з")
+
+    assert client.chat == "з"
+    assert sent == []
+
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        -1, 9, 27, curses.KEY_UP, curses.KEY_DOWN, curses.KEY_LEFT,
+        curses.KEY_RIGHT, curses.KEY_RESIZE,
+    ],
+)
+def test_curses_normalizer_preserves_special_and_control_keycodes(key):
+    assert normalize_curses_key(key) == key
+
+
+@pytest.mark.parametrize(
+    ("key", "expected"),
+    [("н", ord("y")), (ord("н"), ord("y")), ("Н", ord("Y")),
+     (ord("Н"), ord("Y")), ("Й", ord("Q")), (ord("Й"), ord("Q")),
+     ("А", ord("F")), ("Ф", ord("A"))],
+)
+def test_curses_normalizer_translates_unicode_without_losing_case(key, expected):
+    assert normalize_curses_key(key) == expected
+
+
+def test_network_window_handles_get_wch_timeout_and_keeps_pumping_messages(ui_modules):
+    calls = []
+
+    class TimedOutWindow:
+        def get_wch(self):
+            raise curses.error("no input")
+
+        def getch(self):
+            pytest.fail("getch must not be called when get_wch exists")
+
+        def getmaxyx(self):
+            return 24, 80
+
+    proxy = ui_modules.network_screens.NetworkWindow(
+        SimpleNamespace(
+            _deferred_modal_keys=__import__("collections").deque(),
+            pump_messages=lambda: calls.append("pump"),
+            resize_viewport=lambda *_size: calls.append("resize"),
+        ),
+        TimedOutWindow(),
+    )
+
+    assert proxy.getch() == -1
+    assert calls == ["pump", "pump"]
+
+
+def test_network_window_falls_back_to_getch_for_legacy_fake_windows(ui_modules):
+    calls = []
+
+    class LegacyWindow:
+        def getch(self):
+            return "н"
+
+        def getmaxyx(self):
+            return 24, 80
+
+    proxy = ui_modules.network_screens.NetworkWindow(
+        SimpleNamespace(
+            _deferred_modal_keys=__import__("collections").deque(),
+            pump_messages=lambda: calls.append("pump"),
+            resize_viewport=lambda *_size: calls.append("resize"),
+        ),
+        LegacyWindow(),
+    )
+
+    assert proxy.getch() == ord("y")
+    assert calls == ["pump", "pump"]
+
+
+def test_network_window_normalizes_wide_chars_and_preserves_resize(ui_modules):
+    calls = []
+
+    class WideWindow:
+        def __init__(self, key):
+            self.key = key
+
+        def get_wch(self):
+            return self.key
+
+        def getmaxyx(self):
+            return 24, 80
+
+    def read(key):
+        client = SimpleNamespace(
+            _deferred_modal_keys=__import__("collections").deque(),
+            pump_messages=lambda: None,
+            resize_viewport=lambda *size: calls.append(size),
+        )
+        return ui_modules.network_screens.NetworkWindow(
+            client, WideWindow(key),
+        ).getch()
+
+    assert read("н") == ord("y")
+    assert read(ord("Й")) == ord("Q")
+    assert read(curses.KEY_RESIZE) == curses.KEY_RESIZE
+    assert calls == [(24, 80)]
+
+
+def test_restore_modal_input_returns_wide_characters_through_unget_wch(monkeypatch):
+    from collections import deque
+
+    restored = []
+    monkeypatch.setattr(
+        curses, "unget_wch", lambda key: restored.append(key), raising=False,
+    )
+    client = CLIENT_MODULE.Client.__new__(CLIENT_MODULE.Client)
+    client._deferred_modal_keys = deque(["н"])
+    client.add_log = lambda _message: None
+
+    client.restore_modal_input()
+
+    assert restored == ["н"]
+    assert client._deferred_modal_keys == deque()
+
 
 def test_network_player_keeps_story_quest_out_of_ordinary_quest_registry(ui_modules):
     screens = ui_modules.network_screens.NetworkScreens.__new__(
@@ -928,6 +1143,31 @@ def test_perform_action_handles_resize_and_preserves_other_modal_keys(ui_modules
     assert network_window.getch() == ord("x")
     assert network_window.getch() == ord("y")
     assert not client._deferred_modal_keys
+
+
+def test_modal_action_poll_preserves_wide_cyrillic_key_for_proxy_normalization():
+    from collections import deque
+
+    class WideWindow:
+        def __init__(self):
+            self.timeouts = []
+
+        def timeout(self, value):
+            self.timeouts.append(value)
+
+        def get_wch(self):
+            return "н"
+
+    client = CLIENT_MODULE.Client.__new__(CLIENT_MODULE.Client)
+    client._modal_window = WideWindow()
+    client._deferred_modal_keys = deque()
+    client.resize_viewport = lambda *_size: pytest.fail("unexpected resize")
+    client.add_log = lambda _message: None
+
+    client._poll_modal_input()
+
+    assert list(client._deferred_modal_keys) == ["н"]
+    assert client._modal_window.timeouts == [0, CLIENT_MODULE.UI_POLL_INTERVAL_MS]
 
 
 def test_remote_player_equip_sync_ignores_unchanged_values(ui_modules):

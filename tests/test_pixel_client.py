@@ -16,6 +16,7 @@ if str(CLIENT_DIR) not in sys.path:
 
 from pixel_client import PixelGame, TILE_SIZE
 from pixel_ui import PixelUI
+from keymap import pygame_hud_controls
 
 
 def test_pixel_map_decoder_preserves_coordinates_and_fog_state():
@@ -45,6 +46,163 @@ def test_main_keyboard_direction_mapping_does_not_steal_ui_shortcuts():
     assert game._direction(left) == (-1, 0)
     assert game._direction(b_key) is None
     assert game._direction(n_key) is None
+
+
+def test_crafting_direction_accepts_physical_diagonals_in_both_layouts():
+    ui = PixelUI(SimpleNamespace(state={}))
+    expected = {
+        "y": (-1, -1), "н": (-1, -1),
+        "u": (1, -1), "г": (1, -1),
+        "b": (-1, 1), "и": (-1, 1),
+        "n": (1, 1), "т": (1, 1),
+    }
+    for char, direction in expected.items():
+        assert ui._direction(SimpleNamespace(
+            key=getattr(pygame, f"K_{char}", pygame.K_UNKNOWN),
+            unicode=char,
+        )) == direction
+    # SDL key symbols can follow the active layout; unicode must win over
+    # a conflicting Latin keycode (Russian Н may arrive with K_n).
+    assert ui._direction(SimpleNamespace(
+        key=pygame.K_n, unicode="н",
+    )) == (-1, -1)
+
+
+def test_pixel_q_does_not_exit_while_pending_direction_is_active():
+    commands = []
+    game = object.__new__(PixelGame)
+    game.ui = SimpleNamespace(modal=False, side_panel=None)
+    game.chat = None
+    game.aim_angle = None
+    game.pending_action = "tool"
+    game.closed = False
+    game.net = SimpleNamespace(send=lambda **message: commands.append(message))
+
+    game.handle_key(SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_q, unicode="q", mod=0,
+    ))
+
+    assert game.pending_action == "tool"
+    assert game.closed is False
+    assert commands == []
+
+
+def test_pixel_pending_action_survives_unrelated_shortcut():
+    commands = []
+    game = object.__new__(PixelGame)
+    game.ui = SimpleNamespace(
+        modal=False, side_panel=None,
+        open_inventory=lambda: None, open_crafting=lambda: None,
+        open_skills=lambda: None, open_livestock=lambda: None,
+        open_interaction=lambda: None,
+    )
+    game.chat = None
+    game.aim_angle = None
+    game.pending_action = "tool"
+    game.net = SimpleNamespace(send=lambda **message: commands.append(message))
+
+    game.handle_key(SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_p, unicode="p", mod=0,
+    ))
+
+    assert commands == [{"t": "use", "item": "potion"}]
+    assert game.pending_action == "tool"
+
+
+def test_pixel_action_shortcuts_follow_russian_physical_layout():
+    commands = []
+    game = object.__new__(PixelGame)
+    game.ui = SimpleNamespace(modal=False, side_panel=None)
+    game.chat = None
+    game.aim_angle = None
+    game.pending_action = None
+    game.net = SimpleNamespace(send=lambda **message: commands.append(message))
+
+    game.handle_key(SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_UNKNOWN, unicode="з", mod=0,
+    ))
+
+    assert commands == [{"t": "use", "item": "potion"}]
+
+
+def test_pixel_pending_action_accepts_diagonal_keys_in_both_layouts():
+    for key, char, expected in (
+        (pygame.K_y, "y", (-1, -1)),
+        (pygame.K_n, "н", (-1, -1)),
+        (pygame.K_u, "г", (1, -1)),
+        (pygame.K_b, "и", (-1, 1)),
+        (pygame.K_n, "т", (1, 1)),
+    ):
+        commands = []
+        animations = []
+        game = object.__new__(PixelGame)
+        game.ui = SimpleNamespace(modal=False, side_panel=None)
+        game.chat = None
+        game.aim_angle = None
+        game.pending_action = "tool"
+        game.state = {"me": {"tool": "pickaxe"}}
+        game.net = SimpleNamespace(send=lambda **message: commands.append(message))
+        game._start_action_animation = lambda *args, **kwargs: animations.append(
+            (args, kwargs)
+        )
+
+        game.handle_key(SimpleNamespace(
+            type=pygame.KEYDOWN, key=key, unicode=char, mod=0,
+        ))
+
+        assert commands == [{
+            "t": "tool", "dx": expected[0], "dy": expected[1],
+        }]
+        assert game.pending_action is None
+        assert animations
+
+
+
+
+def test_pixel_modal_shortcuts_follow_russian_layout_and_preserve_f_a_case():
+    sent = []
+    game = SimpleNamespace(
+        state={},
+        send_action=lambda action, **payload: sent.append((action, payload)),
+    )
+    ui = PixelUI(game)
+    ui.modal = {"kind": "livestock", "cursor": 2}
+
+    ui._handle_modal_key(SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_f, unicode="а", mod=0,
+    ))
+    ui._handle_modal_key(SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_f, unicode="А", mod=pygame.KMOD_SHIFT,
+    ))
+    ui._handle_modal_key(SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_a, unicode="Ф", mod=pygame.KMOD_SHIFT,
+    ))
+
+    assert sent == [
+        ("livestock", {"action": "feed", "index": 2}),
+        ("livestock", {"action": "feed_all"}),
+        ("livestock", {"action": "collect_all"}),
+    ]
+
+
+def test_pixel_modal_close_shortcut_works_in_russian_layout():
+    ui = PixelUI(SimpleNamespace(state={}, send_action=lambda *_args, **_kwargs: None))
+    ui.modal = {"kind": "inventory", "cursor": 0}
+
+    ui._handle_modal_key(SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_i, unicode="ш", mod=0,
+    ))
+
+    assert ui.modal is None
+
+
+def test_pixel_hud_hints_are_generated_from_current_hotkey_table():
+    first, second = pygame_hud_controls()
+
+    assert "Shift+F" in first
+    assert "V:" not in first
+    assert "Tab/1/2" in second
+    assert "O:" in second
 
 
 def test_crafting_status_checks_server_snapshot_inventory_and_station_range():
@@ -576,6 +734,23 @@ def test_hjk_movement_repeats_while_key_is_held_and_stops_on_release():
     game.update_held_movement(now=next_move + 1.0)
     assert len(game.net.commands) == 2
     assert game.held_move_keys == {}
+
+
+def test_russian_layout_held_movement_releases_same_sdl_key_that_started_it():
+    game = _held_movement_game()
+    # Pygame can report the layout's logical key symbol (C) while unicode
+    # identifies the physical W key under the Russian layout.
+    game.handle_key(SimpleNamespace(
+        key=pygame.K_c, unicode="ц", mod=0,
+    ))
+
+    assert game.net.commands == [{"t": "move", "dx": 0, "dy": -1}]
+    assert game.held_move_keys == {pygame.K_c: (0, -1)}
+
+    game.handle_key_up(SimpleNamespace(key=pygame.K_c, unicode=""))
+    assert game.held_move_keys == {}
+    game.update_held_movement(now=game.next_move_at + 1.0)
+    assert len(game.net.commands) == 1
 
 
 def test_held_movement_uses_latest_direction_and_restores_previous_on_keyup():

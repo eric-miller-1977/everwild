@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pygame
 
+from keymap import HOTKEYS, direction_for_char, normalize_pygame_event
+
 _UI_DIR = Path(__file__).resolve().parent / "client_ui"
 if str(_UI_DIR) not in sys.path:
     sys.path.insert(0, str(_UI_DIR))
@@ -366,28 +368,21 @@ class PixelUI:
                 )
 
     def _direction(self, event):
-        key = event.key
-        mapping = {
+        arrow_directions = {
             pygame.K_UP: (0, -1), pygame.K_DOWN: (0, 1),
             pygame.K_LEFT: (-1, 0), pygame.K_RIGHT: (1, 0),
             pygame.K_HOME: (-1, -1), pygame.K_PAGEUP: (1, -1),
             pygame.K_END: (-1, 1), pygame.K_PAGEDOWN: (1, 1),
-            pygame.K_y: (-1, -1), pygame.K_u: (1, -1),
-            pygame.K_b: (-1, 1), pygame.K_n: (1, 1),
         }
-        if key in mapping:
-            return mapping[key]
-        char = (event.unicode or "").lower()
-        return {
-            "w": (0, -1), "k": (0, -1), "ц": (0, -1),
-            "s": (0, 1), "j": (0, 1), "ы": (0, 1),
-            "a": (-1, 0), "h": (-1, 0), "ф": (-1, 0),
-            "d": (1, 0), "l": (1, 0), "в": (1, 0),
-            "y": (-1, -1), "й": (-1, -1),
-            "u": (1, -1), "г": (1, -1),
-            "b": (-1, 1), "и": (-1, 1),
-            "n": (1, 1), "т": (1, 1),
-        }.get(char)
+        if event.key in arrow_directions:
+            return arrow_directions[event.key]
+        char = getattr(event, "unicode", "") or ""
+        direction = direction_for_char(char, include_diagonals=True)
+        if direction is not None:
+            return direction
+        return direction_for_char(
+            pygame.key.name(event.key), include_diagonals=True,
+        )
 
     def _skill_action(self, index):
         skills = list(SKILLS.items())
@@ -544,7 +539,7 @@ class PixelUI:
     def _handle_modal_key(self, event):
         modal = self.modal
         kind = modal["kind"]
-        key, char = event.key, event.unicode or ""
+        key, char = normalize_pygame_event(event, pygame.key.key_code)
         lower = char.lower()
         if kind == "journal":
             if key == pygame.K_ESCAPE or lower == "q":
@@ -574,9 +569,9 @@ class PixelUI:
                 self._pause_action(actions[modal.get("cursor", 0) % len(actions)])
             return True
         close_shortcuts = {
-            "inventory": {"i"},
-            "crafting": {"c"},
-            "skills": {"b"},
+            "inventory": {HOTKEYS["inventory"].lower()},
+            "crafting": {HOTKEYS["crafting"].lower()},
+            "skills": {HOTKEYS["skills"].lower()},
         }
         if (key == pygame.K_ESCAPE or lower == "q"
                 or lower in close_shortcuts.get(kind, set())):
