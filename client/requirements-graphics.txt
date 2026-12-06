@@ -1,0 +1,2 @@
+# Optional dependency for the experimental graphical client.
+pygame>=2.5
