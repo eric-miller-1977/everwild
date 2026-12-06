@@ -89,13 +89,20 @@ def _make_city_terrain():
         for column, (x0, x1) in enumerate(blocks):
             if (row, column) in {(0, 2), (2, 2), (2, 3), (3, 2)}:
                 continue
-            slots = (
-                (x0 + 2, y0 + 2, "south"),
-                (x1 - 12, y0 + 2, "south"),
-                (x0 + 2, y1 - 11, "north"),
-                (x1 - 12, y1 - 11, "north"),
+            x_slots = [x0 + 2]
+            if x1 - x0 >= 24:
+                x_slots.append(x1 - 12)
+            y_slots = [(y0 + 2, "north")]
+            if y1 - y0 >= 24:
+                y_slots.append((y1 - 11, "south"))
+            slots = [
+                (bx, by, facing)
+                for by, facing in y_slots
+                for bx in x_slots
+            ]
+            count = min(
+                len(slots), 3 if (row + column) % 3 == 0 else 2,
             )
-            count = 3 if (row + column) % 3 == 0 else 2
             for bx, by, facing in RNG.sample(slots, count):
                 _city_building(
                     grid, bx, by, RNG.randint(8, 11), RNG.randint(7, 9), facing,
@@ -140,11 +147,21 @@ def _populate_city(level):
         and max(abs(x - entry[0]), abs(y - entry[1])) > 12
     ]
     RNG.shuffle(candidates)
+    market_candidates = [
+        position for position in candidates
+        if max(abs(position[0] - WORLD_W // 2),
+               abs(position[1] - WORLD_H // 2)) <= 24
+    ]
+    RNG.shuffle(market_candidates)
 
     def add(name, job, role, *, char="v", shop_category=None, elder=False):
         if not candidates:
             return None
-        x, y = candidates.pop()
+        if shop_category and market_candidates:
+            x, y = market_candidates.pop()
+            candidates.remove((x, y))
+        else:
+            x, y = candidates.pop()
         entity = spawn(x, y, char)
         entity.name = name
         entity.profession = job
