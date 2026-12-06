@@ -87,14 +87,6 @@ def test_crafting_status_rejects_missing_station_or_materials():
 
 
 
-def test_range_line_of_sight_stops_at_opaque_tiles():
-    clear = {(0, 0): 0, (1, 0): 0, (2, 0): 0}
-    blocked = {(0, 0): 0, (1, 0): 1, (2, 0): 0}
-
-    assert PixelGame._has_line_of_sight(clear, 0, 0, 2, 0) is True
-    assert PixelGame._has_line_of_sight(blocked, 0, 0, 2, 0) is False
-
-
 def test_trade_s_and_w_shortcuts_open_sell_and_shop_screens():
     class DummyGame:
         state = {"me": {"inventory": [], "gold": 0}}
@@ -253,3 +245,25 @@ def test_enemy_health_bar_visibility_matches_original_and_selected_target():
     assert PixelGame._should_draw_entity_hp(damaged) is True
     assert PixelGame._should_draw_entity_hp(boss) is True
     assert PixelGame._should_draw_entity_hp(chest) is False
+
+
+
+def test_ranged_aim_preview_stops_before_opaque_tiles():
+    game = object.__new__(PixelGame)
+    state = _aim_test_state("bow", [
+        {"x": 4, "y": 2, "ch": "g", "kind": "enemy",
+         "att": "hostile", "hp": 8},
+    ])
+    rows = list(state["view"]["rows"])
+    row = list(rows[2])
+    row[3] = "b"  # tile id 1: tree, opaque to the original targeting code
+    rows[2] = "".join(row)
+    state["view"]["rows"] = rows
+    game.state = state
+    game.aim_angle = 0
+
+    cells, target, ranged = game._aim_preview()
+
+    assert ranged is True
+    assert target is None
+    assert cells == {(2, 2)}
