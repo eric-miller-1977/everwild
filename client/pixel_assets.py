@@ -72,6 +72,9 @@ def _draw_person(image: pygame.Surface, role: str) -> None:
         "npc_guard": ((83, 109, 139), (48, 64, 88), (171, 184, 194), (45, 41, 39)),
         "npc_elder": ((91, 72, 127), (55, 46, 85), (219, 198, 158), (224, 224, 211)),
         "bandit": ((74, 67, 65), (36, 37, 43), (186, 132, 92), (28, 28, 33)),
+        "bandit_archer": ((102, 91, 67), (48, 47, 42), (193, 143, 99), (39, 34, 30)),
+        "bandit_brute": ((111, 69, 48), (59, 39, 35), (186, 132, 92), (33, 29, 29)),
+        "bandit_chief": ((119, 78, 47), (64, 40, 37), (206, 150, 99), (43, 28, 26)),
         "goblin": ((67, 133, 76), (83, 62, 48), (87, 46, 39), (45, 49, 33)),
         "goblin_king": ((70, 112, 76), (104, 45, 48), (205, 164, 63), (44, 36, 33)),
         "north_hunter": ((111, 145, 157), (54, 83, 99), (215, 195, 164), (62, 69, 70)),
@@ -149,6 +152,26 @@ def _draw_person(image: pygame.Surface, role: str) -> None:
         p((202, 176, 141), 9, 4, 1, 1)
         p((187, 187, 178), 13, 8, 1, 6)  # dagger
         p((112, 78, 49), 12, 12, 3, 2)
+    elif role == "bandit_archer":
+        p((45, 42, 38), 4, 1, 8, 4)
+        p((202, 176, 141), 6, 4, 1, 1)
+        p((202, 176, 141), 9, 4, 1, 1)
+        pygame.draw.arc(image, (122, 80, 48), (10, 5, 6, 10), 4.6, 1.5, 2)
+        pygame.draw.line(image, (215, 196, 145), (13, 6), (13, 14), 1)
+        pygame.draw.line(image, (188, 177, 148), (8, 10), (15, 7), 1)
+    elif role == "bandit_brute":
+        p((52, 39, 35), 3, 1, 10, 5)
+        p((143, 91, 57), 2, 7, 3, 5)
+        p((143, 91, 57), 11, 7, 3, 5)
+        p((194, 174, 145), 13, 7, 2, 7)
+        p((193, 143, 99), 4, 7, 8, 2)
+    elif role == "bandit_chief":
+        p((52, 36, 33), 4, 1, 8, 4)
+        p((205, 164, 82), 4, 1, 8, 2)
+        p((205, 164, 82), 6, 0, 4, 1)
+        p((150, 53, 43), 3, 7, 10, 6)
+        p((226, 189, 104), 6, 9, 4, 3)
+        p((202, 176, 141), 13, 8, 1, 6)
     elif role == "goblin":
         # Long pointed ears and a broad green head differentiate goblins.
         pygame.draw.polygon(image, (67, 133, 76), [(5, 4), (1, 2), (3, 7)])
@@ -936,7 +959,8 @@ def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surfac
 
     if kind in ("player", *NPC_SPRITES.values(), "npc_resident",
                 "npc_farmer", "npc_herder", "npc_trader", "npc_guard",
-                "entity_b", "entity_g", "entity_G", "entity_A"):
+                "entity_b", "entity_g", "entity_G", "entity_A",
+                "entity_I", "entity_U", "entity_H"):
         role = {
             "player": "player",
             "npc_resident": "npc_resident",
@@ -952,6 +976,9 @@ def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surfac
             "npc_swamp_herbalist": "swamp_herbalist",
             "npc_swamp_fisher": "swamp_fisher",
             "entity_A": "bandit",
+            "entity_I": "bandit_archer",
+            "entity_U": "bandit_brute",
+            "entity_H": "bandit_chief",
             "entity_b": "bandit",
             "entity_g": "goblin",
             "entity_G": "goblin_king",
