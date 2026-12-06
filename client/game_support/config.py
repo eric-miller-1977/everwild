@@ -18,8 +18,8 @@ def setup_locale():
                 continue
 
 
-WORLD_W, WORLD_H = 240, 120
-DUNGEON_W, DUNGEON_H = 70, 40
+WORLD_W, WORLD_H = 240, 240
+DUNGEON_W, DUNGEON_H = 75, 75
 DUNGEON_DEPTH = 3
 SIGHT = 8
 VIEW_WORLD = 22

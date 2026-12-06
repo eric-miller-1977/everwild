@@ -5,8 +5,12 @@ import sys
 GAME_DIR = Path(__file__).resolve().parents[1] / "server" / "game"
 sys.path.insert(0, str(GAME_DIR))
 
-from config import DOOR, FLOOR, GRASS, HOUSE, RNG, ROAD  # noqa: E402
-from worldgen import build_village  # noqa: E402
+from config import (  # noqa: E402
+    DOOR, FLOOR, GRASS, HOUSE, RNG, ROAD,
+    WORLD_W, WORLD_H, DUNGEON_W, DUNGEON_H, DUNGEON_DEPTH,
+)
+from dungeon import generate_dungeon  # noqa: E402
+from worldgen import build_village, generate_world  # noqa: E402
 
 
 def test_village_houses_never_overwrite_existing_roads():
@@ -34,3 +38,28 @@ def test_village_houses_never_overwrite_existing_roads():
         for row in grid
         for tile in row
     )
+
+
+
+def test_generated_surface_is_square_and_uses_expanded_dimensions():
+    previous_rng_state = RNG.getstate()
+    try:
+        RNG.seed(20261206)
+        world = generate_world()
+    finally:
+        RNG.setstate(previous_rng_state)
+
+    assert WORLD_W == WORLD_H == 240
+    assert (world.w, world.h) == (WORLD_W, WORLD_H)
+
+
+def test_generated_dungeon_floors_are_square_and_use_expanded_dimensions():
+    previous_rng_state = RNG.getstate()
+    try:
+        for depth in range(1, DUNGEON_DEPTH + 1):
+            RNG.seed(20261206 + depth)
+            dungeon = generate_dungeon(depth)
+            assert DUNGEON_W == DUNGEON_H == 75
+            assert (dungeon.w, dungeon.h) == (DUNGEON_W, DUNGEON_H)
+    finally:
+        RNG.setstate(previous_rng_state)

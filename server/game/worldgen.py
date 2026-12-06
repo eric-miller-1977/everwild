@@ -7,7 +7,8 @@ from mechanics import reachable_from
 
 def make_biomes():
     seeds = []
-    cols, rows = 6, 3
+    # Six-by-six biome regions keep the square world varied in both axes.
+    cols, rows = 6, 6
     for gy in range(rows):
         for gx in range(cols):
             x = int((gx + 0.2 + 0.6 * RNG.random()) * WORLD_W / cols)
