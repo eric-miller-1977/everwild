@@ -30,17 +30,18 @@ SELL_PRICES = game_data.SELL_PRICES
 KIND_NAMES = game_data.KIND_NAMES
 SHOP_KEYS = "123456789abcdefghijklmnoprstuvxyz"
 
-BG = (22, 27, 34)
-PANEL = (34, 41, 51)
-PANEL_ALT = (42, 51, 62)
-BORDER = (78, 91, 105)
-TEXT = (235, 234, 222)
-MUTED = (164, 174, 183)
-ACCENT = (232, 190, 104)
-GOOD = (126, 193, 123)
-WARN = (228, 163, 91)
-BAD = (220, 112, 105)
-BLUE = (119, 171, 218)
+# A warm woodland palette: deep forest shadows, walnut panels and parchment text.
+BG = (36, 43, 35)
+PANEL = (61, 49, 38)
+PANEL_ALT = (83, 66, 46)
+BORDER = (163, 126, 72)
+TEXT = (247, 234, 202)
+MUTED = (190, 177, 145)
+ACCENT = (241, 190, 91)
+GOOD = (145, 190, 105)
+WARN = (224, 165, 87)
+BAD = (206, 105, 83)
+BLUE = (123, 180, 190)
 
 
 def _name(item_id: str) -> str:
@@ -582,8 +583,16 @@ class PixelUI:
         shade = pygame.Surface(surface.get_size(), pygame.SRCALPHA)
         shade.fill((0, 0, 0, 135))
         surface.blit(shade, (0, 0))
-        pygame.draw.rect(surface, PANEL, rect, border_radius=14)
-        pygame.draw.rect(surface, BORDER, rect, 2, border_radius=14)
+        shadow = rect.move(5, 6)
+        pygame.draw.rect(surface, (17, 23, 20), shadow, border_radius=14)
+        pygame.draw.rect(surface, PANEL, rect, border_radius=12)
+        pygame.draw.rect(surface, BORDER, rect, 3, border_radius=12)
+        inner = rect.inflate(-10, -10)
+        pygame.draw.rect(surface, (112, 83, 52), inner, 1, border_radius=8)
+        pygame.draw.line(
+            surface, (190, 149, 83),
+            (rect.x + 18, rect.y + 51), (rect.right - 18, rect.y + 51), 2,
+        )
         self._text(surface, title, rect.x + 24, rect.y + 18,
                    color=ACCENT, font=self.game.font)
         self.hitboxes = [(pygame.Rect(rect.right - 42, rect.y + 12, 28, 28), "close", None)]
@@ -603,7 +612,12 @@ class PixelUI:
             surface.blit(rendered, (x, y + i * (font.get_linesize() + 2)))
 
     def _button(self, surface, label, rect, action, payload=None, color=PANEL_ALT):
+        pygame.draw.rect(surface, (45, 39, 31), rect.move(0, 2), border_radius=7)
         pygame.draw.rect(surface, color, rect, border_radius=7)
+        pygame.draw.line(
+            surface, (151, 117, 71),
+            (rect.x + 5, rect.y + 2), (rect.right - 5, rect.y + 2), 1,
+        )
         pygame.draw.rect(surface, BORDER, rect, 1, border_radius=7)
         rendered = self.game.small_font.render(label, True, TEXT)
         surface.blit(rendered, rendered.get_rect(center=rect.center))
