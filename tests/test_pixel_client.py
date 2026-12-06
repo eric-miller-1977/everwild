@@ -26,10 +26,10 @@ def test_pixel_map_decoder_preserves_coordinates_and_fog_state():
     _level, cells = PixelGame._map_data(state)
 
     assert cells == [
-        (7, 9, 0, True),
-        (8, 9, 1, False),
-        (8, 10, 2, True),
-        (9, 10, 3, False),
+        (7, 9, 0, "visible"),
+        (8, 9, 1, "remembered"),
+        (8, 10, 2, "visible"),
+        (9, 10, 3, "remembered"),
     ]
 
 
@@ -1266,3 +1266,94 @@ def test_backpack_shows_miscellaneous_tab_only_when_needed(monkeypatch):
     assert "other" not in {
         category for category, _label, _count in normal_ui._inventory_tabs()
     }
+
+
+
+def _fog_render_game():
+    game = object.__new__(PixelGame)
+    game.viewport_tiles_w = 5
+    game.viewport_tiles_h = 1
+    tile = pygame.Surface((28, 28))
+    tile.fill((120, 140, 160))
+    game._sprite = lambda *args, **kwargs: tile
+    game._movement_frame = lambda *args, **kwargs: 0
+    game._draw_entity_health_bars = lambda *args, **kwargs: None
+    game._draw_world_overlays = lambda *args, **kwargs: None
+    game._draw_player_feedback = lambda *args, **kwargs: None
+    return game
+
+
+def _fog_state(*, level_name="Field", x0=0, player_x=1, rows=("aaaa",)):
+    return {
+        "level": {
+            "name": level_name, "depth": 0, "w": 10, "h": 1,
+            "structures": [],
+        },
+        "view": {"x0": x0, "y0": 0, "rows": list(rows)},
+        "me": {"x": player_x, "y": 0},
+        "entities": [],
+        "players": [],
+        "crops": [],
+        "day": {"phase": "day"},
+    }
+
+
+def test_draw_map_remembers_explored_tiles_outside_the_current_server_view():
+    game = _fog_render_game()
+    surface = pygame.Surface((5 * 28, 40))
+
+    # At x=6 the server sends the five-cell window x=4..8.
+    game.draw_map(
+        surface,
+        _fog_state(x0=4, player_x=6, rows=("aaaaa",)),
+    )
+    assert (4, 0) in game.seen
+    explored_pixel = surface.get_at((10, 22))[:3]
+    assert explored_pixel == (120, 140, 160)
+
+    # At x=1 the server window shrinks against the left edge to x=0..3.
+    # The previously explored x=4 tile is outside view.rows, but still inside
+    # the Pygame viewport and must be shown as dimmed memory.
+    game.draw_map(
+        surface,
+        _fog_state(x0=0, player_x=1, rows=("aaaa",)),
+    )
+    remembered_pixel = surface.get_at((4 * 28 + 10, 22))[:3]
+
+    assert remembered_pixel != (120, 140, 160)
+    assert remembered_pixel != (35, 51, 40)
+    assert all(after < before for after, before in zip(
+        remembered_pixel, (120, 140, 160)
+    ))
+
+
+def test_draw_map_clears_exploration_memory_when_level_changes():
+    game = _fog_render_game()
+    surface = pygame.Surface((5 * 28, 40))
+
+    game.draw_map(
+        surface,
+        _fog_state(x0=4, player_x=6, rows=("aaaaa",)),
+    )
+    assert (4, 0) in game.seen
+
+    game.draw_map(
+        surface,
+        _fog_state(level_name="Cave", x0=0, player_x=1, rows=("aaaa",)),
+    )
+
+    assert (4, 0) not in game.seen
+    assert surface.get_at((4 * 28 + 10, 22))[:3] == (35, 51, 40)
+
+
+def test_draw_map_leaves_never_seen_tiles_as_map_background():
+    game = _fog_render_game()
+    surface = pygame.Surface((5 * 28, 40))
+
+    game.draw_map(
+        surface,
+        _fog_state(x0=0, player_x=0, rows=("a  ",)),
+    )
+
+    assert surface.get_at((28 + 10, 22))[:3] == (35, 51, 40)
+    assert (1, 0) not in game.seen
