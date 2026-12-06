@@ -263,13 +263,6 @@ class PixelGame:
             px, py = self._cell_screen_pos(player_x, player_y, x0, y0, offset_x, offset_y)
             surface.blit(self._sprite("player"), (px, py))
 
-        # The original renderer places compact HP bars in the cell above a
-        # damaged creature (and always above bosses). While aiming, the selected
-        # target's bar is also shown at full health so the preview has feedback.
-        self._draw_entity_health_bars(
-            surface, state, x0, y0, offset_x, offset_y,
-        )
-
         phase = (state.get("day") or {}).get("phase", "day")
         if phase in ("dusk", "night", "dawn"):
             alpha = {"dusk": 28, "night": 72, "dawn": 42}[phase]
