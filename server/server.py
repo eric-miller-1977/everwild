@@ -931,9 +931,11 @@ class GameServer:
     def act_dialogue(self, s, msg):
         """Advance or close the active dialogue; choices are validated server-side."""
         npc = s.dialogue_npc
+        # Proximity is required to start the conversation, but not to keep
+        # it alive: villagers continue their schedules and may take a step
+        # after the dialogue opens but before the player's first response.
         if (s.dialogue_id is None or npc is None or npc.hp <= 0
-                or npc not in s.level.entities
-                or max(abs(npc.x - s.player.x), abs(npc.y - s.player.y)) > 1):
+                or npc not in s.level.entities):
             s.dialogue_id = s.dialogue_node = s.dialogue_npc = None
             s.send({'t': 'dialog_end', 'reason': 'conversation_unavailable'})
             return
