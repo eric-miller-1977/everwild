@@ -84,3 +84,79 @@ def test_crafting_status_rejects_missing_station_or_materials():
     assert station_status.startswith("Нужна станция:")
     assert material_allowed is False
     assert material_status.startswith("Не хватает:")
+
+
+
+def test_range_line_of_sight_stops_at_opaque_tiles():
+    clear = {(0, 0): 0, (1, 0): 0, (2, 0): 0}
+    blocked = {(0, 0): 0, (1, 0): 1, (2, 0): 0}
+
+    assert PixelGame._has_line_of_sight(clear, 0, 0, 2, 0) is True
+    assert PixelGame._has_line_of_sight(blocked, 0, 0, 2, 0) is False
+
+
+def test_trade_s_and_w_shortcuts_open_sell_and_shop_screens():
+    class DummyGame:
+        state = {"me": {"inventory": [], "gold": 0}}
+
+        def __init__(self):
+            self.actions = []
+
+        def send_action(self, kind, **payload):
+            self.actions.append((kind, payload))
+
+    game = DummyGame()
+    ui = PixelUI(game)
+    ui.push("trade", name="Торговец")
+
+    ui.handle_key(SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_s, unicode="s", mod=0,
+    ))
+    assert ui.modal["kind"] == "sell"
+
+    ui.close()
+    ui.push("trade", name="Торговец")
+    ui.handle_key(SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_w, unicode="w", mod=0,
+    ))
+    assert ui.modal["kind"] == "shop"
+
+
+def test_original_modal_close_shortcuts_are_preserved():
+    game = SimpleNamespace(state=None, send_action=lambda *args, **kwargs: None)
+    ui = PixelUI(game)
+    event = lambda key, char: SimpleNamespace(
+        type=pygame.KEYDOWN, key=key, unicode=char, mod=0,
+    )
+
+    for kind, key, char in (
+        ("inventory", pygame.K_i, "i"),
+        ("crafting", pygame.K_c, "c"),
+        ("skills", pygame.K_b, "b"),
+    ):
+        ui.open(kind)
+        ui.handle_key(event(key, char))
+        assert ui.modal is None
+
+
+def test_elder_dialogue_can_open_and_return_from_village_overview():
+    class DummyGame:
+        state = {"me": {"inventory": [], "gold": 0}}
+
+        def __init__(self):
+            self.actions = []
+
+        def send_action(self, kind, **payload):
+            self.actions.append((kind, payload))
+
+    game = DummyGame()
+    ui = PixelUI(game)
+    ui.push("dialogue", event={"dialogue_id": "elder", "choices": []})
+    ui.handle_key(SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_v, unicode="v", mod=0,
+    ))
+
+    assert ui.modal["kind"] == "village"
+    assert game.actions == [("village", {})]
+    ui.close()
+    assert ui.modal["kind"] == "dialogue"
