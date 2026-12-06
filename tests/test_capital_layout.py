@@ -64,6 +64,22 @@ def test_validator_detects_disconnected_market_aisle(monkeypatch):
     assert any("customer access is disconnected" in error for error in errors)
 
 
+def test_validator_detects_incomplete_fountain_footprint(monkeypatch):
+    broken_fountain = capital_layout.FOUNTAIN_BLOCKED_CELLS - {
+        capital_layout.Cell(
+            capital_layout.FOUNTAIN_BOUNDS.left,
+            capital_layout.FOUNTAIN_BOUNDS.top,
+        ),
+    }
+    monkeypatch.setattr(
+        capital_layout, "FOUNTAIN_BLOCKED_CELLS", broken_fountain,
+    )
+
+    errors = validate_capital_layout()
+
+    assert any("fountain blocked footprint differs" in error for error in errors)
+
+
 def test_static_capital_layout_is_valid():
     assert validate_capital_layout() == ()
 
