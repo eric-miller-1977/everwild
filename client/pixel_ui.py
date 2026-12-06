@@ -125,7 +125,11 @@ class PixelUI:
             if packet.get("kind") == "trader":
                 if self.active_entity:
                     self.active_npc = self.active_entity
-                self.push("trade", name=packet.get("name", "Торговец"))
+                self.push(
+                    "trade", name=packet.get("name", "Торговец"),
+                    specialty=packet.get("specialty"),
+                    shop_category=packet.get("shop_category", "general"),
+                )
             else:
                 self.dialog_event = packet
                 if self.modal and self.modal["kind"] == "dialogue":
@@ -146,7 +150,10 @@ class PixelUI:
             else:
                 self.push("entity", entity={}, info=packet)
         elif kind == "shop":
-            self.push("shop", offers=packet.get("items", []))
+            self.push(
+                "shop", title=packet.get("title", "Магазин"),
+                offers=packet.get("items", []),
+            )
 
     def toggle_side_panel(self, tab=None):
         """Show statistics or quests without blocking movement."""
@@ -386,6 +393,8 @@ class PixelUI:
                 self.send("skill", id=skill_id)
 
     def _trade_action(self, action, **payload):
+        if self.active_npc and self.active_npc.get("id"):
+            payload.setdefault("npc_id", self.active_npc["id"])
         self.send("trade", action=action, **payload)
 
     def _buy_livestock(self, species):
@@ -1130,11 +1139,16 @@ class PixelUI:
                                pygame.Rect(left, top + height - 48, 230, 32))
 
     def _draw_trade(self, surface, modal, left, top, width, height, row_h, me):
-        self._text(surface, f"Торговец: {modal.get('name', 'Житель')}", left, top,
-                   color=ACCENT, font=self.game.font)
-        self._text(surface,
-                   f"Золото: {me.get('gold', 0)} · Оружие +{me.get('weapon_bonus', 0)} · Доспех +{me.get('armor_bonus', 0)}",
-                   left, top + 38, color=MUTED)
+        title = modal.get("specialty") or "Торговец"
+        self._text(
+            surface, f"{title}: {modal.get('name', 'Житель')}", left, top,
+            color=ACCENT, font=self.game.font,
+        )
+        self._text(
+            surface,
+            f"Золото: {me.get('gold', 0)} · Оружие +{me.get('weapon_bonus', 0)} · Доспех +{me.get('armor_bonus', 0)}",
+            left, top + 38, color=MUTED,
+        )
         rows = [
             ("1. Зелье лечения (+12 HP) · 15 золота", "", ""),
             ("2. Улучшить оружие · +1 к урону", "", ""),
@@ -1177,6 +1191,10 @@ class PixelUI:
         )
 
     def _draw_shop(self, surface, modal, left, top, width, height, row_h, counts):
+        self._text(
+            surface, modal.get("title", "Магазин"), left, top,
+            color=ACCENT, font=self.game.font, max_width=width - 16,
+        )
         offers = modal.get("offers")
         if offers is None:
             village = (self.active_npc or {}).get("village", 0)
@@ -1190,7 +1208,7 @@ class PixelUI:
         rows = [(f"{item.get('name', item.get('id'))}  · {item.get('price')} зол.",
                  f"Уже есть: {counts.get(item.get('id'), 0)}", "")
                 for item in offers]
-        self._draw_rows(surface, rows, left, top, width, height - 92, row_h, modal)
+        self._draw_rows(surface, rows, left, top + 32, width, height - 124, row_h, modal)
         self._draw_control(
             surface, "Enter: купить выбранный предмет",
             pygame.Rect(left, top + height - 62, 300, 32),
@@ -1208,8 +1226,12 @@ class PixelUI:
             f"Здоровье: {info.get('hp', entity.get('hp', 0))}/{info.get('maxhp', entity.get('maxhp', 1))}",
             f"Отношение: {relation_name}",
         ]
-        if info.get("job") or entity.get("job"):
-            lines.append(f"Профессия: {info.get('job') or entity.get('job')}")
+        profession_name = (
+            info.get("profession_name") or entity.get("profession_name")
+            or info.get("job") or entity.get("job")
+        )
+        if profession_name:
+            lines.append(f"Профессия: {profession_name}")
         if info.get("task") or entity.get("current_task"):
             lines.append(f"Сейчас: {info.get('task') or entity.get('current_task')}")
         if info.get("cargo") or entity.get("cargo"):
