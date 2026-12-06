@@ -156,6 +156,10 @@ def _add_interior_rooms(grid, building, entry):
     def paint_partition(axis, line, start, end, opening):
         for value in range(start, end + 1):
             cell = (line, value) if axis == "vertical" else (value, line)
+            # Authored NPC and interaction cells are sacred: never turn them
+            # into walls or door tiles. A protected opening remains walkable.
+            if cell in set(building.get("protected_cells", ())):
+                continue
             grid[cell[1]][cell[0]] = DOOR if value == opening else HOUSE
             if value == opening:
                 doors.append(cell)
