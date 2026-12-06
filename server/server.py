@@ -931,9 +931,8 @@ class GameServer:
     def act_dialogue(self, s, msg):
         """Advance or close the active dialogue; choices are validated server-side."""
         npc = s.dialogue_npc
-        # Proximity is required to start the conversation, but not to keep
-        # it alive: villagers continue their schedules and may take a step
-        # after the dialogue opens but before the player's first response.
+        # Proximity is required to start a conversation. While it is active,
+        # update_villagers keeps this NPC in place until every player finishes.
         if (s.dialogue_id is None or npc is None or npc.hp <= 0
                 or npc not in s.level.entities):
             s.dialogue_id = s.dialogue_node = s.dialogue_npc = None
@@ -1200,6 +1199,16 @@ class GameServer:
             (s.player.x, s.player.y)
             for s in self.sessions.values()
             if s.level is self.world and s.player.hp > 0
+        }
+        # Freeze each resident referenced by at least one active conversation.
+        # Deriving this from all sessions avoids releasing an NPC while another
+        # player is still talking to them.
+        sh['dialogue_npc_ids'] = {
+            id(session.dialogue_npc)
+            for session in self.sessions.values()
+            if session.dialogue_id is not None
+            and session.dialogue_npc is not None
+            and session.level is self.world
         }
         try:
             for name, callback, args in (
