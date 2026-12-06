@@ -713,6 +713,12 @@ class GameServer:
         else:
             return False
 
+        # Some staircase tiles can be present where no transition is possible
+        # (for example, an up-stair tile on the surface). Do not relocate the
+        # player unless the level actually changed.
+        if s.level is level:
+            return True
+
         player.x, player.y = self.free_cell_near(
             s.level, player.x, player.y, exclude=s,
         )
@@ -848,11 +854,7 @@ class GameServer:
                 s.say(message)
 
     def act_interact(self, s, msg):
-        """Лестницы, сундуки; у жителей — их описание. Торговля — отдельные команды."""
-        p, lvl = s.player, s.level
-        tile = lvl.grid[p.y][p.x]
-        if self._use_stairs(s, tile):
-            return
+        """Interact with nearby entities; stairs activate when entered."""
         near = self.adjacent_entities(s)
         if not near:
             s.say('Рядом нет объектов или существ для взаимодействия.')
