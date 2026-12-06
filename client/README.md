@@ -78,3 +78,19 @@ python3 client.py 192.168.1.10 7777 --name Player1 --ui-dir /path/to/client_ui
 При добавлении предметов, культур, рецептов или навыков в серверную игру проверь, нужно ли синхронизировать соответствующие справочники в `client/client_ui/data.py`: оригинальные экраны используют их для названий и описаний.
 
 Описание сетевого обмена находится в [PROTOCOL.md](PROTOCOL.md).
+
+## Experimental graphical client (Pygame)
+
+The original curses client remains unchanged. To try the optional pixel-art
+prototype, install its separate dependency set and start the same game server:
+
+```bash
+python3 -m pip install -r requirements-graphics.txt
+python3 pixel_client.py 127.0.0.1 7777 --name PixelPlayer
+```
+
+The prototype uses the existing v3 network protocol and server-authoritative
+movement/world state. It currently provides a camera-following tile map,
+original placeholder pixel sprites, basic character/NPC/station rendering,
+a compact status HUD, and keyboard movement/actions. It is intentionally
+separate from the curses client while the graphical UI is developed.
