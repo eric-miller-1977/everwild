@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -243,6 +244,10 @@ def _aim_input_game(state):
     game.aim_angle = None
     game.pending_action = None
     game.chat = None
+    game.auto_attack = None
+    game.name = "TestPlayer"
+    game.request_seq = 0
+    game.closed = False
     game.ui = SimpleNamespace(modal=None)
     game.net = DummyNetwork()
     return game
@@ -254,16 +259,21 @@ def _press_f(game):
     ))
 
 
-def test_f_enters_aim_mode_only_when_hostile_is_inside_attack_range():
-    game = _aim_input_game(_aim_test_state("sword", [
-        {"x": 2, "y": 1, "ch": "g", "kind": "enemy",
-         "att": "hostile", "hp": 8},
-    ]))
+def test_f_locks_the_selected_hostile_and_attacks_immediately():
+    state = _aim_test_state("sword", [
+        {"id": "enemy:g:Training Goblin:2:1",
+         "x": 2, "y": 1, "ch": "g", "name": "Training Goblin",
+         "kind": "enemy", "att": "hostile", "hp": 8},
+    ])
+    game = _aim_input_game(state)
 
     _press_f(game)
 
     assert game.aim_angle is None
-    assert game.net.commands == [{"t": "attack", "angle": 315.0}]
+    assert game.auto_attack["target_id"] == "enemy:g:Training Goblin:2:1"
+    assert game.net.commands == [{
+        "t": "attack", "angle": 315.0, "req_id": "TestPlayer:1",
+    }]
 
 
 @pytest.mark.parametrize(
@@ -612,6 +622,131 @@ def test_player_feedback_draws_equipment_and_expires_action_animation():
         20, 20, now=1.50,
     )
     assert game.action_animation is None
+
+
+
+def test_auto_attack_repeats_after_server_ack_and_keeps_the_locked_target():
+    state = _aim_test_state("sword", [
+        {"id": "enemy:g:TargetA:2:1", "x": 2, "y": 1,
+         "ch": "g", "name": "TargetA", "kind": "enemy",
+         "att": "hostile", "hp": 8},
+        {"id": "enemy:g:TargetB:4:2", "x": 4, "y": 2,
+         "ch": "g", "name": "TargetB", "kind": "enemy",
+         "att": "hostile", "hp": 8},
+    ])
+    game = _aim_input_game(state)
+
+    assert game._start_auto_attack(now=10.0) is True
+    assert game.net.commands[0]["angle"] == 315.0
+    assert game.auto_attack["target_id"] == "enemy:g:TargetA:2:1"
+
+    # No second command before the server cooldown window.
+    game.auto_attack["pending_req_id"] = None  # simulate server ACK
+    game.update_auto_attack(now=10.49)
+    assert len(game.net.commands) == 1
+
+    # The lock survives a moving target and adjusts the angle, but never
+    # jumps to the nearer/other hostile.
+    moved_state = {
+        **state,
+        "entities": [
+            {**state["entities"][0], "x": 2, "y": 2, "hp": 5},
+            state["entities"][1],
+        ],
+    }
+    game.state = moved_state
+    game._targeting_source = None
+    game.update_auto_attack(now=10.51)
+    assert len(game.net.commands) == 2
+    assert game.net.commands[-1]["angle"] == 0.0
+    assert game.auto_attack["target_id"] == "enemy:g:TargetA:2:1"
+
+
+def test_auto_attack_stops_when_locked_target_dies_or_disappears():
+    state = _aim_test_state("sword", [
+        {"id": "enemy:g:TargetA:2:1", "x": 2, "y": 1,
+         "ch": "g", "name": "TargetA", "kind": "enemy",
+         "att": "hostile", "hp": 8},
+    ])
+    game = _aim_input_game(state)
+    assert game._start_auto_attack(now=20.0) is True
+    game.auto_attack["pending_req_id"] = None
+
+    game.state = {**state, "entities": []}
+    game._targeting_source = None
+    game.update_auto_attack(now=20.6)
+
+    assert game.auto_attack is None
+    assert len(game.net.commands) == 1
+
+
+def test_auto_attack_never_switches_to_another_enemy_when_locked_target_is_blocked():
+    state = _aim_test_state("bow", [
+        {"id": "enemy:g:TargetA:4:2", "x": 4, "y": 2,
+         "ch": "g", "name": "TargetA", "kind": "enemy",
+         "att": "hostile", "hp": 8},
+        {"id": "enemy:g:TargetB:6:2", "x": 6, "y": 2,
+         "ch": "g", "name": "TargetB", "kind": "enemy",
+         "att": "hostile", "hp": 8},
+    ])
+    game = _aim_input_game(state)
+    assert game._start_auto_attack(now=30.0) is True
+    game.auto_attack["pending_req_id"] = None
+
+    rows = list(state["view"]["rows"])
+    row = list(rows[2])
+    row[3] = "b"  # Tree blocks the locked target and everything behind it.
+    rows[2] = "".join(row)
+    game.state = {**state, "view": {**state["view"], "rows": rows}}
+    game._targeting_source = None
+    game.update_auto_attack(now=30.6)
+
+    assert game.auto_attack is None
+    assert len(game.net.commands) == 1
+
+
+def test_pressing_f_again_or_moving_cancels_auto_attack():
+    state = _aim_test_state("sword", [
+        {"id": "enemy:g:TargetA:2:1", "x": 2, "y": 1,
+         "ch": "g", "name": "TargetA", "kind": "enemy",
+         "att": "hostile", "hp": 8},
+    ])
+    game = _aim_input_game(state)
+    _press_f(game)
+    assert game.auto_attack is not None
+
+    _press_f(game)
+    assert game.auto_attack is None
+
+    _press_f(game)
+    assert game.auto_attack is not None
+    game.handle_key(SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_RIGHT, unicode="", mod=0,
+    ))
+    assert game.auto_attack is None
+
+
+def test_auto_attack_waits_for_ack_and_respects_server_cooldown_response():
+    state = _aim_test_state("sword", [
+        {"id": "enemy:g:TargetA:2:1", "x": 2, "y": 1,
+         "ch": "g", "name": "TargetA", "kind": "enemy",
+         "att": "hostile", "hp": 8},
+    ])
+    game = _aim_input_game(state)
+    assert game._start_auto_attack(now=40.0) is True
+    original_count = len(game.net.commands)
+    pending = game.auto_attack["pending_req_id"]
+
+    game.update_auto_attack(now=41.0)
+    assert len(game.net.commands) == original_count
+
+    suppressed = game._handle_auto_attack_error({
+        "req_id": pending, "code": "cooldown", "retry_after": 0.2,
+        "text": "cooldown",
+    })
+    assert suppressed is True
+    assert game.auto_attack["pending_req_id"] is None
+    assert game.auto_attack["next_attack_at"] >= time.monotonic() + 0.19
 
 
 def test_camera_eases_world_scroll_for_single_tile_movement():
