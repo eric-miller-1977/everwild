@@ -1186,6 +1186,8 @@ def test_trade_action_requires_the_exact_adjacent_city_merchant(game, session):
     })
     assert session.player.inventory.count("potion") == before
 
+    session.player.x, session.player.y = food_shop.x - 1, food_shop.y
+    assert food_shop in game.adjacent_entities(session)
     game.act_trade(session, {
         "action": "shop_buy", "item": "potion",
         "npc_id": game.entity_target_id(city, food_shop),
