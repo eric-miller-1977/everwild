@@ -78,7 +78,7 @@
 | `mode` | Режим сессии: `explore` или `combat`; нужен клиентским экранам для запрета взаимодействий во время боя |
 | `combat_turn` | Номер хода текущего боя |
 | `day` | `number` — номер дня, `tick` — тик суток, `phase` — фаза дня |
-| `level` | `name`, `place_name`, `region_id`, `region_name`, `depth`, `dungeon`, `w`, `h`, `view_radius`, `biome`, `villages`, известные игроку `structures`; `region_id` различает родные земли, снежный, пустынный и болотный регионы |
+| `level` | `name`, `place_name`, `region_id`, `region_name`, `depth`, `dungeon`, `w`, `h`, `view_radius`, `biome`, `villages`, известные игроку `structures`; `region_id` различает родные земли, снежный, пустынный, болотный регионы и столицу |
 | `view` | `x0`, `y0` и массив строк `rows` с клетками карты |
 | `entities` | Видимые сущности и NPC; стабильный `id` сохраняется при перемещении существа. У NPC передаются `job`, `profession_name` и, для лавочников, `shop_category`. Для сетевого скота поле `mine` указывает, принадлежит ли животное текущему игроку |
 | `crops` | Известные игроку грядки и их рост |
