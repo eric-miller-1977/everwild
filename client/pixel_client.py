@@ -279,14 +279,16 @@ class PixelGame:
         # smaller than the viewport, center that level instead of exposing void.
         if world_w is not None:
             world_px = max(1, int(world_w)) * TILE_SIZE
-            min_x = min(0.0, (world_px - map_w) / 2)
-            max_x = max(0.0, world_px - map_w)
-            target_x = min(max(target_x, min_x), max_x)
+            if world_px <= map_w:
+                target_x = (world_px - map_w) / 2
+            else:
+                target_x = min(max(target_x, 0.0), world_px - map_w)
         if world_h is not None:
             world_px = max(1, int(world_h)) * TILE_SIZE
-            min_y = min(0.0, (world_px - map_h) / 2)
-            max_y = max(0.0, world_px - map_h)
-            target_y = min(max(target_y, min_y), max_y)
+            if world_px <= map_h:
+                target_y = (world_px - map_h) / 2
+            else:
+                target_y = min(max(target_y, 0.0), world_px - map_h)
 
         viewport_key = (map_w, map_h, world_w, world_h)
         camera = getattr(self, "_camera", None)

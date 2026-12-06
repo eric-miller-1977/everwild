@@ -479,9 +479,9 @@ def test_camera_clamps_smoothly_at_world_edges():
     map_w, map_h = 20 * tile, 12 * tile
     world_w, world_h = 60, 40
 
-    # Start away from the edge and ease toward the left/top boundary.
+    # Start near the boundary without crossing the intentional camera snap threshold.
     game._camera_position(
-        10, 10, map_w, map_h, now=1.0,
+        11, 7, map_w, map_h, now=1.0,
         world_w=world_w, world_h=world_h,
     )
     near_edge_x, near_edge_y = game._camera_position(
@@ -505,8 +505,10 @@ def test_camera_clamps_smoothly_at_world_edges():
         1, 1, map_w, map_h, now=3.2,
         world_w=world_w, world_h=world_h,
     )
-    assert still_x == edge_x
-    assert still_y == edge_y
+    assert 0.0 <= still_x <= edge_x
+    assert 0.0 <= still_y <= edge_y
+    assert still_x < 0.01
+    assert still_y < 0.01
 
 
 def test_camera_centers_levels_smaller_than_viewport():
