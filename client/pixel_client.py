@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Graphical Pygame client for Everwild's v3 network protocol.
+"""Graphical Pygame client for Everwild's v4 network protocol.
 
 The client handles input and presentation; movement, combat, crafting, AI and
 world state remain authoritative on the server.
@@ -34,7 +34,7 @@ from game_support.logic import auto_aim_angle as game_auto_aim_angle
 from game_support.logic import is_ranged as game_is_ranged
 from game_support.logic import reach_ring as game_reach_ring
 
-PROTOCOL_VERSION = 3
+PROTOCOL_VERSION = 4
 TILE_SIZE = 28
 
 # The server enforces a 120 ms movement cooldown; a slightly longer client
