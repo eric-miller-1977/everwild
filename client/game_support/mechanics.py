@@ -1,6 +1,6 @@
 """Client-side display geometry only; world simulation remains on the server."""
 import math
-from config import OPAQUE
+from .config import OPAQUE
 
 def has_los(grid, x0, y0, x1, y1):
     dx, dy = abs(x1-x0), abs(y1-y0)

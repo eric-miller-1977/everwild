@@ -6,18 +6,13 @@ This module owns presentation and input only; it does not simulate gameplay.
 from __future__ import annotations
 
 import math
-import sys
 import textwrap
-from pathlib import Path
 
 import pygame
 
 from keymap import HOTKEYS, direction_for_char, normalize_pygame_event
 
-_UI_DIR = Path(__file__).resolve().parent / "client_ui"
-if str(_UI_DIR) not in sys.path:
-    sys.path.insert(0, str(_UI_DIR))
-import data as game_data
+from game_support import data as game_data
 
 ITEMS = game_data.ITEMS
 CROPS = game_data.CROPS
@@ -78,7 +73,7 @@ def _stack_map(me: dict) -> dict[str, int]:
 
 
 class PixelUI:
-    """Mouse/keyboard modal UI that mirrors the curses client's core screens."""
+    """Mouse/keyboard modal UI for the Pygame client."""
 
     def __init__(self, game):
         self.game = game

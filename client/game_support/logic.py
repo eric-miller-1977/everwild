@@ -1,6 +1,6 @@
 """Client-only targeting preview helpers. Actual combat is server-authoritative."""
-from data import ITEMS
-from mechanics import (angle_of, has_los, in_reach, melee_cells, melee_target,
+from .data import ITEMS
+from .mechanics import (angle_of, has_los, in_reach, melee_cells, melee_target,
                        ray_path, ring_cells)
 
 def weapon_info(player): return ITEMS.get(getattr(player,'equipped_weapon',None), {})
