@@ -30,6 +30,22 @@ SELL_PRICES = game_data.SELL_PRICES
 KIND_NAMES = game_data.KIND_NAMES
 SHOP_KEYS = "123456789abcdefghijklmnoprstuvxyz"
 
+# Ammo items are identified from weapon definitions instead of duplicating
+# the bow/crossbow/throwing-weapon mapping in the UI.
+AMMO_ITEM_IDS = frozenset(
+    info.get("ammo") for info in ITEMS.values()
+    if info.get("kind") == "weapon" and info.get("ammo")
+)
+INVENTORY_CATEGORY_LABELS = (
+    ("all", "Все"),
+    ("weapon", "Оружие"),
+    ("tool", "Инструменты"),
+    ("food", "Еда"),
+    ("material", "Материалы"),
+    ("ammo", "Боеприпасы"),
+    ("other", "Прочее"),
+)
+
 # A warm woodland palette: deep forest shadows, walnut panels and parchment text.
 BG = (36, 43, 35)
 PANEL = (61, 49, 38)
@@ -137,7 +153,7 @@ class PixelUI:
             self.push("shop", offers=packet.get("items", []))
 
     def open_inventory(self):
-        self.open("inventory")
+        self.open("inventory", inventory_category="all")
 
     def open_crafting(self):
         self.open("crafting", tab="recipes", placing=False, message="")
@@ -193,8 +209,67 @@ class PixelUI:
         return [(key, count) for key, count in counts.items()
                 if key in ITEMS and count > 0 and key != "gold"]
 
+    @staticmethod
+    def _inventory_category_for_item(item_id):
+        info = ITEMS.get(item_id, {})
+        if item_id in AMMO_ITEM_IDS:
+            return "ammo"
+        return {
+            "weapon": "weapon",
+            "tool": "tool",
+            "consumable": "food",
+            "material": "material",
+        }.get(info.get("kind"), "other")
+
+    def _inventory_tabs(self):
+        stacks = self._items()
+        counts = {category: 0 for category, _label in INVENTORY_CATEGORY_LABELS}
+        counts["all"] = len(stacks)
+        for item_id, _amount in stacks:
+            counts[self._inventory_category_for_item(item_id)] += 1
+        tabs = [
+            (category, label, counts[category])
+            for category, label in INVENTORY_CATEGORY_LABELS
+            if category != "other" or counts["other"] > 0
+        ]
+        return tabs
+
+    def _inventory_items(self, category=None):
+        category = category or (self.modal or {}).get("inventory_category", "all")
+        stacks = self._items()
+        if category == "all":
+            return stacks
+        return [
+            (item_id, amount) for item_id, amount in stacks
+            if self._inventory_category_for_item(item_id) == category
+        ]
+
+    def _set_inventory_category(self, category):
+        if not self.modal or self.modal.get("kind") != "inventory":
+            return
+        available = {item[0] for item in self._inventory_tabs()}
+        if category not in available:
+            return
+        self.modal["inventory_category"] = category
+        self.modal["cursor"] = 0
+        self.modal["scroll"] = 0
+
+    def _cycle_inventory_category(self, direction):
+        tabs = self._inventory_tabs()
+        if not tabs:
+            return
+        categories = [item[0] for item in tabs]
+        current = (self.modal or {}).get("inventory_category", "all")
+        try:
+            index = categories.index(current)
+        except ValueError:
+            index = 0
+        self._set_inventory_category(
+            categories[(index + direction) % len(categories)]
+        )
+
     def _item_action(self):
-        selected = self._selected(self._items())
+        selected = self._selected(self._inventory_items())
         if not selected:
             return
         item_id, _count = selected
@@ -328,6 +403,8 @@ class PixelUI:
                 elif action == "tab":
                     self.modal["tab"] = payload
                     self.modal["placing"] = False
+                elif action == "inventory_category":
+                    self._set_inventory_category(str(payload))
                 elif action == "close":
                     self.close()
                 elif action == "open_modal":
@@ -472,6 +549,14 @@ class PixelUI:
                 return True
             if key in (pygame.K_RETURN, pygame.K_SPACE):
                 self._activate()
+                return True
+
+        if kind == "inventory":
+            if key in (pygame.K_LEFT, pygame.K_h) or lower in ("h", "р"):
+                self._cycle_inventory_category(-1)
+                return True
+            if key in (pygame.K_RIGHT, pygame.K_l) or lower in ("l", "д"):
+                self._cycle_inventory_category(1)
                 return True
 
         # W/S are the original list-navigation aliases, but in the trade
@@ -673,7 +758,11 @@ class PixelUI:
             self._draw_entity(surface, modal, left, top, width, height)
         elif kind == "village":
             self._draw_village(surface, modal, left, top, width, height)
-        footer = "Enter: действие    Esc: назад    ↑/↓: выбор"
+        footer = (
+            "Enter: действие    H/L или ←/→: категория    ↑/↓: выбор    Esc: назад"
+            if kind == "inventory"
+            else "Enter: действие    Esc: назад    ↑/↓: выбор"
+        )
         self._text(surface, modal.get("message") or self.toast or footer,
                    left, rect.bottom - 32, color=WARN if modal.get("message") else MUTED,
                    max_width=width)
@@ -704,26 +793,76 @@ class PixelUI:
             self.hitboxes.append((row_rect, "row", index))
 
     def _draw_inventory(self, surface, modal, left, top, width, height, row_h, me, counts):
-        stacks = [(item, amount) for item, amount in counts.items()
-                  if item in ITEMS and item != "gold" and amount > 0]
+        tabs = self._inventory_tabs()
+        gap = 6
+        tab_y = top - 2
+        tab_h = 32
+        labels = [
+            (category, label, count, f"{label} {count}")
+            for category, label, count in tabs
+        ]
+        natural_widths = [
+            max(82, self.game.small_font.size(text)[0] + 18)
+            for _category, _label, _count, text in labels
+        ]
+        available_for_tabs = max(1, width - gap * max(0, len(labels) - 1))
+        if sum(natural_widths) > available_for_tabs:
+            tab_widths = [available_for_tabs // max(1, len(labels))] * len(labels)
+            for index in range(available_for_tabs % max(1, len(labels))):
+                tab_widths[index] += 1
+        else:
+            extra = available_for_tabs - sum(natural_widths)
+            tab_widths = [
+                item_width + extra // max(1, len(labels))
+                for item_width in natural_widths
+            ]
+            for index in range(extra % max(1, len(labels))):
+                tab_widths[index] += 1
+
+        tab_x = left
+        active_category = modal.get("inventory_category", "all")
+        for (category, _label, _count, text), tab_width in zip(labels, tab_widths):
+            selected = category == active_category
+            self._button(
+                surface, text,
+                pygame.Rect(tab_x, tab_y, tab_width, tab_h),
+                "inventory_category", category,
+                color=(119, 83, 43) if selected else PANEL_ALT,
+            )
+            tab_x += tab_width + gap
+
+        stacks = self._inventory_items()
+        list_top = top + 38
+        detail_y = top + max(1, height - 64)
+        list_height = max(row_h, height - 110)
         if not stacks:
-            self._text(surface, "Рюкзак пуст.", left, top, color=MUTED)
+            message = (
+                "Рюкзак пуст." if not self._items()
+                else "В этой категории пока нет предметов."
+            )
+            self._text(surface, message, left + 4, list_top + 8, color=MUTED)
             return
+
         rows = []
         for item, amount in stacks:
             info = ITEMS[item]
             equipped = ((info.get("kind") == "weapon" and item == me.get("weapon"))
                         or (info.get("kind") == "tool" and item == me.get("tool")))
             suffix = " · экипировано" if equipped else ""
+            category = self._inventory_category_for_item(item)
+            category_label = dict(INVENTORY_CATEGORY_LABELS).get(category, "Прочее")
             rows.append((f"{info['name']}  ×{amount}{suffix}",
-                         KIND_NAMES.get(info.get("kind"), info.get("kind", "")),
-                         ""))
-        self._draw_rows(surface, rows, left, top, width, height - 70, row_h, modal)
+                         category_label, ""))
+        self._draw_rows(
+            surface, rows, left, list_top, width, list_height, row_h, modal
+        )
         idx = max(0, min(modal.get("cursor", 0), len(stacks) - 1))
         item_id = stacks[idx][0]
         info = ITEMS[item_id]
-        detail_y = top + max(1, height - 64)
-        self._text(surface, info.get("desc", ""), left, detail_y, color=MUTED, max_width=width - 20)
+        self._text(
+            surface, info.get("desc", ""), left, detail_y,
+            color=MUTED, max_width=width - 20,
+        )
         if info.get("kind") == "weapon":
             atk = info.get("atk", (0, 0))
             extra = f"Урон {atk[0]}–{atk[1]} · дальность {info.get('range', 1)}"
@@ -731,8 +870,14 @@ class PixelUI:
                 extra += f" · боеприпасы: {counts.get(info['ammo'], 0)}"
             self._text(surface, extra, left, detail_y + 24, color=ACCENT)
         elif item_id == "watering_can":
-            self._text(surface, f"Воды: {me.get('water', 0)}/5", left, detail_y + 24, color=ACCENT)
-        self._button(surface, "Действие / экипировать", pygame.Rect(left, detail_y + 48, 230, 32), "primary")
+            self._text(
+                surface, f"Воды: {me.get('water', 0)}/5",
+                left, detail_y + 24, color=ACCENT,
+            )
+        self._button(
+            surface, "Действие / экипировать",
+            pygame.Rect(left, detail_y + 48, 230, 32), "primary",
+        )
 
     def _draw_crafting(self, surface, modal, left, top, width, height, row_h, counts):
         tab = modal.get("tab", "recipes")
