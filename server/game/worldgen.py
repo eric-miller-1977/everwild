@@ -91,6 +91,7 @@ def _region_approach_cells():
         {(center, y) for y in range(0, 10)}
         | {(center, y) for y in range(WORLD_H - 10, WORLD_H)}
         | {(x, side) for x in range(WORLD_W - 10, WORLD_W)}
+        | {(x, side) for x in range(0, 10)}
     )
 
 
@@ -237,6 +238,9 @@ def generate_world():
     grid[side][WORLD_W - 1] = REGION_GATE
     for x in range(WORLD_W - 10, WORLD_W - 1):
         grid[side][x] = ROAD
+    grid[side][0] = REGION_GATE
+    for x in range(1, 10):
+        grid[side][x] = ROAD
 
     start = villages[0][:2]
     reach = reachable_from(grid, start)
@@ -266,6 +270,7 @@ def generate_world():
     lvl.exits = {
         (center, 0): ('frostlands', (center, WORLD_H - 2)),
         (WORLD_W - 1, side): ('desert', (1, side)),
+        (0, side): ('capital', (WORLD_W - 2, side)),
         (center, WORLD_H - 1): ('swamp', (center, 1)),
     }
     lvl.entities = entities
