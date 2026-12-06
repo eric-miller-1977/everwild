@@ -1546,7 +1546,7 @@ class PixelGame:
                 self.cancel_auto_attack()
             else:
                 self._start_auto_attack()
-        elif lower == "j":
+        elif lower == "o":
             self.ui.open_journal()
         elif lower == "v":
             self.show_range = not self.show_range
