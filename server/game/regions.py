@@ -7,8 +7,9 @@ from config import (
 from entities import Level, spawn
 from village_constants import CITY_GUARD_PROFESSIONS
 from capital_layout import (
-    CAPITAL_START, CORE_BUILDING_CLEARANCE, CORE_ORIGIN, CORE_ROAD_CELLS,
-    CORE_SIZE, MARKET_STALLS, PLAZA_NPC_CELLS, build_capital_core,
+    BUILDINGS as CORE_BUILDINGS, CAPITAL_START, CORE_BUILDING_CLEARANCE,
+    CORE_ORIGIN, CORE_ROAD_CELLS, CORE_SIZE, MARKET_STALLS, PLAZA_NPC_CELLS,
+    build_capital_core,
 )
 
 
@@ -93,6 +94,101 @@ def _city_building(grid, x, y, width, height, door_side="south",
     return record
 
 
+
+def _append_core_building_records(building_records):
+    """Expose authored core buildings to the same room/furniture pipeline as houses."""
+    kinds = {
+        "town_hall": "civic",
+        "barracks": "barracks",
+        "tavern": "tavern",
+        "forge": "workshop",
+    }
+    for spec in CORE_BUILDINGS:
+        x = CORE_ORIGIN.x + spec.bounds.left
+        y = CORE_ORIGIN.y + spec.bounds.top
+        width, height = spec.bounds.width, spec.bounds.height
+        door_x = CORE_ORIGIN.x + spec.entrance_cell.x
+        door_y = CORE_ORIGIN.y + spec.entrance_cell.y
+        if door_y == y:
+            door_side = "north"
+        elif door_y == y + height - 1:
+            door_side = "south"
+        elif door_x == x:
+            door_side = "west"
+        else:
+            door_side = "east"
+
+        if spec.object_id in ("town_hall", "tavern"):
+            partition = {
+                "axis": "horizontal",
+                "line": y + height // 2,
+                "opening": x + width // 2,
+            }
+        else:
+            partition = {
+                "axis": "vertical",
+                "line": x + width // 2,
+                "opening": y + height // 2,
+            }
+
+        building_records.append({
+            "id": len(building_records),
+            "object_id": spec.object_id,
+            "kind": kinds[spec.object_id],
+            "x": x, "y": y, "width": width, "height": height,
+            "door": (door_x, door_y),
+            "door_side": door_side,
+            "home_cells": [],
+            "partition": partition,
+            "protected_cells": tuple(
+                (CORE_ORIGIN.x + cell.x, CORE_ORIGIN.y + cell.y)
+                for cell in (spec.interact_npc_cell, spec.interaction_access_cell)
+                if cell is not None
+            ),
+        })
+
+
+def _add_interior_rooms(grid, building, entry):
+    """Split a large interior into two connected rooms with an actual door."""
+    x, y = building["x"], building["y"]
+    width, height = building["width"], building["height"]
+    partition = building.get("partition")
+
+    if partition is None and building["kind"] == "residential":
+        if building["door_side"] in ("north", "south"):
+            partition = {
+                "axis": "vertical",
+                "line": x + width // 2,
+                "opening": entry[1],
+            }
+        else:
+            partition = {
+                "axis": "horizontal",
+                "line": y + height // 2,
+                "opening": entry[0],
+            }
+        building["partition"] = partition
+
+    if partition is None:
+        building["room_count"] = 1
+        building["internal_doors"] = ()
+        return
+
+    axis = partition["axis"]
+    line = partition["line"]
+    opening = partition["opening"]
+    door = (line, opening) if axis == "vertical" else (opening, line)
+    if axis == "vertical":
+        for py in range(y + 1, y + height - 1):
+            grid[py][line] = DOOR if py == opening else HOUSE
+    else:
+        for px in range(x + 1, x + width - 1):
+            grid[line][px] = DOOR if px == opening else HOUSE
+
+    building["room_count"] = 2
+    building["internal_doors"] = (door,)
+
+
 def _furnish_city_building(grid, building):
     """Place blocking furniture while preserving a clear path from the door."""
     x, y = building["x"], building["y"]
@@ -105,16 +201,29 @@ def _furnish_city_building(grid, building):
         "east": (door_x - 1, door_y),
         "west": (door_x + 1, door_y),
     }[side]
+    _add_interior_rooms(grid, building, entry)
 
     if building["kind"] == "residential":
-        layout = [
-            ("bed", x + 1, y + 1), ("bed", x + 2, y + 1),
-            ("hearth", x + width - 2, y + 1),
-            ("table", x + width // 2, y + height // 2),
-            ("chair", x + width // 2 - 1, y + height // 2 + 1),
-            ("shelf", x + width - 2, y + height - 2),
-            ("plant", x + 1, y + height - 2),
-        ]
+        if side in ("north", "south"):
+            layout = [
+                ("bed", x + 1, y + 1),
+                ("shelf", x + 1, y + 3),
+                ("bed", x + 1, y + height - 2),
+                ("hearth", x + width - 2, y + 1),
+                ("table", x + width - 2, y + height - 2),
+                ("chair", x + width - 3, y + height - 2),
+                ("plant", x + width - 2, y + 3),
+            ]
+        else:
+            layout = [
+                ("bed", x + 1, y + 1),
+                ("bed", x + width - 2, y + 1),
+                ("shelf", x + 1, y + 2),
+                ("plant", x + width - 2, y + 2),
+                ("hearth", x + 1, y + height - 2),
+                ("table", x + width - 2, y + height - 2),
+                ("chair", x + width - 3, y + height - 2),
+            ]
     elif building["kind"] == "shop":
         layout = [
             ("shelf", x + 1, y + 1),
@@ -124,13 +233,47 @@ def _furnish_city_building(grid, building):
             ("chair", x + width // 2 - 1, y + height // 2 + 1),
             ("plant", x + 1, y + height - 2),
         ]
+    elif building["kind"] == "barracks":
+        layout = [
+            ("bed", x + 1, y + 1),
+            ("bed", x + 1, y + height - 2),
+            ("shelf", x + 3, y + 2),
+            ("shelf", x + width - 2, y + 2),
+            ("table", x + width - 2, y + height - 2),
+            ("chair", x + width - 3, y + height - 2),
+        ]
+    elif building["kind"] == "tavern":
+        layout = [
+            ("hearth", x + 2, y + 2),
+            ("counter", x + width - 2, y + 2),
+            ("table", x + width // 2 - 2, y + 3),
+            ("chair", x + width // 2 - 3, y + 3),
+            ("chair", x + width // 2 - 1, y + 3),
+            ("bed", x + 2, y + height - 2),
+            ("bed", x + 4, y + height - 2),
+            ("shelf", x + width - 2, y + height - 2),
+            ("plant", x + width - 3, y + height - 3),
+        ]
     elif building["kind"] == "workshop":
         layout = [
             ("workbench", x + 1, y + 1),
             ("forge", x + width - 2, y + 1),
             ("shelf", x + width - 2, y + height - 2),
             ("counter", x + 1, y + height - 2),
-            ("chair", x + width // 2, y + height // 2),
+            ("chair", x + width // 2 + 1, y + height // 2),
+            ("table", x + width // 2 + 2, y + height // 2),
+        ]
+    elif building["kind"] == "civic":
+        layout = [
+            ("table", x + 3, y + 3),
+            ("chair", x + 4, y + 3),
+            ("chair", x + 5, y + 3),
+            ("shelf", x + width - 2, y + 2),
+            ("table", x + 3, y + height - 3),
+            ("chair", x + 4, y + height - 3),
+            ("shelf", x + width - 2, y + height - 3),
+            ("counter", x + width - 3, y + height - 5),
+            ("plant", x + 2, y + height - 3),
         ]
     else:
         layout = [
@@ -145,7 +288,7 @@ def _furnish_city_building(grid, building):
 
     furniture = []
     for furniture_type, fx, fy in layout:
-        if (fx, fy) == entry:
+        if (fx, fy) == entry or (fx, fy) in building.get("protected_cells", ()):
             continue
         if not (x < fx < x + width - 1 and y < fy < y + height - 1):
             continue
@@ -171,13 +314,17 @@ def _furnish_city_building(grid, building):
                 continue
             if not (x < nx < x + width - 1 and y < ny < y + height - 1):
                 continue
-            if grid[ny][nx] != FLOOR:
+            if grid[ny][nx] not in (FLOOR, DOOR):
                 continue
             distances[position] = distances[(cx, cy)] + 1
             queue.append(position)
 
+    floor_cells = [
+        cell for cell in distances
+        if grid[cell[1]][cell[0]] == FLOOR
+    ]
     building["home_cells"] = sorted(
-        distances, key=lambda cell: (-distances[cell], cell[1], cell[0]),
+        floor_cells, key=lambda cell: (-distances[cell], cell[1], cell[0]),
     )
     return furniture
 
@@ -246,6 +393,7 @@ def _make_city_terrain(building_records=None):
 
     # Use the authored blockout for the fixed Esterholm core.
     build_capital_core(grid, gate=REGIONS["capital"]["gate"])
+    _append_core_building_records(building_records)
 
     # Perimeter walls; the eastern gate is opened after terrain generation.
     for x in range(WORLD_W):
@@ -473,17 +621,27 @@ def _populate_city(level):
         "Фальк", "Хольм", "Циммер", "Штайн", "Эбер", "Ярвик",
     )
     resident_index = 0
-    for building in level.city_buildings:
-        if building["kind"] != "residential" or not building["home_cells"]:
-            continue
-        household_size = 1 + int(RNG.random() < 0.62)
-        for member_index in range(household_size):
+    pet_index = 0
+    cat_names = ("Мурка", "Рыжик", "Плюша", "Барсик", "Тиша", "Ириска")
+    dog_names = ("Бим", "Дружок", "Рекс", "Лада", "Шарик", "Гром")
+    residential_buildings = [
+        building for building in level.city_buildings
+        if building["kind"] == "residential" and building["home_cells"]
+    ]
+    for building_index, building in enumerate(residential_buildings):
+        home_cells = list(building["home_cells"])
+        household_size = 2 + int(RNG.random() < 0.35)
+        for _member_index in range(household_size):
             first = first_names[resident_index % len(first_names)]
             family = family_names[
                 (resident_index // len(first_names)) % len(family_names)
             ]
             resident_index += 1
-            home_cell = building["home_cells"][member_index % len(building["home_cells"])]
+            home_cell = next(
+                (cell for cell in home_cells if cell not in occupied), None,
+            )
+            if home_cell is None:
+                break
             resident = add(
                 f"{first} {family}", "resident", "Горожанин",
                 position=home_cell, allow_indoor=True,
@@ -491,6 +649,58 @@ def _populate_city(level):
             if resident is not None:
                 resident.home_building_id = building["id"]
                 resident.household_id = building["id"]
+
+        if building_index % 3 != 0:
+            continue
+        pet_home = next(
+            (cell for cell in home_cells if cell not in occupied
+             and level.grid[cell[1]][cell[0]] == FLOOR),
+            None,
+        )
+        if pet_home is None:
+            continue
+        occupied.add(pet_home)
+        center = (
+            building["x"] + building["width"] // 2,
+            building["y"] + building["height"] // 2,
+        )
+        local_roads = [
+            cell for cell in candidates
+            if 2 <= abs(cell[0] - center[0]) + abs(cell[1] - center[1]) <= 12
+            and cell not in occupied
+        ]
+        RNG.shuffle(local_roads)
+        route = []
+        for _ in range(3):
+            waypoint = reserve_activity_cell(
+                center, min_distance=2, max_distance=12,
+                activity_cells=local_roads,
+            )
+            if waypoint != center and waypoint not in route:
+                route.append(waypoint)
+        if len(route) < 2:
+            continue
+
+        is_cat = pet_index % 2 == 0
+        pet_index += 1
+        pet_char = "m" if is_cat else "j"
+        pet = spawn(route[0][0], route[0][1], pet_char)
+        pet.name = (
+            cat_names[(pet_index // 2) % len(cat_names)]
+            if is_cat else dog_names[(pet_index // 2) % len(dog_names)]
+        )
+        pet.profession = "city_pet"
+        pet.profession_name = "Домашняя кошка" if is_cat else "Домашняя собака"
+        pet.village = 2
+        pet.home_pos = pet_home
+        pet.work_pos = route[0]
+        pet.patrol_route = route
+        pet.schedule_target = route[0]
+        pet.current_task = "гуляет по городу"
+        pet.home_building_id = building["id"]
+        pet.household_id = building["id"]
+        pet.city_district = "residential"
+        level.entities.append(pet)
 
 
 def _make_terrain(region_id, building_records=None):
