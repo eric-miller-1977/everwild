@@ -8,7 +8,7 @@ GAME_DIR = Path(__file__).resolve().parents[1] / "server" / "game"
 sys.path.insert(0, str(GAME_DIR))
 
 from config import (  # noqa: E402
-    FLOOR, GRASS, HOUSE, LOW_OBJECT, OPAQUE, REGION_GATE, RNG, ROAD, WATER, WALKABLE,
+    DOOR, FLOOR, GRASS, HOUSE, LOW_OBJECT, OPAQUE, REGION_GATE, RNG, ROAD, WATER, WALKABLE,
 )
 from regions import REGIONS, _make_city_terrain, generate_region  # noqa: E402
 from capital_layout import (  # noqa: E402
