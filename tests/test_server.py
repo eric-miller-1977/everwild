@@ -88,7 +88,7 @@ def test_teleport_chat_command_is_rejected_outside_creative_mode(game, session):
     original_level = session.level
     original_position = (session.player.x, session.player.y)
 
-    game.act_chat(session, {"text": ":tp city"})
+    game.handle(session, {"t": "chat", "text": ":tp city"})
 
     assert session.level is original_level
     assert (session.player.x, session.player.y) == original_position
@@ -119,7 +119,7 @@ def test_creative_chat_teleport_supports_all_region_aliases_and_reuses_regions()
     saved_hp = None
 
     for alias, expected_region in destinations:
-        game.act_chat(session, {"text": f":tp {alias}"})
+        game.handle(session, {"t": "chat", "text": f":tp {alias}"})
         if expected_region == "heartlands":
             assert session.level is game.world
         else:
@@ -134,7 +134,7 @@ def test_creative_chat_teleport_supports_all_region_aliases_and_reuses_regions()
             saved_entity.hp -= 1
             saved_hp = saved_entity.hp
 
-    game.act_chat(session, {"text": ":TP   CITY"})
+    game.handle(session, {"t": "chat", "text": ":TP   CITY"})
     assert session.level is city
     assert city.entities[0] is saved_entity
     assert saved_entity.hp == saved_hp
@@ -155,7 +155,7 @@ def test_creative_chat_teleport_rejects_invalid_arguments(text):
     original_level = session.level
     original_position = (session.player.x, session.player.y)
 
-    game.act_chat(session, {"text": text})
+    game.handle(session, {"t": "chat", "text": text})
 
     assert session.level is original_level
     assert (session.player.x, session.player.y) == original_position
@@ -170,7 +170,7 @@ def test_dead_creative_player_cannot_use_chat_teleport():
     original_level = session.level
     session.player.hp = 0
 
-    game.act_chat(session, {"text": ":tp city"})
+    game.handle(session, {"t": "chat", "text": ":tp city"})
 
     assert session.level is original_level
     assert any(
