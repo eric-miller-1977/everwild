@@ -40,11 +40,11 @@ WALK_ANIMATION_DURATION = 0.36
 WALK_ANIMATION_FRAME_INTERVAL = 0.12
 CAMERA_SMOOTHING = 12.0
 CAMERA_SNAP_DISTANCE = TILE_SIZE * 3
-MAP_BG = (20, 25, 31)
-HUD_BG = (27, 31, 39)
-TEXT = (235, 231, 215)
-MUTED = (157, 166, 174)
-ACCENT = (232, 190, 104)
+MAP_BG = (35, 51, 40)
+HUD_BG = (31, 43, 37)
+TEXT = (246, 235, 207)
+MUTED = (185, 178, 151)
+ACCENT = (241, 190, 91)
 TILE_NAMES = {
     0: "grass", 1: "tree", 2: "rock", 3: "cave", 4: "water",
     5: "house", 6: "door", 7: "road", 8: "floor",
@@ -257,10 +257,12 @@ class PixelGame:
         elapsed = max(0.0, now - track["started_at"])
         return int(elapsed / WALK_ANIMATION_FRAME_INTERVAL) % 2
 
-    def _sprite(self, key, frame=0):
-        cache_key = (key, int(frame) % 2)
+    def _sprite(self, key, frame=0, variant=0):
+        cache_key = (key, int(frame) % 2, int(variant) % 4)
         if cache_key not in self.sprites:
-            sprite = make_sprite(key, frame=cache_key[1])
+            sprite = make_sprite(
+                key, frame=cache_key[1], variant=cache_key[2],
+            )
             self.sprites[cache_key] = pygame.transform.scale(
                 sprite, (TILE_SIZE, TILE_SIZE)
             )
@@ -353,9 +355,17 @@ class PixelGame:
 
         surface.fill(MAP_BG)
         surface.set_clip(previous_clip.clip(viewport))
+        water_animation_frame = int(time.monotonic() * 2) % 2
         for wx, wy, tile_id, visible in cells:
             px, py = self._cell_screen_pos(wx, wy, x0, y0, offset_x, offset_y)
-            surface.blit(self._sprite(TILE_NAMES.get(tile_id, "grass")), (px, py))
+            tile_key = TILE_NAMES.get(tile_id, "grass")
+            # Coordinate-seeded variation keeps adjacent grass and paths from
+            # repeating the exact same 16px texture in a visible grid.
+            variant = (
+                (wx * 73856093) ^ (wy * 19349663) ^ (tile_id * 83492791)
+            ) & 3
+            tile_frame = water_animation_frame if tile_key == "water" else 0
+            surface.blit(self._sprite(tile_key, tile_frame, variant), (px, py))
             if not visible:
                 shade = pygame.Surface((TILE_SIZE, TILE_SIZE), pygame.SRCALPHA)
                 shade.fill((8, 12, 20, 145))
@@ -627,7 +637,14 @@ class PixelGame:
         hud_y = min(map_bottom + 10, h - 132)
         hud_h = max(132, h - hud_y)
         pygame.draw.rect(surface, HUD_BG, (0, hud_y, w, hud_h))
-        pygame.draw.line(surface, (74, 87, 101), (0, hud_y), (w, hud_y), 2)
+        # Warm timber-and-brass frame, kept separate from the moving world.
+        pygame.draw.line(surface, (157, 119, 65), (0, hud_y), (w, hud_y), 3)
+        pygame.draw.line(surface, (75, 99, 65), (0, hud_y + 4), (w, hud_y + 4), 1)
+        pygame.draw.rect(
+            surface, (75, 91, 66),
+            pygame.Rect(8, hud_y + 8, max(1, w - 16), max(1, hud_h - 16)),
+            1, border_radius=7,
+        )
 
         me = state.get("me", {})
         hp, maxhp = max(0, int(me.get("hp", 0))), max(1, int(me.get("maxhp", 1)))
@@ -642,11 +659,18 @@ class PixelGame:
             f"Золото {me.get('gold', 0)}   День {day.get('number', 1)} · {phase_names.get(phase, phase)}"
         )
         surface.blit(self.font.render(title, True, TEXT), (18, hud_y + 10))
-        bar_rect = pygame.Rect(18, hud_y + 42, min(260, w // 3), 13)
-        pygame.draw.rect(surface, (58, 65, 73), bar_rect, border_radius=6)
+        bar_rect = pygame.Rect(18, hud_y + 42, min(260, w // 3), 14)
+        pygame.draw.rect(surface, (24, 31, 29), bar_rect, border_radius=6)
         hp_rect = bar_rect.copy()
         hp_rect.width = int(bar_rect.width * hp / maxhp)
-        pygame.draw.rect(surface, (181, 78, 74), hp_rect, border_radius=6)
+        if hp_rect.width:
+            pygame.draw.rect(surface, (174, 70, 62), hp_rect, border_radius=6)
+            pygame.draw.line(
+                surface, (225, 126, 96),
+                (hp_rect.x + 4, hp_rect.y + 2),
+                (max(hp_rect.x + 4, hp_rect.right - 4), hp_rect.y + 2), 1,
+            )
+        pygame.draw.rect(surface, (123, 93, 65), bar_rect, 1, border_radius=6)
 
         quest = me.get("quest") or {}
         story = me.get("story_quest") or {}
