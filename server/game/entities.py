@@ -17,6 +17,7 @@ class Entity:
         self.village = -1
         self.tier = 1
         self.reach = reach
+        self.concealed = False
 
         # Память и текущее состояние ИИ. Значения сохраняются вместе с сущностью.
         self.ai_state = 'idle'
