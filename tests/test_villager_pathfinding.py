@@ -37,7 +37,8 @@ def test_path_failure_reports_same_position_without_searching():
     grid = [[GRASS] * 3 for _ in range(3)]
 
     step = village_sim._find_step(
-        grid, (1, 1), (1, 1), set(),     )
+        grid, (1, 1), (1, 1), set(),
+    )
 
     assert step is None
 
