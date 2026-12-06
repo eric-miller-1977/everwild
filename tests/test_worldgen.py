@@ -186,10 +186,44 @@ def test_capital_is_a_dense_city_with_specialist_npcs():
         entity for entity in city.entities
         if getattr(entity, "home_building_id", None) is not None
     ]
-    assert len(household_members) >= 80
+    assert len(household_members) >= 110
     assert all(
         city.grid[entity.home_pos[1]][entity.home_pos[0]] == FLOOR
         for entity in household_members
+    )
+
+    homes = [
+        building for building in city.city_buildings
+        if building["kind"] == "residential"
+    ]
+    assert homes
+    assert all(building["room_count"] == 2 for building in homes)
+    assert all(
+        building["internal_doors"]
+        and city.grid[building["internal_doors"][0][1]][
+            building["internal_doors"][0][0]
+        ] == DOOR
+        for building in homes
+    )
+    core_buildings = {
+        building.get("object_id"): building for building in city.city_buildings
+        if building.get("object_id")
+    }
+    assert {"town_hall", "barracks", "tavern", "forge"} <= set(core_buildings)
+    assert all(core_buildings[name]["room_count"] == 2 for name in (
+        "town_hall", "barracks", "tavern", "forge",
+    ))
+
+    pets = [entity for entity in city.entities if entity.profession == "city_pet"]
+    assert {pet.char for pet in pets} >= {"m", "j"}
+    assert all(
+        pet.kind == "animal" and not pet.angry
+        and pet.home_building_id is not None
+        and city.grid[pet.home_pos[1]][pet.home_pos[0]] == FLOOR
+        and city.grid[pet.work_pos[1]][pet.work_pos[0]] == ROAD
+        and len(pet.patrol_route) >= 2
+        and all(city.grid[y][x] == ROAD for x, y in pet.patrol_route)
+        for pet in pets
     )
 
 
