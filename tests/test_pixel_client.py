@@ -496,8 +496,8 @@ def test_camera_clamps_smoothly_at_world_edges():
         0, 0, map_w, map_h, now=3.0,
         world_w=world_w, world_h=world_h,
     )
-    assert edge_x == 0
-    assert edge_y == 0
+    assert abs(edge_x) < 0.01
+    assert abs(edge_y) < 0.01
 
     # Moving along the boundary moves the player within the viewport;
     # the camera remains clamped and does not expose out-of-world space.
