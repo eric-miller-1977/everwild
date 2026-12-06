@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pygame
 
-from pixel_assets import make_sprite
+from pixel_assets import entity_sprite_key, make_sprite
 from pixel_ui import ITEMS, PixelUI
 
 PROTOCOL_VERSION = 3
@@ -240,8 +240,7 @@ class PixelGame:
         for entity in state.get("entities", []):
             ex, ey = int(entity["x"]), int(entity["y"])
             px, py = self._cell_screen_pos(ex, ey, x0, y0, offset_x, offset_y)
-            char = str(entity.get("ch", "?"))
-            key = "elder" if entity.get("elder") else f"entity_{char}"
+            key = entity_sprite_key(entity)
             surface.blit(self._sprite(key), (px, py))
 
         for other in state.get("players", []):
