@@ -363,14 +363,6 @@ class PixelUI:
                 )
 
     def _direction(self, event):
-        arrow_directions = {
-            pygame.K_UP: (0, -1), pygame.K_DOWN: (0, 1),
-            pygame.K_LEFT: (-1, 0), pygame.K_RIGHT: (1, 0),
-            pygame.K_HOME: (-1, -1), pygame.K_PAGEUP: (1, -1),
-            pygame.K_END: (-1, 1), pygame.K_PAGEDOWN: (1, 1),
-        }
-        if event.key in arrow_directions:
-            return arrow_directions[event.key]
         char = getattr(event, "unicode", "") or ""
         direction = direction_for_char(char, include_diagonals=True)
         if direction is not None:
@@ -539,26 +531,18 @@ class PixelUI:
         if kind == "journal":
             if key == pygame.K_ESCAPE or lower == "q":
                 self.close()
-            elif key in (pygame.K_UP, pygame.K_k, pygame.K_PAGEUP):
-                modal["scroll"] = min(80, modal.get("scroll", 0) + (
-                    10 if key == pygame.K_PAGEUP else 1
-                ))
-            elif key in (pygame.K_DOWN, pygame.K_j, pygame.K_PAGEDOWN):
-                modal["scroll"] = max(0, modal.get("scroll", 0) - (
-                    10 if key == pygame.K_PAGEDOWN else 1
-                ))
-            elif key == pygame.K_HOME:
-                modal["scroll"] = 80
-            elif key == pygame.K_END:
-                modal["scroll"] = 0
+            elif lower == "k":
+                modal["scroll"] = min(80, modal.get("scroll", 0) + 1)
+            elif lower == "j":
+                modal["scroll"] = max(0, modal.get("scroll", 0) - 1)
             return True
         if kind == "pause":
             actions = ("resume", "sound", "fullscreen", "quit")
             if key == pygame.K_ESCAPE:
                 self.close()
-            elif key in (pygame.K_UP, pygame.K_w, pygame.K_k):
+            elif lower == "k":
                 modal["cursor"] = (modal.get("cursor", 0) - 1) % len(actions)
-            elif key in (pygame.K_DOWN, pygame.K_s, pygame.K_j):
+            elif lower == "j":
                 modal["cursor"] = (modal.get("cursor", 0) + 1) % len(actions)
             elif key in (pygame.K_RETURN, pygame.K_SPACE):
                 self._pause_action(actions[modal.get("cursor", 0) % len(actions)])
@@ -585,9 +569,9 @@ class PixelUI:
                 idx = int(char) - 1
                 if idx < len(choices):
                     self.send("dialogue", choice=choices[idx].get("id"))
-            elif key in (pygame.K_UP, pygame.K_k):
+            elif lower == "k":
                 modal["cursor"] = max(0, modal.get("cursor", 0) - 1)
-            elif key in (pygame.K_DOWN, pygame.K_j):
+            elif lower == "j":
                 modal["cursor"] = min(max(0, len(choices) - 1), modal.get("cursor", 0) + 1)
             elif key in (pygame.K_RETURN, pygame.K_SPACE):
                 self._activate()
@@ -614,30 +598,25 @@ class PixelUI:
                 return True
 
         if kind == "inventory":
-            if key in (pygame.K_LEFT, pygame.K_h) or lower in ("h", "р"):
+            if lower == "h":
                 self._cycle_inventory_category(-1)
                 return True
-            if key in (pygame.K_RIGHT, pygame.K_l) or lower in ("l", "д"):
+            if lower == "l":
                 self._cycle_inventory_category(1)
                 return True
 
-        # W/S are the original list-navigation aliases, but in the trade
-        # menu they remain shortcuts for weapon shop and selling.
+        # Every modal list uses J/K; H/L remain reserved for inventory tabs.
         if kind == "village":
-            if key in (pygame.K_UP, pygame.K_w, pygame.K_k):
+            if lower == "k":
                 modal["scroll"] = max(0, modal.get("scroll", 0) - 1)
-            elif key in (pygame.K_DOWN, pygame.K_s, pygame.K_j):
+            elif lower == "j":
                 modal["scroll"] = modal.get("scroll", 0) + 1
             return True
 
-        nav_up = (pygame.K_UP, pygame.K_k) if kind == "trade" else (
-            pygame.K_UP, pygame.K_w, pygame.K_k)
-        nav_down = (pygame.K_DOWN, pygame.K_j) if kind == "trade" else (
-            pygame.K_DOWN, pygame.K_s, pygame.K_j)
-        if key in nav_up:
+        if lower == "k":
             modal["cursor"] = max(0, modal.get("cursor", 0) - 1)
             return True
-        if key in nav_down:
+        if lower == "j":
             modal["cursor"] = modal.get("cursor", 0) + 1
             return True
         elif kind == "inventory":
@@ -658,7 +637,7 @@ class PixelUI:
                 self.send("livestock", action="feed", index=modal.get("cursor", 0))
             elif char == "F":
                 self.send("livestock", action="feed_all")
-            elif char == "A":
+            elif lower == "c":
                 self.send("livestock", action="collect_all")
             elif key in (pygame.K_RETURN, pygame.K_SPACE):
                 self._activate()
@@ -672,9 +651,9 @@ class PixelUI:
                 self._trade_action("upgrade_armor")
             elif lower == "4":
                 self._trade_action("sell_meat")
-            elif lower == "s":
+            elif lower == "x":
                 self.push("sell")
-            elif lower == "w":
+            elif lower == "b":
                 self.push("shop")
             elif lower == "v" and self.active_npc and (
                     self.active_npc.get("elder") or self.active_npc.get("job") == "elder"):
@@ -687,7 +666,7 @@ class PixelUI:
                 self._activate()
             return True
         elif kind == "sell":
-            if lower == "a":
+            if lower == "x":
                 self._secondary()
             elif key in (pygame.K_RETURN, pygame.K_SPACE):
                 self._activate()
@@ -830,13 +809,15 @@ class PixelUI:
         elif kind == "village":
             self._draw_village(surface, modal, left, top, width, height)
         footer = (
-            "↑/↓ или колесо: прокрутка · Home/End: начало/конец · Esc: назад"
+            "J/K или колесо: прокрутка · Esc: назад"
             if kind == "journal" else
             "Сетевой мир продолжает обновляться · Esc: вернуться"
             if kind == "pause" else
-            "Enter: действие    H/L или ←/→: категория    ↑/↓: выбор    Esc: назад"
+            "Enter: действие    H/L: категория    J/K: выбор    Esc: назад"
             if kind == "inventory" else
-            "Enter: действие    Esc: назад    ↑/↓: выбор"
+            "Enter: продать одну    X: продать стопку    J/K: выбор    Esc: назад"
+            if kind == "sell" else
+            "Enter: действие    J/K: выбор    Esc: назад"
         )
         self._text(surface, modal.get("message") or self.toast or footer,
                    left, rect.bottom - 32, color=WARN if modal.get("message") else MUTED,
@@ -1116,7 +1097,7 @@ class PixelUI:
                              f"Установлено: {installed}"))
         self._draw_rows(surface, rows, left, top + 38, width, height - 100, row_h, modal)
         if modal.get("placing"):
-            self._text(surface, "Установка: выбери направление стрелками или WASD/HJKL/YUBN.",
+            self._text(surface, "Установка: HJKL · YUBN для диагонали · Esc отмена.",
                        left, top + height - 45, color=ACCENT)
 
     def _draw_skills(self, surface, modal, left, top, width, height, row_h, me):
@@ -1155,7 +1136,7 @@ class PixelUI:
             f"({prices.get(key, {}).get('price', LIVESTOCK[key]['price'])} зол.)"
             for key in ("chicken", "cow", "sheep"))
         self._text(surface, buy, left, top + height - 92, color=MUTED, max_width=width)
-        self._text(surface, "1/2/3 купить · F кормить всех · A собрать всё · f кормить выбранное · Enter собрать",
+        self._text(surface, "1/2/3 купить · F кормить всех · C собрать всё · f кормить выбранное · Enter собрать",
                    left, top + height - 54, color=ACCENT, max_width=width)
 
     def _draw_interaction(self, surface, modal, left, top, width, height, row_h):
@@ -1207,7 +1188,7 @@ class PixelUI:
                      pygame.Rect(left, y, 250, 34), "open_modal", "sell")
         self._button(surface, "Магазин оружия и инструментов",
                      pygame.Rect(left + 265, y, 280, 34), "open_modal", "shop")
-        self._text(surface, "S: продажа · W: магазин · V: обзор деревни у Старейшины",
+        self._text(surface, "X: продажа · B: магазин · V: обзор деревни у Старейшины",
                    left, y + 48, color=MUTED, max_width=width)
 
     def _draw_sell(self, surface, modal, left, top, width, height, row_h, counts):

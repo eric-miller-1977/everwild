@@ -10,28 +10,27 @@ KEYBOARD_LAYOUT = {
 }
 
 MOVE_DIRECTIONS = {
-    "w": (0, -1), "k": (0, -1),
-    "s": (0, 1), "j": (0, 1),
-    "a": (-1, 0), "h": (-1, 0),
-    "d": (1, 0), "l": (1, 0),
+    "k": (0, -1),
+    "j": (0, 1),
+    "h": (-1, 0),
+    "l": (1, 0),
 }
 DIAGONAL_DIRECTIONS = {
     "y": (-1, -1), "u": (1, -1),
     "b": (-1, 1), "n": (1, 1),
 }
 HOTKEYS = {
-    "move": "WASD/HJKL",
+    "move": "HJKL",
+    "action_directions": "HJKL/YUBN",
     "interact": "T",
     "wait": ".",
-    "potion": "P",
-    "meat": "E",
     "respawn": "R",
     "inventory": "I",
     "crafting": "C",
     "skills": "B",
     "livestock": "M",
     "manual_aim": "Shift+F",
-    "pending_actions": "G/Z/N + направление",
+    "pending_actions": "G: инструмент / Z: посев-сбор / N: удобрение",
     "chat": "Enter",
     "pause": "Esc/Space",
     "side_panels": "Tab/1/2",
@@ -74,14 +73,14 @@ def direction_for_char(char, include_diagonals=False):
 
 
 def pygame_hud_controls():
-    """Build Pygame hints from the same hotkey labels used by input handling."""
+    """Build concise, authoritative keyboard hints for the Pygame HUD."""
     return (
         f"{HOTKEYS['move']}: ход · {HOTKEYS['interact']}: взаимодействие · "
-        f"{HOTKEYS['manual_aim']}: ручной прицел · {HOTKEYS['inventory']}: рюкзак · "
+        f"{HOTKEYS['manual_aim']}: прицел · {HOTKEYS['inventory']}: рюкзак · "
         f"{HOTKEYS['crafting']}: ремесло · {HOTKEYS['skills']}: навыки · "
         f"{HOTKEYS['livestock']}: ферма",
-        f"{HOTKEYS['pending_actions']}: инструмент/посев/удобрение · "
-        f"{HOTKEYS['potion']}/{HOTKEYS['meat']}: зелье/мясо · "
+        f"{HOTKEYS['pending_actions']} · цель: {HOTKEYS['action_directions']} · "
+        f"{HOTKEYS['wait']}: пропуск · {HOTKEYS['respawn']}: возрождение · "
         f"{HOTKEYS['chat']}: чат · {HOTKEYS['pause']}: меню · "
         f"{HOTKEYS['side_panels']}: панели · {HOTKEYS['journal']}: журнал · "
         f"{HOTKEYS['quit']}: выход",
