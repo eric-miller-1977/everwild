@@ -2289,6 +2289,23 @@ def test_map_decoder_accepts_extended_region_tile_ids():
 
 
 
+def test_city_cats_have_eight_distinct_coat_sprites():
+    from pixel_assets import entity_sprite_key, make_sprite
+
+    keys = [
+        entity_sprite_key({
+            "ch": "m", "job": "city_pet", "coat_variant": coat,
+        })
+        for coat in range(8)
+    ]
+    assert len(set(keys)) == 8
+    sprites = [make_sprite(key) for key in keys]
+    assert all(sprite.get_size() == (16, 16) for sprite in sprites)
+    assert len({
+        pygame.image.tostring(sprite, "RGBA") for sprite in sprites
+    }) == 8
+
+
 def test_city_professions_resolve_to_distinct_pixel_sprites():
     from pixel_assets import entity_sprite_key, make_sprite
 
