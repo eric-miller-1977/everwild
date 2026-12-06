@@ -253,8 +253,10 @@ class PixelGame:
             px, py = self._cell_screen_pos(player_x, player_y, x0, y0, offset_x, offset_y)
             surface.blit(self._sprite("player"), (px, py))
 
+        tile_lookup = {(wx, wy): tile_id for wx, wy, tile_id, _visible in cells}
         self._draw_world_overlays(
             surface, state, x0, y0, offset_x, offset_y, view_w, view_h,
+            tile_lookup,
         )
         phase = (state.get("day") or {}).get("phase", "day")
         if phase in ("dusk", "night", "dawn"):
@@ -268,7 +270,31 @@ class PixelGame:
         item = ITEMS.get(me.get("weapon"), {})
         return max(1, int(item.get("range", 1)))
 
-    def _draw_world_overlays(self, surface, state, x0, y0, offset_x, offset_y, view_w, view_h):
+    @staticmethod
+    def _has_line_of_sight(tile_lookup, x0, y0, x1, y1):
+        """Match the original client's Bresenham LOS against known map tiles."""
+        dx, dy = abs(x1 - x0), abs(y1 - y0)
+        sx = 1 if x0 < x1 else -1
+        sy = 1 if y0 < y1 else -1
+        error = dx - dy
+        x, y = x0, y0
+        while True:
+            if (x, y) == (x1, y1):
+                return True
+            if (x, y) != (x0, y0) and tile_lookup.get((x, y), 0) in {1, 2, 5}:
+                return False
+            doubled = 2 * error
+            if doubled > -dy:
+                error -= dy
+                x += sx
+            if doubled < dx:
+                error += dx
+                y += sy
+
+    def _draw_world_overlays(
+        self, surface, state, x0, y0, offset_x, offset_y,
+        view_w, view_h, tile_lookup,
+    ):
         me = state.get("me", {})
         px, py = int(me.get("x", 0)), int(me.get("y", 0))
         reach = self._weapon_range(me)
@@ -279,10 +305,14 @@ class PixelGame:
         if self.show_range and self.aim_angle is None:
             for dy in range(-reach, reach + 1):
                 for dx in range(-reach, reach + 1):
-                    if max(abs(dx), abs(dy)) > reach or (dx == 0 and dy == 0):
+                    if (dx == 0 and dy == 0) or math.hypot(dx, dy) > reach + 0.5:
                         continue
                     tx, ty = px + dx, py + dy
                     if not (x0 <= tx < x0 + view_w and y0 <= ty < y0 + view_h):
+                        continue
+                    if tile_lookup.get((tx, ty), 0) in {1, 2, 5}:
+                        continue
+                    if not self._has_line_of_sight(tile_lookup, px, py, tx, ty):
                         continue
                     rect = pygame.Rect(
                         offset_x + (tx - x0) * TILE_SIZE + 3,
@@ -396,16 +426,21 @@ class PixelGame:
         me = state.get("me", {})
         px, py = int(me.get("x", 0)), int(me.get("y", 0))
         reach = self._weapon_range(me)
+        _level, cells = self._map_data(state)
+        tile_lookup = {(wx, wy): tile_id for wx, wy, tile_id, _visible in cells}
         candidates = []
         for entity in state.get("entities", []):
-            if entity.get("att") != "hostile" and entity.get("kind") != "enemy":
+            if entity.get("att") != "hostile":
                 continue
-            dx, dy = int(entity.get("x", 0)) - px, int(entity.get("y", 0)) - py
-            distance = max(abs(dx), abs(dy))
-            if distance == 0 or distance > reach:
+            tx, ty = int(entity.get("x", 0)), int(entity.get("y", 0))
+            dx, dy = tx - px, ty - py
+            distance = math.hypot(dx, dy)
+            if distance == 0 or distance > reach + 0.5:
+                continue
+            if not self._has_line_of_sight(tile_lookup, px, py, tx, ty):
                 continue
             angle = math.degrees(math.atan2(dy, dx)) % 360
-            candidates.append((distance, angle))
+            candidates.append((max(abs(dx), abs(dy)), angle))
         if not candidates:
             return self.last_angle
         _, angle = min(candidates, key=lambda item: item[0])
