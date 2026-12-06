@@ -284,7 +284,7 @@ def _draw_caravan(image: pygame.Surface) -> None:
     pygame.draw.rect(image, (224, 179, 81), (8, 7, 2, 2))
 
 
-def make_sprite(kind: str) -> pygame.Surface:
+def make_sprite(kind: str, *, frame: int = 0) -> pygame.Surface:
     image = pygame.Surface((16, 16), pygame.SRCALPHA)
     p = lambda color, x, y, w=1, h=1: pygame.draw.rect(image, color, (x, y, w, h))
 
@@ -392,4 +392,10 @@ def make_sprite(kind: str) -> pygame.Surface:
             p((229, 190, 75), 6, 2, 4, 5)
     else:
         image.fill((83, 145, 75))
+    if int(frame) % 2:
+        # Shift only the lower silhouette by one pixel: a crisp, pixel-art
+        # step pose that works for humanoids and quadrupeds alike.
+        lower_body = image.subsurface((0, 10, 16, 6)).copy()
+        image.fill((0, 0, 0, 0), (0, 10, 16, 6))
+        image.blit(lower_body, (1, 10))
     return image

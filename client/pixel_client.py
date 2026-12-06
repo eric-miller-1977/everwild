@@ -35,6 +35,8 @@ TILE_SIZE = 28
 # The server enforces a 120 ms movement cooldown; a slightly longer client
 # repeat interval avoids sending commands that are guaranteed to be rejected.
 MOVE_REPEAT_INTERVAL = 0.15
+WALK_ANIMATION_DURATION = 0.36
+WALK_ANIMATION_FRAME_INTERVAL = 0.12
 MAP_BG = (20, 25, 31)
 HUD_BG = (27, 31, 39)
 TEXT = (235, 231, 215)
@@ -130,6 +132,8 @@ class PixelGame:
         self.small_font = None
         self.tiny_font = None
         self.sprites = {}
+        # Visual-only movement history; server snapshots remain authoritative.
+        self._movement_tracks = {}
         self.screen = None
         self._targeting_source = None
         self._targeting_cache = None
@@ -208,13 +212,56 @@ class PixelGame:
                     cells.append((wx, wy, tile_id, visible))
         return level, cells
 
-    def _sprite(self, key):
-        if key not in self.sprites:
-            sprite = make_sprite(key)
-            self.sprites[key] = pygame.transform.scale(
+    @staticmethod
+    def _entity_animation_key(entity, group, index):
+        """Build a stable-enough visual key without requiring protocol changes."""
+        identity = next(
+            (entity.get(field) for field in ("id", "eid", "entity_id", "uid")
+             if entity.get(field) is not None),
+            None,
+        )
+        if identity is None:
+            identity = (
+                entity.get("name"), entity.get("job"),
+                entity.get("ch"), index,
+            )
+        return group, identity
+
+    def _movement_frame(self, key, x, y, now=None):
+        """Return a two-frame walk cycle only shortly after a real tile change."""
+        now = time.monotonic() if now is None else now
+        tracks = getattr(self, "_movement_tracks", None)
+        if tracks is None:
+            tracks = self._movement_tracks = {}
+
+        position = (int(x), int(y))
+        track = tracks.get(key)
+        if track is None:
+            tracks[key] = {
+                "position": position,
+                "started_at": 0.0,
+                "moving_until": 0.0,
+            }
+            return 0
+
+        if track["position"] != position:
+            track["position"] = position
+            track["started_at"] = now
+            track["moving_until"] = now + WALK_ANIMATION_DURATION
+
+        if now >= track["moving_until"]:
+            return 0
+        elapsed = max(0.0, now - track["started_at"])
+        return int(elapsed / WALK_ANIMATION_FRAME_INTERVAL) % 2
+
+    def _sprite(self, key, frame=0):
+        cache_key = (key, int(frame) % 2)
+        if cache_key not in self.sprites:
+            sprite = make_sprite(key, frame=cache_key[1])
+            self.sprites[cache_key] = pygame.transform.scale(
                 sprite, (TILE_SIZE, TILE_SIZE)
             )
-        return self.sprites[key]
+        return self.sprites[cache_key]
 
     def _cell_screen_pos(self, x, y, x0, y0, offset_x, offset_y):
         return (
@@ -255,20 +302,25 @@ class PixelGame:
             px, py = self._cell_screen_pos(sx, sy, x0, y0, offset_x, offset_y)
             surface.blit(self._sprite(str(structure.get("type", "workbench"))), (px, py))
 
-        for entity in state.get("entities", []):
+        for index, entity in enumerate(state.get("entities", [])):
             ex, ey = int(entity["x"]), int(entity["y"])
             px, py = self._cell_screen_pos(ex, ey, x0, y0, offset_x, offset_y)
             key = entity_sprite_key(entity)
-            surface.blit(self._sprite(key), (px, py))
+            animation_key = self._entity_animation_key(entity, "entity", index)
+            frame = self._movement_frame(animation_key, ex, ey)
+            surface.blit(self._sprite(key, frame), (px, py))
 
-        for other in state.get("players", []):
+        for index, other in enumerate(state.get("players", [])):
             ox, oy = int(other["x"]), int(other["y"])
             px, py = self._cell_screen_pos(ox, oy, x0, y0, offset_x, offset_y)
-            surface.blit(self._sprite("player"), (px, py))
+            animation_key = self._entity_animation_key(other, "player", index)
+            frame = self._movement_frame(animation_key, ox, oy)
+            surface.blit(self._sprite("player", frame), (px, py))
 
         if x0 <= player_x < x0 + view_w and y0 <= player_y < y0 + view_h:
             px, py = self._cell_screen_pos(player_x, player_y, x0, y0, offset_x, offset_y)
-            surface.blit(self._sprite("player"), (px, py))
+            frame = self._movement_frame(("player", "local"), player_x, player_y)
+            surface.blit(self._sprite("player", frame), (px, py))
 
         phase = (state.get("day") or {}).get("phase", "day")
         if phase in ("dusk", "night", "dawn"):
