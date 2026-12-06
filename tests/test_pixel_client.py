@@ -1,6 +1,7 @@
 """Regression tests for the Pygame game client."""
 from __future__ import annotations
 
+import importlib.util
 import queue
 import socket
 import sys
@@ -12,9 +13,23 @@ from types import SimpleNamespace
 import pytest
 
 import pygame
-CLIENT_DIR = Path(__file__).resolve().parents[1] / "client"
+REPO_ROOT = Path(__file__).resolve().parents[1]
+CLIENT_DIR = REPO_ROOT / "client"
+SERVER_GAME_DIR = REPO_ROOT / "server" / "game"
 if str(CLIENT_DIR) not in sys.path:
     sys.path.insert(0, str(CLIENT_DIR))
+
+
+def _load_server_config():
+    """Load server config by file path without relying on another test's sys.path."""
+    spec = importlib.util.spec_from_file_location(
+        "_everwild_server_config_for_tests", SERVER_GAME_DIR / "config.py",
+    )
+    if spec is None or spec.loader is None:
+        raise RuntimeError("could not load server/game/config.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 from pixel_client import Network, PixelGame, PROTOCOL_VERSION, TILE_SIZE
 from pixel_ui import PixelUI
@@ -126,7 +141,7 @@ def test_client_game_support_modules_are_package_scoped():
     assert Path(client_data.__file__).parent == support_dir
     assert Path(client_logic.__file__).parent == support_dir
     assert Path(client_mechanics.__file__).parent == support_dir
-    import config as server_config
+    server_config = _load_server_config()
 
     assert server_config is not client_config
     assert server_config.RNG is not client_config.RNG
@@ -137,7 +152,7 @@ def test_client_game_support_modules_are_package_scoped():
 
 def test_client_config_mirrors_server_low_object_tile_semantics():
     import game_support.config as client_config
-    import config as server_config
+    server_config = _load_server_config()
 
     assert client_config.LOW_OBJECT == server_config.LOW_OBJECT == 26
     assert client_config.GLYPH[26] == server_config.GLYPH[26] == "▪"
@@ -2214,6 +2229,15 @@ def test_o_opens_journal_without_conflicting_with_hjkl_movement():
 
     assert opened == [True]
 
+
+
+def test_low_object_sprite_can_be_created():
+    from pixel_assets import make_sprite
+
+    sprite = make_sprite("low_object")
+
+    assert sprite.get_size() == (16, 16)
+    assert sprite.get_flags() & pygame.SRCALPHA
 
 
 def test_map_decoder_accepts_extended_region_tile_ids():
