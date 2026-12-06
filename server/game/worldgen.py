@@ -1,6 +1,6 @@
 """Генерация поверхности мира, деревень и населения."""
 from config import (CAVE, DOOR, FIELD, FLOOR, FOREST, GRASS, HOUSE, MOUNTAIN,
-                    RNG, ROAD, ROCK, STAIRS_DOWN, TREE, WATER, WORLD_H, WORLD_W)
+                    RNG, ROAD, ROCK, REGION_GATE, STAIRS_DOWN, TREE, WATER, WORLD_H, WORLD_W)
 from entities import Level, spawn
 from mechanics import reachable_from
 
@@ -82,9 +82,22 @@ def build_village(grid, v):
         grid[cy][cx + 3] = WATER
 
 
+
+def _region_approach_cells():
+    """Cells reserved for unobstructed travel through the three border gates."""
+    center = WORLD_W // 2
+    side = WORLD_H // 2
+    return (
+        {(center, y) for y in range(0, 10)}
+        | {(center, y) for y in range(WORLD_H - 10, WORLD_H)}
+        | {(x, side) for x in range(WORLD_W - 10, WORLD_W)}
+    )
+
+
 def populate_world(grid, biomes, villages, reach, start):
     entities = []
     occupied = {start}
+    protected = _region_approach_cells()
 
     def add(x, y, ch, **kw):
         if (x, y) not in occupied:
@@ -104,7 +117,8 @@ def populate_world(grid, biomes, villages, reach, start):
 
     cave = [p for p in reach if grid[p[1]][p[0]] == CAVE and far(p)]
     forest = [p for p in reach if grid[p[1]][p[0]] in (GRASS, ROAD)
-              and biomes[p[1]][p[0]] == FOREST and far(p)]
+              and biomes[p[1]][p[0]] == FOREST and far(p)
+              and p not in protected]
     field = [p for p in reach if grid[p[1]][p[0]] == GRASS
              and biomes[p[1]][p[0]] == FIELD and not near_village(p)]
 
@@ -137,7 +151,8 @@ def populate_world(grid, biomes, villages, reach, start):
     for vi, (cx, cy, x0, y0, x1, y1) in enumerate(villages):
         # Keep door tiles clear so houses remain accessible.
         spots = [(x, y) for y in range(y0, y1 + 1) for x in range(x0, x1 + 1)
-                 if grid[y][x] in (GRASS, ROAD) and (x, y) not in occupied]
+                 if grid[y][x] in (GRASS, ROAD) and (x, y) not in occupied
+                 and (x, y) not in protected]
         RNG.shuffle(spots)
         elder_placed = False
         for ch, n in (('v', 4), ('f', 1), ('c', 1)):
@@ -210,11 +225,26 @@ def generate_world():
     for y in range(WORLD_H):
         grid[y][0] = grid[y][WORLD_W - 1] = ROCK
 
+    # Three permanent border passages connect the heartlands to distinct regions.
+    center = WORLD_W // 2
+    grid[0][center] = REGION_GATE
+    for y in range(1, 10):
+        grid[y][center] = ROAD
+    grid[WORLD_H - 1][center] = REGION_GATE
+    for y in range(WORLD_H - 10, WORLD_H - 1):
+        grid[y][center] = ROAD
+    side = WORLD_H // 2
+    grid[side][WORLD_W - 1] = REGION_GATE
+    for x in range(WORLD_W - 10, WORLD_W - 1):
+        grid[side][x] = ROAD
+
     start = villages[0][:2]
     reach = reachable_from(grid, start)
 
     # вход в пещеры — в самой дальней от старта горе (до заселения мира)
-    mountains = [(x, y) for x, y, b in seeds if b == MOUNTAIN]
+    protected = _region_approach_cells()
+    mountains = [(x, y) for x, y, b in seeds
+                 if b == MOUNTAIN and (x, y) not in protected]
     cave_pos = None
     if mountains:
         mx, my = max(mountains, key=lambda m: abs(m[0] - start[0]) + abs(m[1] - start[1]))
@@ -231,7 +261,13 @@ def generate_world():
     entities = populate_world(grid, biomes, villages, reach, start)
 
     lvl = Level(name='Мир', grid=grid, is_dungeon=False,
-                biomes=biomes, villages=villages)
+                biomes=biomes, villages=villages, region_id='heartlands')
+    lvl.region_name = 'Родные земли'
+    lvl.exits = {
+        (center, 0): ('frostlands', (center, WORLD_H - 2)),
+        (WORLD_W - 1, side): ('desert', (1, side)),
+        (center, WORLD_H - 1): ('swamp', (center, 1)),
+    }
     lvl.entities = entities
     lvl.cave_pos = cave_pos
     lvl.player_start = start

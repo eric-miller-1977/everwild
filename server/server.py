@@ -62,6 +62,7 @@ from logic import (MODE_EXPLORE, _advance_crops, _ambient_step, threats_near,
                    open_chest, player_attack, use_item, use_tool,
                    PATROL_CHANCE)
 import husbandry
+from regions import generate_region
 import dialogue_engine
 from ai.controller import decide_npc_action, perceive_target
 from ai.performance import (
@@ -78,7 +79,7 @@ from trading import (buy_potion, quest_action, sell_item,
 from village_sim import (PROFESSION_NAMES, advance_day_clock,
                          advance_village_production, update_villagers)
 
-PROTOCOL_VERSION = 3
+PROTOCOL_VERSION = 4
 MAX_LINE = 64 * 1024
 MAX_NAME = 20
 MAX_HALF_W, MAX_HALF_H = 40, 40
@@ -292,13 +293,40 @@ class GameServer:
         self.ghost = ghost
         self.shared['log'] = []
         self.world = self.shared['world']
+        self.regions = {'heartlands': self.world}
         self.sessions = {}       # имя -> Session
         self.offline = {}        # имя -> (Player, уровень, overworld_return)
         self.next_id = 1
 
     # ---------- Утилиты ----------
     def level_key(self, lvl):
-        return 'world' if lvl is self.world else lvl.depth
+        if lvl is self.world:
+            return 'world'
+        if lvl.is_dungeon:
+            return lvl.depth
+        return getattr(lvl, 'region_id', 'heartlands')
+
+    def get_region(self, region_id):
+        """Return a cached region, generating it only on first visit."""
+        if region_id not in self.regions:
+            self.regions[region_id] = generate_region(region_id)
+        return self.regions[region_id]
+
+    def _use_region_exit(self, s, position):
+        """Transfer a player between connected surface regions."""
+        destination = getattr(s.level, 'exits', {}).get(position)
+        if destination is None:
+            return False
+        region_id, entry = destination
+        target = self.get_region(region_id)
+        s.view['current'] = target
+        s.player.x, s.player.y = self.free_cell_near(
+            target, entry[0], entry[1], exclude=s,
+        )
+        s.vis_cache = None
+        s.dirty = True
+        s.say(f'Ты переходишь в регион: {target.region_name}.')
+        return True
 
     def entity_target_id(self, lvl, entity):
         """Stable identity for a level entity, independent of its current cell."""
@@ -417,6 +445,10 @@ class GameServer:
             rows.append(''.join(row))
 
         def in_window(e):
+            if getattr(e, 'concealed', False):
+                distance = max(abs(e.x - p.x), abs(e.y - p.y))
+                if distance > 2:
+                    return False
             return x0 <= e.x <= x1 and y0 <= e.y <= y1 and (e.x, e.y) in vis
 
         ents = [{
@@ -492,6 +524,8 @@ class GameServer:
         ), None)
         if lvl.is_dungeon:
             place_name = f"{lvl.name} · глубина {lvl.depth}"
+        elif getattr(lvl, 'region_id', 'heartlands') != 'heartlands':
+            place_name = getattr(lvl, 'region_name', lvl.name)
         elif settlement is not None:
             place_name = settlement.name
         elif isinstance(biome, int) and 0 <= biome < len(BIOME_NAME):
@@ -516,6 +550,8 @@ class GameServer:
                     'tick': self.shared['day_tick'],
                     'phase': self.shared['day_phase']},
             'level': {'name': lvl.name, 'place_name': place_name,
+                      'region_id': getattr(lvl, 'region_id', 'heartlands'),
+                      'region_name': getattr(lvl, 'region_name', lvl.name),
                       'depth': lvl.depth, 'dungeon': lvl.is_dungeon,
                       'w': lvl.w, 'h': lvl.h,
                       'view_radius': lvl.view_radius,
@@ -698,7 +734,9 @@ class GameServer:
             return
         p.x, p.y = nx, ny
         tile = lvl.grid[ny][nx]
-        self._use_stairs(s, tile)
+        if self._use_stairs(s, tile):
+            return
+        self._use_region_exit(s, (nx, ny))
 
     def _use_stairs(self, s, tile):
         """Activate a staircase immediately when the player enters its tile."""
@@ -875,7 +913,9 @@ class GameServer:
         elif (job == 'elder' or getattr(target, 'elder', False)) \
                 and target.attitude != 'hostile':
             self.start_npc_dialogue(s, target, 'elder')
-        elif target.kind == 'peaceful' and not target.angry and job == 'trader':
+        elif target.kind == 'peaceful' and not target.angry and job in (
+                'trader', 'north_trader', 'desert_trader',
+        ):
             if self.trader_open(target) and self.shared['day_phase'] == 'day':
                 quest = s.player.story_quest
                 if quest and quest.get('id') == 'lost_caravan' and quest.get('stage') == 'find_trader':
@@ -1142,11 +1182,12 @@ class GameServer:
             return None
         for e in self.adjacent_entities(s):
             job = getattr(e, 'profession', None)
-            if e.kind != 'peaceful' or e.angry or job not in ('trader', 'elder'):
+            if e.kind != 'peaceful' or e.angry or job not in (
+                    'trader', 'north_trader', 'desert_trader', 'elder'):
                 continue
             if need_elder and job != 'elder':
                 continue
-            if job == 'trader' and not self.trader_open(e):
+            if job in ('trader', 'north_trader', 'desert_trader') and not self.trader_open(e):
                 continue
             return e
         s.say('Рядом нет торговца' + (' или Старейшины.' if not need_elder else '-Старейшины.'))
