@@ -431,6 +431,14 @@ class GameServer:
                 'name': station['name'],
                 'glyph': station.get('glyph', '?'),
             })
+        furniture = []
+        for item in getattr(lvl, 'city_furniture', ()) or ():
+            sx, sy = item.get('x'), item.get('y')
+            if (type(sx) is not int or type(sy) is not int
+                    or (sx, sy) not in seen
+                    or not (x0 <= sx <= x1 and y0 <= sy <= y1)):
+                continue
+            furniture.append({'type': item['type'], 'x': sx, 'y': sy})
         others = [{
             'id': o.id, 'name': o.name, 'x': o.player.x, 'y': o.player.y,
             'hp': o.player.hp, 'maxhp': o.player.maxhp,
@@ -481,7 +489,7 @@ class GameServer:
                       'view_radius': lvl.view_radius,
                       'biome': (lvl.biomes[p.y][p.x] if lvl.biomes else 0),
                       'villages': [list(v) for v in lvl.villages],
-                      'structures': structures},
+                      'structures': structures, 'furniture': furniture},
             'view': {'x0': x0, 'y0': y0, 'rows': rows},
             'entities': ents,
             'crops': crops,
