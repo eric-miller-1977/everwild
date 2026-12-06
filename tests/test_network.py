@@ -99,7 +99,7 @@ def test_entity_snapshot_exposes_stable_identity_when_target_moves():
     )
 
     assert second_entry["id"] == stable_id
-    assert second_entry["id"].startswith("enemy:g:Target identity test:")
+    assert second_entry["id"].startswith("world:enemy:g:Target identity test:")
 
 
 def test_tcp_two_players_receive_welcome_state_and_pong():
