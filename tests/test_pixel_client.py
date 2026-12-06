@@ -357,6 +357,29 @@ def test_auto_attack_pauses_during_manual_aim_and_resumes_afterward():
     assert len(game.net.commands) == 1
 
 
+
+def test_auto_attack_backs_off_after_non_cooldown_server_rejection():
+    game = _aim_input_game(_aim_test_state("sword", [
+        {"id": "enemy:g:TargetA:2:1", "x": 2, "y": 1,
+         "ch": "g", "name": "TargetA", "kind": "enemy",
+         "att": "hostile", "hp": 8},
+    ]))
+    game.update_auto_attack(now=50.0)
+    pending = game.auto_attack["pending_req_id"]
+
+    game._handle_auto_attack_error({
+        "req_id": pending, "code": "invalid_target", "text": "invalid target",
+    })
+    assert game.auto_attack is None
+
+    retry_at = game.auto_attack_retry_at
+    game.update_auto_attack(now=retry_at - 0.01)
+    assert len(game.net.commands) == 1
+
+    game.update_auto_attack(now=retry_at + 0.01)
+    assert len(game.net.commands) == 2
+
+
 def test_enemy_health_bar_visibility_matches_original_and_selected_target():
     healthy = {"x": 4, "y": 2, "ch": "g", "kind": "enemy",
                "hp": 8, "maxhp": 8}
