@@ -1193,6 +1193,8 @@ class GameServer:
     @staticmethod
     def merchant_item_allowed(npc, item_id):
         """Check an offer against the selected merchant's specialty."""
+        if not isinstance(item_id, str):
+            return False
         category = getattr(npc, 'shop_category', None) or 'general'
         if item_id == '__upgrade_weapon__':
             return category == 'weapons'
@@ -1272,6 +1274,9 @@ class GameServer:
 
     def act_trade(self, s, msg):
         action = msg.get('action')
+        if not isinstance(action, str):
+            s.say('Неизвестное торговое действие.')
+            return
         if action == 'quest':
             if self.trade_partner(s, need_elder=True, ignore_time=True):
                 s.say(quest_action(s.view))
