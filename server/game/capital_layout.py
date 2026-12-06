@@ -92,13 +92,19 @@ class MarketStallSpec:
 CORE_ORIGIN = Cell(160, 90)
 CORE_SIZE = 60
 CORE_BUILDING_CLEARANCE = 3
+AVENUE_CENTER = CORE_SIZE // 2
+AVENUE_HALF_WIDTH = 1
+AVENUE_ROWS = tuple(range(
+    AVENUE_CENTER - AVENUE_HALF_WIDTH,
+    AVENUE_CENTER + AVENUE_HALF_WIDTH + 1,
+))
+AVENUE_COLUMNS = AVENUE_ROWS
 PLAZA_BOUNDS = Rect(25, 25, 35, 35)
 FOUNTAIN_BOUNDS = Rect(28, 28, 32, 32)
 FOUNTAIN_WATER_BOUNDS = Rect(29, 29, 31, 31)
 TOWN_HALL_BASE = Cell(20, 22)
-PLAZA_REVEAL_ZONE = frozenset(
-    Cell(x, y) for y in range(27, 30) for x in range(18, 23)
-)
+PLAZA_REVEAL_BOUNDS = Rect(18, 27, 22, 29)
+PLAZA_REVEAL_ZONE = PLAZA_REVEAL_BOUNDS.cells()
 
 BUILDINGS = (
     BuildingSpec("town_hall", "building_town_hall", Rect(14, 5, 26, 22),
@@ -138,11 +144,12 @@ MARKET_STALLS = tuple(
 
 def _road_cells():
     cells = set()
-    # Three-tile east-west avenue and north/south continuation, centered at (30, 30).
-    cells.update(Cell(x, y) for x in range(CORE_SIZE) for y in (29, 30, 31))
+    # Three-tile east-west avenue and north/south continuation.
+    cells.update(Cell(x, y) for x in range(CORE_SIZE) for y in AVENUE_ROWS)
     cells.update(
-        Cell(x, y) for x in (29, 30, 31)
-        for y in (*range(0, 25), *range(36, CORE_SIZE))
+        Cell(x, y) for x in AVENUE_COLUMNS
+        for y in (*range(0, PLAZA_BOUNDS.top),
+                  *range(PLAZA_BOUNDS.bottom + 1, CORE_SIZE))
     )
     # The entire 11x11 plaza is paved; the 5x5 fountain remains blocked.
     cells.update(PLAZA_BOUNDS.cells())
@@ -303,17 +310,20 @@ def validate_capital_layout():
         if stall.front_access_cell not in CORE_ROAD_CELLS:
             errors.append(f"{stall.object_id}: customer access is not on a road")
 
-    if len(FOUNTAIN_BLOCKED_CELLS) != 25 or len(FOUNTAIN_WATER_CELLS) != 9:
-        errors.append("fountain must be 5x5 with 3x3 water")
+    if FOUNTAIN_BLOCKED_CELLS != FOUNTAIN_BOUNDS.cells():
+        errors.append("fountain blocked footprint differs from its bounds")
+    if FOUNTAIN_WATER_CELLS != FOUNTAIN_WATER_BOUNDS.cells():
+        errors.append("fountain water footprint differs from its bounds")
     if not FOUNTAIN_WATER_CELLS <= FOUNTAIN_BLOCKED_CELLS:
         errors.append("fountain water falls outside blocked footprint")
     if CORE_ROAD_CELLS & FOUNTAIN_BLOCKED_CELLS:
         errors.append("road overlaps fountain")
-    if len(PLAZA_REVEAL_ZONE) != 15 or not plaza_reveal_has_los():
-        errors.append("reveal zone must contain 15 cells within SIGHT and LOS")
+    if (PLAZA_REVEAL_ZONE != PLAZA_REVEAL_BOUNDS.cells()
+            or not plaza_reveal_has_los()):
+        errors.append("reveal zone differs from its bounds or fails SIGHT/LOS")
     if any(
         Cell(x, y) not in CORE_ROAD_CELLS
-        for x in range(CORE_SIZE) for y in (29, 30, 31)
+        for x in range(CORE_SIZE) for y in AVENUE_ROWS
         if Cell(x, y) not in FOUNTAIN_BLOCKED_CELLS
     ):
         errors.append("main avenue is narrower than three cells")
@@ -352,7 +362,7 @@ def build_capital_core(grid, *, gate, origin=CORE_ORIGIN):
         raise ValueError("world grid must be rectangular")
 
     gate_x, gate_y = gate
-    if gate_y != origin.y + CORE_SIZE // 2:
+    if gate_y != origin.y + AVENUE_CENTER:
         raise ValueError("gate must align with the core's central avenue")
     if (origin.x < 0 or origin.y < 0
             or origin.x + CORE_SIZE > width
@@ -393,5 +403,5 @@ def build_capital_core(grid, *, gate, origin=CORE_ORIGIN):
 
     # Keep a three-tile-wide approach ending immediately before the gate.
     for x in range(origin.x + CORE_SIZE, gate_x):
-        for y in range(gate_y - 1, gate_y + 2):
+        for y in range(gate_y - AVENUE_HALF_WIDTH, gate_y + AVENUE_HALF_WIDTH + 1):
             grid[y][x] = ROAD
