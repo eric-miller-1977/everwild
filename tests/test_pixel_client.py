@@ -617,3 +617,131 @@ def test_pixel_game_sprite_cache_keeps_terrain_variants_separate():
         meadow_b, "RGBA"
     )
     assert len(game.sprites) == 2
+
+
+
+def test_cave_and_dungeon_surfaces_are_stone_not_grass():
+    from pixel_assets import make_sprite
+
+    sprites = [
+        make_sprite("cave_floor", variant=0),
+        make_sprite("dungeon_floor", variant=1),
+        make_sprite("mountain_rock_15", variant=2),
+        make_sprite("dungeon_wall_15", variant=3),
+    ]
+    assert all(sprite.get_size() == (16, 16) for sprite in sprites)
+
+    for sprite in sprites:
+        red, green, blue, _alpha = sprite.get_at((0, 0))
+        # These surfaces must never inherit the grassy green underlay.
+        assert not (green > red * 1.15 and green > blue * 1.12)
+
+    assert pygame.image.tostring(sprites[0], "RGBA") != pygame.image.tostring(
+        sprites[1], "RGBA"
+    )
+    assert pygame.image.tostring(sprites[2], "RGBA") != pygame.image.tostring(
+        sprites[3], "RGBA"
+    )
+
+
+def test_connected_rock_walls_and_house_walls_have_directional_variants():
+    from pixel_assets import make_sprite
+
+    mountain_open = make_sprite("mountain_rock_0", variant=1)
+    mountain_connected = make_sprite("mountain_rock_15", variant=1)
+    cave_open = make_sprite("dungeon_wall_0", variant=1)
+    cave_connected = make_sprite("dungeon_wall_15", variant=1)
+    assert pygame.image.tostring(mountain_open, "RGBA") != pygame.image.tostring(
+        mountain_connected, "RGBA"
+    )
+    assert pygame.image.tostring(cave_open, "RGBA") != pygame.image.tostring(
+        cave_connected, "RGBA"
+    )
+
+    horizontal = make_sprite("house_wall_10", variant=0)
+    vertical = make_sprite("house_wall_5", variant=0)
+    corner = make_sprite("house_wall_6", variant=0)
+    assert len({
+        pygame.image.tostring(sprite, "RGBA")
+        for sprite in (horizontal, vertical, corner)
+    }) == 3
+
+    doors = [
+        pygame.image.tostring(make_sprite(f"house_door_{side}"), "RGBA")
+        for side in ("n", "e", "s", "w")
+    ]
+    assert len(set(doors)) == 4
+
+
+def _render_map_tile_keys(state):
+    game = object.__new__(PixelGame)
+    rendered_keys = []
+    tile = pygame.Surface((28, 28))
+
+    def sprite(key, frame=0, variant=0):
+        rendered_keys.append(key)
+        return tile
+
+    game._sprite = sprite
+    game._camera_position = lambda *args, **kwargs: (0.0, 0.0)
+    game._movement_frame = lambda *args, **kwargs: 0
+    game._draw_entity_health_bars = lambda *args, **kwargs: None
+    game._draw_world_overlays = lambda *args, **kwargs: None
+    surface = pygame.Surface((256, 192))
+    game.draw_map(surface, state)
+    return rendered_keys
+
+
+def test_draw_map_selects_real_cave_floor_and_connected_dungeon_walls():
+    state = {
+        "level": {"w": 3, "h": 3, "dungeon": True, "structures": []},
+        "view": {"x0": 0, "y0": 0, "rows": ["ccc", "cdc", "ccc"]},
+        "me": {"x": 1, "y": 1},
+        "entities": [], "players": [], "crops": [],
+        "day": {"phase": "day"},
+    }
+
+    keys = _render_map_tile_keys(state)
+
+    assert "dungeon_floor" in keys
+    assert any(key.startswith("dungeon_wall_") for key in keys)
+    assert "grass" not in keys
+    assert "rock" not in keys
+    assert "cave" not in keys
+
+
+def test_draw_map_builds_house_walls_and_places_door_on_exterior_side():
+    state = {
+        "level": {"w": 4, "h": 3, "dungeon": False, "structures": []},
+        # HOUSE=f, FLOOR=i, DOOR=g. Interior floor north of the door means
+        # the doorway opens to the south edge of its wall tile.
+        "view": {"x0": 0, "y0": 0, "rows": ["ffff", "fiif", "fgff"]},
+        "me": {"x": 1, "y": 1},
+        "entities": [], "players": [], "crops": [],
+        "day": {"phase": "day"},
+    }
+
+    keys = _render_map_tile_keys(state)
+
+    assert "house_door_s" in keys
+    assert any(key.startswith("house_wall_") for key in keys)
+    assert "house" not in keys
+    assert "door" not in keys
+
+
+
+def test_draw_map_replaces_grass_backed_mountain_rocks_with_connected_cliffs():
+    state = {
+        "level": {"w": 3, "h": 3, "dungeon": False, "structures": []},
+        "view": {"x0": 0, "y0": 0, "rows": ["ccc", "cdc", "ccc"]},
+        "me": {"x": 1, "y": 1},
+        "entities": [], "players": [], "crops": [],
+        "day": {"phase": "day"},
+    }
+
+    keys = _render_map_tile_keys(state)
+
+    assert "cave_floor" in keys
+    assert any(key.startswith("mountain_rock_") for key in keys)
+    assert "grass" not in keys
+    assert "rock" not in keys

@@ -15,7 +15,9 @@ TILE_COLORS = {
     "floor": (105, 98, 84), "stairs_down": (72, 76, 77),
     "stairs_up": (164, 157, 139), "dirt": (125, 83, 55),
     "farmland": (100, 69, 49), "fence": (184, 132, 76),
-    "fence_gate": (184, 132, 76),
+    "fence_gate": (184, 132, 76), "cave_floor": (104, 100, 87),
+    "dungeon_floor": (76, 77, 75), "mountain_rock": (59, 69, 65),
+    "dungeon_wall": (43, 50, 56), "house_wall": (150, 104, 66),
 }
 
 NPC_SPRITES = {
@@ -319,6 +321,179 @@ def _draw_grass(image: pygame.Surface, variant: int = 0) -> None:
             image.set_at((x, y + 1), (222, 178, 91))
 
 
+# Cardinal neighbour bits used to join walls and cliffs into continuous forms.
+EDGE_N, EDGE_E, EDGE_S, EDGE_W = 1, 2, 4, 8
+
+
+def _draw_stone_floor(image: pygame.Surface, variant: int = 0,
+                      dungeon: bool = False) -> None:
+    """A continuous stone surface with subtle, irregular seams and no grass underlay."""
+    if dungeon:
+        palettes = (
+            ((68, 69, 68), (82, 82, 77), (54, 58, 59), (104, 99, 85)),
+            ((64, 67, 68), (77, 80, 78), (50, 55, 59), (96, 94, 84)),
+            ((72, 71, 66), (88, 85, 77), (57, 60, 59), (111, 101, 83)),
+            ((66, 69, 65), (81, 82, 75), (52, 57, 56), (99, 99, 87)),
+        )
+    else:
+        palettes = (
+            ((104, 100, 87), (125, 119, 101), (81, 82, 76), (148, 137, 111)),
+            ((99, 98, 87), (119, 116, 99), (76, 79, 73), (143, 133, 108)),
+            ((110, 104, 89), (132, 123, 101), (85, 84, 76), (153, 139, 111)),
+            ((101, 99, 91), (121, 117, 103), (79, 81, 76), (144, 135, 115)),
+        )
+    base, light, shade, sparkle = palettes[int(variant) % 4]
+    image.fill(base)
+    patterns = (
+        (((1, 5), (7, 2), (14, 6)), ((4, 11), (10, 9), (13, 14))),
+        (((3, 2), (11, 4), (6, 7)), ((1, 12), (9, 13), (14, 10))),
+        (((2, 8), (8, 3), (13, 5)), ((5, 13), (11, 11), (14, 14))),
+        (((1, 3), (6, 6), (12, 2)), ((3, 13), (9, 10), (14, 12))),
+    )
+    seams, flecks = patterns[int(variant) % 4]
+    for index, (x, y) in enumerate(seams):
+        image.set_at((x, y), shade)
+        if x + 1 < 16:
+            image.set_at((x + 1, y), light)
+        if y + 1 < 16 and index != 1:
+            image.set_at((x, y + 1), base)
+    for index, (x, y) in enumerate(flecks):
+        image.set_at((x, y), sparkle if index == 0 else light)
+        if index == 2:
+            image.set_at((x, y - 1), shade)
+    if variant in (1, 3):
+        pygame.draw.line(image, shade, (4, 4), (5, 5), 1)
+        pygame.draw.line(image, light, (5, 5), (6, 5), 1)
+    else:
+        pygame.draw.line(image, shade, (10, 6), (11, 7), 1)
+        pygame.draw.line(image, light, (11, 7), (12, 7), 1)
+
+
+def _draw_rock_wall(image: pygame.Surface, edge_mask: int,
+                    variant: int = 0, dungeon: bool = False) -> None:
+    """Draw connected solid cliff/wall cells with bevels only on exposed edges."""
+    if dungeon:
+        palettes = (
+            ((37, 44, 50), (52, 61, 66), (28, 34, 41), (82, 91, 91)),
+            ((40, 47, 53), (56, 64, 68), (30, 36, 43), (87, 94, 92)),
+            ((34, 42, 48), (49, 58, 64), (26, 32, 39), (77, 87, 89)),
+            ((39, 46, 51), (54, 62, 66), (29, 35, 41), (84, 90, 88)),
+        )
+    else:
+        palettes = (
+            ((51, 62, 57), (70, 82, 74), (35, 44, 42), (102, 113, 93)),
+            ((55, 65, 59), (75, 86, 76), (38, 47, 43), (109, 116, 96)),
+            ((47, 58, 55), (67, 78, 71), (32, 41, 39), (98, 108, 91)),
+            ((54, 63, 58), (73, 83, 75), (37, 45, 42), (106, 113, 94)),
+        )
+    base, facet, shadow, highlight = palettes[int(variant) % 4]
+    image.fill(base)
+    shapes = (
+        [(1, 2), (7, 1), (12, 3), (14, 8), (10, 12), (3, 11), (1, 7)],
+        [(2, 1), (10, 2), (14, 6), (12, 11), (6, 14), (2, 10)],
+        [(1, 4), (5, 1), (12, 2), (15, 7), (11, 13), (4, 12)],
+        [(3, 1), (11, 1), (14, 5), (13, 11), (7, 14), (2, 9)],
+    )
+    pygame.draw.polygon(image, facet, shapes[int(variant) % 4])
+    pygame.draw.polygon(image, shadow,
+                        [(3, 8), (7, 6), (13, 8), (12, 12), (6, 14), (2, 11)])
+    for x, y in ((4, 4), (9, 3), (12, 6), (6, 10), (10, 12)):
+        image.set_at((x, y), highlight if (x + variant) % 2 else base)
+    if not edge_mask & EDGE_N:
+        pygame.draw.line(image, shadow, (0, 0), (15, 0), 2)
+        pygame.draw.line(image, highlight, (1, 2), (14, 2), 1)
+    if not edge_mask & EDGE_E:
+        pygame.draw.line(image, shadow, (15, 0), (15, 15), 2)
+        pygame.draw.line(image, highlight, (13, 1), (13, 14), 1)
+    if not edge_mask & EDGE_S:
+        pygame.draw.line(image, shadow, (0, 15), (15, 15), 2)
+        pygame.draw.line(image, highlight, (1, 13), (14, 13), 1)
+    if not edge_mask & EDGE_W:
+        pygame.draw.line(image, shadow, (0, 0), (0, 15), 2)
+        pygame.draw.line(image, highlight, (2, 1), (2, 14), 1)
+
+
+def _draw_house_wall(image: pygame.Surface, edge_mask: int,
+                     variant: int = 0) -> None:
+    """A continuous timber-and-plaster wall segment, never a miniature house."""
+    wood_dark = (91, 57, 39)
+    wood = (139, 88, 52)
+    wood_light = (184, 126, 73)
+    plaster = (188, 151, 105)
+    plaster_light = (211, 177, 128)
+    image.fill(wood_dark)
+    horizontal = bool(edge_mask & EDGE_E and edge_mask & EDGE_W)
+    vertical = bool(edge_mask & EDGE_N and edge_mask & EDGE_S)
+    if horizontal:
+        pygame.draw.rect(image, wood, (0, 1, 16, 14))
+        pygame.draw.rect(image, plaster, (0, 4, 16, 8))
+        pygame.draw.line(image, wood_dark, (0, 3), (15, 3), 1)
+        pygame.draw.line(image, wood_light, (0, 4), (15, 4), 1)
+        pygame.draw.line(image, wood_dark, (0, 11), (15, 11), 1)
+        pygame.draw.line(image, wood_light, (0, 12), (15, 12), 1)
+        image.set_at((4 + variant * 2, 7), plaster_light)
+        image.set_at((10, 9 - variant % 2), (173, 135, 94))
+    elif vertical:
+        pygame.draw.rect(image, wood, (1, 0, 14, 16))
+        pygame.draw.rect(image, plaster, (4, 0, 8, 16))
+        pygame.draw.line(image, wood_dark, (3, 0), (3, 15), 1)
+        pygame.draw.line(image, wood_light, (4, 0), (4, 15), 1)
+        pygame.draw.line(image, wood_dark, (11, 0), (11, 15), 1)
+        pygame.draw.line(image, wood_light, (12, 0), (12, 15), 1)
+        image.set_at((7, 4 + variant * 2), plaster_light)
+    else:
+        pygame.draw.rect(image, wood, (1, 1, 14, 14))
+        pygame.draw.rect(image, plaster, (4, 4, 8, 8))
+        pygame.draw.rect(image, wood_light, (2, 2, 12, 1))
+        pygame.draw.rect(image, wood_dark, (2, 13, 12, 1))
+        image.set_at((7, 7 + variant % 2), plaster_light)
+    if not edge_mask & EDGE_N:
+        pygame.draw.line(image, (54, 39, 31), (0, 0), (15, 0), 2)
+        pygame.draw.line(image, wood_light, (1, 2), (14, 2), 1)
+    if not edge_mask & EDGE_E:
+        pygame.draw.line(image, (54, 39, 31), (15, 0), (15, 15), 2)
+        pygame.draw.line(image, wood_light, (13, 1), (13, 14), 1)
+    if not edge_mask & EDGE_S:
+        pygame.draw.line(image, (54, 39, 31), (0, 15), (15, 15), 2)
+        pygame.draw.line(image, wood_light, (1, 13), (14, 13), 1)
+    if not edge_mask & EDGE_W:
+        pygame.draw.line(image, (54, 39, 31), (0, 0), (0, 15), 2)
+        pygame.draw.line(image, wood_light, (2, 1), (2, 14), 1)
+
+
+def _draw_house_door(image: pygame.Surface, side: str) -> None:
+    """Doorway integrated into the wall plane, with its threshold on the outside."""
+    wall_mask = EDGE_E | EDGE_W if side in ("n", "s") else EDGE_N | EDGE_S
+    _draw_house_wall(image, wall_mask, 0)
+    dark = (46, 35, 29)
+    wood = (113, 67, 42)
+    wood_light = (181, 121, 65)
+    if side == "s":
+        pygame.draw.rect(image, dark, (4, 8, 8, 8))
+        pygame.draw.rect(image, wood_light, (3, 7, 10, 2))
+        pygame.draw.rect(image, wood, (5, 9, 6, 5))
+        pygame.draw.line(image, wood_light, (6, 10), (6, 13), 1)
+        pygame.draw.line(image, (214, 171, 100), (4, 14), (11, 14), 1)
+    elif side == "n":
+        pygame.draw.rect(image, dark, (4, 0, 8, 8))
+        pygame.draw.rect(image, wood_light, (3, 6, 10, 2))
+        pygame.draw.rect(image, wood, (5, 2, 6, 5))
+        pygame.draw.line(image, wood_light, (6, 2), (6, 5), 1)
+        pygame.draw.line(image, (214, 171, 100), (4, 1), (11, 1), 1)
+    elif side == "e":
+        pygame.draw.rect(image, dark, (8, 4, 8, 8))
+        pygame.draw.rect(image, wood_light, (7, 3, 2, 10))
+        pygame.draw.rect(image, wood, (9, 5, 5, 6))
+        pygame.draw.line(image, wood_light, (10, 6), (13, 6), 1)
+        pygame.draw.line(image, (214, 171, 100), (14, 4), (14, 11), 1)
+    else:
+        pygame.draw.rect(image, dark, (0, 4, 8, 8))
+        pygame.draw.rect(image, wood_light, (7, 3, 2, 10))
+        pygame.draw.rect(image, wood, (2, 5, 5, 6))
+        pygame.draw.line(image, wood_light, (2, 6), (5, 6), 1)
+        pygame.draw.line(image, (214, 171, 100), (1, 4), (1, 11), 1)
+
+
 def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surface:
     image = pygame.Surface((16, 16), pygame.SRCALPHA)
     p = lambda color, x, y, w=1, h=1: pygame.draw.rect(image, color, (x, y, w, h))
@@ -374,19 +549,7 @@ def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surfac
             image.set_at((x, y), (119, 164, 80))
         image.set_at((8, 13), (119, 79, 47))
     elif kind == "rock":
-        _draw_grass(image, variant)
-        pygame.draw.ellipse(image, (40, 71, 46, 105), (2, 11, 13, 4))
-        pygame.draw.polygon(image, (58, 66, 68), [
-            (2, 11), (3, 7), (6, 4), (11, 4), (14, 8), (13, 12), (8, 14), (3, 13),
-        ])
-        pygame.draw.polygon(image, (111, 119, 117), [
-            (4, 8), (6, 5), (10, 5), (13, 8), (11, 11), (5, 11),
-        ])
-        pygame.draw.polygon(image, (159, 163, 147), [
-            (6, 6), (8, 5), (10, 6), (8, 8), (5, 8),
-        ])
-        image.set_at((5, 9), (81, 91, 89))
-        image.set_at((11, 10), (75, 83, 82))
+        _draw_rock_wall(image, 0, variant, dungeon=False)
     elif kind == "water":
         water = (
             ((49, 111, 145), (81, 155, 176), (132, 199, 197)),
@@ -404,32 +567,27 @@ def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surfac
                          (5 + variant % 3, ripple_y), 1)
         pygame.draw.line(image, sparkle, (10, 10 + variant % 3), (13, 10 + variant % 3), 1)
         image.set_at(((7 + variant) % 15, 3 + variant % 2), (167, 215, 205))
-    elif kind == "cave":
-        _draw_grass(image, variant)
-        pygame.draw.ellipse(image, (36, 57, 43, 100), (1, 10, 15, 5))
-        pygame.draw.polygon(image, (90, 91, 91), [
-            (1, 12), (1, 7), (4, 3), (7, 2), (10, 3), (14, 7), (15, 13),
-        ])
-        pygame.draw.polygon(image, (47, 48, 57), [
-            (4, 13), (4, 8), (6, 5), (10, 5), (12, 8), (12, 14),
-        ])
-        pygame.draw.polygon(image, (22, 27, 35), [
-            (6, 14), (6, 9), (8, 7), (10, 9), (11, 14),
-        ])
-        image.set_at((5, 7), (135, 137, 129))
-        image.set_at((11, 6), (119, 122, 118))
+    elif kind in ("cave", "cave_floor"):
+        _draw_stone_floor(image, variant, dungeon=False)
+    elif kind == "dungeon_floor":
+        _draw_stone_floor(image, variant, dungeon=True)
+    elif kind.startswith("mountain_rock_"):
+        edge_mask = int(kind.rsplit("_", 1)[1]) & 15
+        _draw_rock_wall(image, edge_mask, variant, dungeon=False)
+    elif kind.startswith("dungeon_wall_"):
+        edge_mask = int(kind.rsplit("_", 1)[1]) & 15
+        _draw_rock_wall(image, edge_mask, variant, dungeon=True)
+    elif kind.startswith("house_wall_"):
+        edge_mask = int(kind.rsplit("_", 1)[1]) & 15
+        _draw_house_wall(image, edge_mask, variant)
+    elif kind.startswith("house_door_"):
+        side = kind.rsplit("_", 1)[1]
+        _draw_house_door(image, side if side in ("n", "e", "s", "w") else "s")
     elif kind in ("house", "door"):
-        _draw_grass(image, variant)
-        pygame.draw.ellipse(image, (41, 68, 44, 100), (1, 12, 15, 4))
-        # Timber wall, layered roof and dark doorway.
-        pygame.draw.rect(image, (91, 56, 42), (2, 6, 12, 8))
-        pygame.draw.rect(image, (174, 119, 75), (3, 7, 10, 6))
-        pygame.draw.polygon(image, (91, 47, 39), [(1, 7), (7, 1), (15, 7), (13, 8), (7, 4), (2, 8)])
-        pygame.draw.polygon(image, (139, 67, 49), [(3, 6), (7, 3), (13, 6), (11, 7), (7, 5)])
-        pygame.draw.line(image, (210, 151, 91), (4, 8), (11, 8), 1)
-        pygame.draw.rect(image, (87, 53, 39), (6, 9, 4, 5))
-        if kind == "door":
-            pygame.draw.rect(image, (202, 155, 89), (9, 10, 1, 1))
+        if kind == "house":
+            _draw_house_wall(image, 0, variant)
+        else:
+            _draw_house_door(image, "s")
     elif kind in ("road", "floor"):
         if kind == "road":
             image.fill((177, 143, 96))

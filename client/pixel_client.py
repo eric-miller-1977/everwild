@@ -356,11 +356,53 @@ class PixelGame:
         surface.fill(MAP_BG)
         surface.set_clip(previous_clip.clip(viewport))
         water_animation_frame = int(time.monotonic() * 2) % 2
+        cell_ids = {(wx, wy): tile_id for wx, wy, tile_id, _visible in cells}
+
+        def neighbor_mask(wx, wy, matching_ids):
+            mask = 0
+            for bit, dx, dy in (
+                (1, 0, -1), (2, 1, 0), (4, 0, 1), (8, -1, 0),
+            ):
+                if cell_ids.get((wx + dx, wy + dy)) in matching_ids:
+                    mask |= bit
+            return mask
+
+        is_dungeon = bool(level.get("dungeon"))
         for wx, wy, tile_id, visible in cells:
             px, py = self._cell_screen_pos(wx, wy, x0, y0, offset_x, offset_y)
             tile_key = TILE_NAMES.get(tile_id, "grass")
-            # Coordinate-seeded variation keeps adjacent grass and paths from
-            # repeating the exact same 16px texture in a visible grid.
+
+            # Rock and cave cells have different roles on the surface and
+            # underground. Render connected cliffs/walls as continuous masses,
+            # and render CAVE as a stone walkway/floor rather than a cave icon.
+            if tile_id == 2:
+                wall_mask = neighbor_mask(wx, wy, {2})
+                tile_key = (
+                    f"dungeon_wall_{wall_mask}" if is_dungeon
+                    else f"mountain_rock_{wall_mask}"
+                )
+            elif tile_id == 3:
+                tile_key = "dungeon_floor" if is_dungeon else "cave_floor"
+            elif tile_id == 5:
+                wall_mask = neighbor_mask(wx, wy, {5, 6})
+                tile_key = f"house_wall_{wall_mask}"
+            elif tile_id == 6:
+                # The adjacent interior floor tells which side of the wall the
+                # doorway opens onto. This keeps all four house orientations right.
+                if cell_ids.get((wx, wy - 1)) == 8:
+                    door_side = "s"
+                elif cell_ids.get((wx, wy + 1)) == 8:
+                    door_side = "n"
+                elif cell_ids.get((wx - 1, wy)) == 8:
+                    door_side = "e"
+                elif cell_ids.get((wx + 1, wy)) == 8:
+                    door_side = "w"
+                else:
+                    door_side = "s"
+                tile_key = f"house_door_{door_side}"
+
+            # Coordinate-seeded variation keeps adjacent tiles from repeating
+            # the exact same texture. It remains stable between frames.
             variant = (
                 (wx * 73856093) ^ (wy * 19349663) ^ (tile_id * 83492791)
             ) & 3
