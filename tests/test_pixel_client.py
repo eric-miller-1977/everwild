@@ -291,7 +291,7 @@ def test_pixel_pending_action_accepts_diagonal_keys_in_both_layouts():
 
 
 
-def test_pixel_modal_shortcuts_follow_russian_layout_and_preserve_f_a_case():
+def test_pixel_livestock_shortcuts_use_f_and_c_in_russian_layout():
     sent = []
     game = SimpleNamespace(
         state={},
@@ -307,7 +307,7 @@ def test_pixel_modal_shortcuts_follow_russian_layout_and_preserve_f_a_case():
         type=pygame.KEYDOWN, key=pygame.K_f, unicode="А", mod=pygame.KMOD_SHIFT,
     ))
     ui._handle_modal_key(SimpleNamespace(
-        type=pygame.KEYDOWN, key=pygame.K_a, unicode="Ф", mod=pygame.KMOD_SHIFT,
+        type=pygame.KEYDOWN, key=pygame.K_s, unicode="с", mod=0,
     ))
 
     assert sent == [
@@ -315,6 +315,11 @@ def test_pixel_modal_shortcuts_follow_russian_layout_and_preserve_f_a_case():
         ("livestock", {"action": "feed_all"}),
         ("livestock", {"action": "collect_all"}),
     ]
+
+    ui._handle_modal_key(SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_f, unicode="ф", mod=0,
+    ))
+    assert len(sent) == 3
 
 
 def test_pixel_modal_close_shortcut_works_in_russian_layout():
