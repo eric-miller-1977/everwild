@@ -14,7 +14,7 @@ CLIENT_DIR = Path(__file__).resolve().parents[1] / "client"
 if str(CLIENT_DIR) not in sys.path:
     sys.path.insert(0, str(CLIENT_DIR))
 
-from pixel_client import PixelGame
+from pixel_client import PixelGame, TILE_SIZE
 from pixel_ui import PixelUI
 
 
