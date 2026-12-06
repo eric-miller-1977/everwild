@@ -383,16 +383,21 @@ class PixelGame:
         view = state.get("view", {})
         x0, y0 = int(view.get("x0", 0)), int(view.get("y0", 0))
         cells = []
+        encoded_tiles = {}
+        for tile_id in TILE_NAMES:
+            encoded_tiles[chr(ord("a") + tile_id)] = (tile_id, "visible")
+            encoded_tiles[chr(ord("A") + tile_id)] = (tile_id, "remembered")
         for row_index, row in enumerate(view.get("rows", [])):
             wy = y0 + row_index
             for col_index, char in enumerate(row):
                 if char == " ":
                     continue
+                decoded = encoded_tiles.get(char)
+                if decoded is None:
+                    continue
                 wx = x0 + col_index
-                status = "visible" if char.islower() else "remembered"
-                tile_id = ord(char.lower()) - ord("a")
-                if 0 <= tile_id <= 25:
-                    cells.append((wx, wy, tile_id, status))
+                tile_id, status = decoded
+                cells.append((wx, wy, tile_id, status))
         return level, cells
 
     @staticmethod
