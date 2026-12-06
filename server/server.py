@@ -62,7 +62,7 @@ from logic import (MODE_EXPLORE, _advance_crops, _ambient_step, threats_near,
                    open_chest, player_attack, use_item, use_tool,
                    PATROL_CHANCE)
 import husbandry
-from regions import generate_region
+from regions import REGIONS, generate_region
 import dialogue_engine
 from ai.controller import decide_npc_action, perceive_target
 from ai.performance import (
@@ -686,12 +686,88 @@ class GameServer:
     def act_chat(self, s, msg):
         text = ''.join(ch for ch in str(msg.get('text', ''))
                        if ch.isprintable()).strip()[:200]
-        if text:
-            self.broadcast({'t': 'chat', 'from': s.name, 'text': text})
+        if not text:
+            return
+
+        parts = text.split()
+        if parts[0].casefold() == ':tp':
+            self._handle_teleport_chat_command(s, parts[1:])
+            return
+
+        self.broadcast({'t': 'chat', 'from': s.name, 'text': text})
+
+    def _handle_teleport_chat_command(self, s, arguments):
+        """Handle private :tp commands without broadcasting them to other players."""
+        if not self.creative:
+            s.say('Команды телепорта доступны только на creative-сервере.')
+        elif s.player.hp <= 0:
+            s.say('Сначала возродись, затем используй телепорт.')
+        elif len(arguments) != 1:
+            s.say('Использование: :tp city|snow|swamp|sand|forest')
+        else:
+            aliases = {
+                'city': 'capital',
+                'snow': 'frostlands',
+                'swamp': 'swamp',
+                'sand': 'desert',
+                'forest': 'heartlands',
+            }
+            alias = arguments[0].casefold()
+            region_id = aliases.get(alias)
+            if region_id is None:
+                s.say('Неизвестная локация. Используй: :tp city|snow|swamp|sand|forest')
+            else:
+                self._teleport_region(s, region_id)
+
+        # Chat normally does not emit a state snapshot. A teleport command may
+        # change both the current level and coordinates, so flush its private result.
+        self.flush(s)
 
     def act_respawn(self, s, msg):
         if s.player.hp <= 0:
             self.respawn(s)
+
+    def _teleport_region(self, s, region_id):
+        """Move a creative-mode player to a cached surface region."""
+        if region_id == "heartlands":
+            target = self.world
+        elif region_id in REGIONS:
+            target = self.get_region(region_id)
+        else:
+            s.say("Неизвестная локация.")
+            return
+
+        if target is s.level:
+            s.say(f"Ты уже находишься в локации: {getattr(target, 'region_name', target.name)}.")
+            return
+
+        entry = getattr(target, "player_start", None)
+        if not isinstance(entry, (tuple, list)) or len(entry) != 2:
+            s.say("У этой локации не настроена точка появления.")
+            return
+
+        x, y = self.free_cell_near(
+            target, int(entry[0]), int(entry[1]), exclude=s,
+        )
+        if (not walkable(target.grid, x, y)
+                or (x, y) in self.occupied(target, exclude=s)):
+            s.say("Не удалось найти свободную точку появления.")
+            return
+
+        s.view["current"] = target
+        s.player.x, s.player.y = x, y
+        s.view["overworld_return"] = None
+        s.view["mode"] = MODE_EXPLORE
+        s.view["combat_turn"] = 0
+        s.view["calm_turns"] = 0
+        s.dialogue_id = None
+        s.dialogue_node = None
+        s.dialogue_npc = None
+        s.vis_cache = None
+        s.facing_angle = 45.0
+        s.dirty = True
+        location_name = getattr(target, "region_name", target.name)
+        s.say(f"Ты телепортируешься в локацию: {location_name}.")
 
     def act_move(self, s, msg):
         d = self._dir(msg)
