@@ -751,8 +751,8 @@ class PixelGame:
         surface.blit(self.small_font.render(quest_text or "Нет активного задания", True, MUTED),
                      (300, hud_y + 40))
         controls = (
-            "WASD/HJKL: ход · Shift+направление: атака · T: взаимодействие · "
-            "F: прицел · V: радиус · I: рюкзак · C: ремесло · B: навыки · M: ферма"
+            "WASD/HJKL: ход · T: взаимодействие · F: прицел при наличии врага · "
+            "V: радиус · I: рюкзак · C: ремесло · B: навыки · M: ферма"
         )
         surface.blit(self.tiny_font.render(controls, True, MUTED), (18, hud_y + 68))
         controls2 = (
@@ -776,24 +776,18 @@ class PixelGame:
         }
         return mapping.get(char)
 
-    @staticmethod
-    def _diagonal_attack_direction(event):
-        char = (event.unicode or "").lower()
-        return {
-            "y": (-1, -1), "й": (-1, -1),
-            "u": (1, -1), "у": (1, -1),
-            "b": (-1, 1), "я": (-1, 1),
-            "n": (1, 1), "с": (1, 1),
-        }.get(char)
-
     def _aim_rotation_step(self):
         weapon = ITEMS.get((self.state or {}).get("me", {}).get("weapon"), {})
         return 15 if weapon.get("ammo") else 45
 
     def _nearest_target_angle(self):
-        # Keep target selection and melee snapping identical to client.py.
+        """Return the nearest attackable hostile's angle, or None if no target exists."""
         targeting_state = self._build_targeting_state(self.state or {})
-        angle = game_auto_aim_angle(targeting_state, self.last_angle)
+        # None is intentional: F must not enter targeting mode by reusing the
+        # previous angle when no hostile is in weapon reach or line of sight.
+        angle = game_auto_aim_angle(targeting_state, default=None)
+        if angle is None:
+            return None
         if not game_is_ranged(targeting_state["player"]):
             angle = round(angle / 45.0) * 45.0 % 360
         return angle
@@ -889,8 +883,6 @@ class PixelGame:
         key, char = event.key, event.unicode or ""
         lower = char.lower()
         direction = self._direction(event)
-        if event.mod & pygame.KMOD_SHIFT and direction is None:
-            direction = self._diagonal_attack_direction(event)
 
         if self.aim_angle is not None:
             if key in (pygame.K_ESCAPE, pygame.K_q, pygame.K_x) or lower == "x":
@@ -915,11 +907,7 @@ class PixelGame:
             return
 
         if direction:
-            dx, dy = direction
-            if event.mod & pygame.KMOD_SHIFT:
-                self.net.send(t="attack", dx=dx, dy=dy)
-            else:
-                self._start_held_movement(key, direction)
+            self._start_held_movement(key, direction)
         elif key == pygame.K_PERIOD or char == ".":
             self.net.send(t="wait")
         elif lower == "t":
@@ -938,8 +926,10 @@ class PixelGame:
             self.ui.open_skills()
         elif lower == "m":
             self.ui.open_livestock()
-        elif lower == "f":
-            self.aim_angle = self._nearest_target_angle()
+        elif key == pygame.K_f or lower in ("f", "а"):
+            target_angle = self._nearest_target_angle()
+            if target_angle is not None:
+                self.aim_angle = target_angle
         elif lower == "v":
             self.show_range = not self.show_range
             self.ui.notify("Радиус атаки: " + ("включён" if self.show_range else "выключен"))
