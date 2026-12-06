@@ -272,7 +272,9 @@ def test_f_locks_the_selected_hostile_and_attacks_immediately():
     assert game.aim_angle is None
     assert game.auto_attack["target_id"] == "enemy:g:Training Goblin:2:1"
     assert game.net.commands == [{
-        "t": "attack", "angle": 315.0, "req_id": "TestPlayer:1",
+        "t": "attack", "angle": 315.0,
+        "target_id": "enemy:g:Training Goblin:2:1",
+        "req_id": "TestPlayer:1",
     }]
 
 
