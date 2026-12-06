@@ -267,3 +267,24 @@ def test_ranged_aim_preview_stops_before_opaque_tiles():
     assert ranged is True
     assert target is None
     assert cells == {(2, 2)}
+
+
+
+def test_draw_world_overlays_unpacks_original_two_value_aim_preview():
+    game = object.__new__(PixelGame)
+    game.state = _aim_test_state("bow", [
+        {"x": 4, "y": 2, "ch": "g", "kind": "enemy",
+         "att": "hostile", "hp": 8, "maxhp": 8},
+    ])
+    game.aim_angle = 0
+    game.show_range = False
+    game.pending_action = None
+    surface = pygame.Surface((12 * 28, 5 * 28))
+
+    # This exercises the actual map rendering path, not only _aim_preview().
+    # The original logic helper returns exactly (affected_cells, target).
+    game._draw_world_overlays(
+        surface, game.state,
+        x0=0, y0=0, offset_x=0, offset_y=0,
+        view_w=12, view_h=5,
+    )
