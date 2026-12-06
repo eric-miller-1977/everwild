@@ -2200,3 +2200,26 @@ def test_map_decoder_accepts_extended_region_tile_ids():
         (7, 9, 15, "visible"),
         (8, 9, 25, "remembered"),
     ]
+
+
+
+def test_city_professions_resolve_to_distinct_pixel_sprites():
+    from pixel_assets import entity_sprite_key, make_sprite
+
+    professions = (
+        "city_weapon_merchant", "city_armor_merchant",
+        "city_food_merchant", "city_material_merchant",
+        "city_tool_merchant", "city_general_merchant",
+        "city_guard", "city_captain", "city_gate_guard",
+        "city_clerk", "city_magistrate", "city_scribe",
+        "city_blacksmith", "city_carpenter",
+        "city_leatherworker", "city_alchemist",
+    )
+    sprites = set()
+    for profession in professions:
+        key = entity_sprite_key({"job": profession, "ch": "v"})
+        assert key.startswith("npc_city_")
+        make_sprite(key)
+        sprites.add(key)
+
+    assert len(sprites) == len(professions)
