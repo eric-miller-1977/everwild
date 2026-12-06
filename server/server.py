@@ -62,6 +62,7 @@ from logic import (MODE_EXPLORE, _advance_crops, _ambient_step, threats_near,
                    open_chest, player_attack, use_item, use_tool,
                    PATROL_CHANCE)
 import husbandry
+from regions import generate_region
 import dialogue_engine
 from ai.controller import decide_npc_action, perceive_target
 from ai.performance import (
@@ -292,13 +293,40 @@ class GameServer:
         self.ghost = ghost
         self.shared['log'] = []
         self.world = self.shared['world']
+        self.regions = {'heartlands': self.world}
         self.sessions = {}       # имя -> Session
         self.offline = {}        # имя -> (Player, уровень, overworld_return)
         self.next_id = 1
 
     # ---------- Утилиты ----------
     def level_key(self, lvl):
-        return 'world' if lvl is self.world else lvl.depth
+        if lvl is self.world:
+            return 'world'
+        if lvl.is_dungeon:
+            return lvl.depth
+        return getattr(lvl, 'region_id', 'heartlands')
+
+    def get_region(self, region_id):
+        """Return a cached region, generating it only on first visit."""
+        if region_id not in self.regions:
+            self.regions[region_id] = generate_region(region_id)
+        return self.regions[region_id]
+
+    def _use_region_exit(self, s, position):
+        """Transfer a player between connected surface regions."""
+        destination = getattr(s.level, 'exits', {}).get(position)
+        if destination is None:
+            return False
+        region_id, entry = destination
+        target = self.get_region(region_id)
+        s.view['current'] = target
+        s.player.x, s.player.y = self.free_cell_near(
+            target, entry[0], entry[1], exclude=s,
+        )
+        s.vis_cache = None
+        s.dirty = True
+        s.say(f'Ты переходишь в регион: {target.region_name}.')
+        return True
 
     def entity_target_id(self, lvl, entity):
         """Stable identity for a level entity, independent of its current cell."""
@@ -492,6 +520,8 @@ class GameServer:
         ), None)
         if lvl.is_dungeon:
             place_name = f"{lvl.name} · глубина {lvl.depth}"
+        elif getattr(lvl, 'region_id', 'heartlands') != 'heartlands':
+            place_name = getattr(lvl, 'region_name', lvl.name)
         elif settlement is not None:
             place_name = settlement.name
         elif isinstance(biome, int) and 0 <= biome < len(BIOME_NAME):
@@ -516,6 +546,8 @@ class GameServer:
                     'tick': self.shared['day_tick'],
                     'phase': self.shared['day_phase']},
             'level': {'name': lvl.name, 'place_name': place_name,
+                      'region_id': getattr(lvl, 'region_id', 'heartlands'),
+                      'region_name': getattr(lvl, 'region_name', lvl.name),
                       'depth': lvl.depth, 'dungeon': lvl.is_dungeon,
                       'w': lvl.w, 'h': lvl.h,
                       'view_radius': lvl.view_radius,
@@ -698,7 +730,9 @@ class GameServer:
             return
         p.x, p.y = nx, ny
         tile = lvl.grid[ny][nx]
-        self._use_stairs(s, tile)
+        if self._use_stairs(s, tile):
+            return
+        self._use_region_exit(s, (nx, ny))
 
     def _use_stairs(self, s, tile):
         """Activate a staircase immediately when the player enters its tile."""
