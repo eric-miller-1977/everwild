@@ -231,14 +231,15 @@ def _add_interior_rooms(grid, building, entry):
             },
         ]
     elif building["door_side"] in ("north", "south"):
-        divider_x = x + width // 2
-        # Put the first internal doorway two cells beyond the entrance axis.
-        # A third room is entered through a second opening farther along the
-        # transverse wall, producing a bent route instead of a door tunnel.
+        # Bias the partition one tile off the exterior door's centerline.
+        # The offset creates a small foyer turn before the first room.
+        divider_x = x + max(2, width // 2 - 1)
+        # Keep the first interior door one tile beyond the entrance tile;
+        # the second opening is displaced both horizontally and vertically.
         main_door_y = (
-            min(y2 - 1, entry[1] + 2)
+            min(y2 - 1, entry[1] + 1)
             if building["door_side"] == "north"
-            else max(y1 + 1, entry[1] - 2)
+            else max(y1 + 1, entry[1] - 1)
         )
         paint_partition("vertical", divider_x, y1, y2, main_door_y)
         left_access = (divider_x - 1, main_door_y)
@@ -300,15 +301,17 @@ def _add_interior_rooms(grid, building, entry):
             ]
     else:
         divider_y = y + height // 2
+        divider_x = x + width // 2
+        # Put the entrance to the main hall opposite the side entrance, then
+        # offset the lower-room door to force a visible turn through the hall.
         main_door_x = (
-            max(x1 + 2, entry[0] - 2)
+            max(x1, divider_x - 2)
             if building["door_side"] == "east"
-            else min(x2 - 2, entry[0] + 2)
+            else min(x2, divider_x + 2)
         )
         paint_partition("horizontal", divider_y, x1, x2, main_door_x)
         top_access = (main_door_x, divider_y - 1)
         if make_three:
-            divider_x = x + width // 2
             second_door_y = min(y2 - 1, divider_y + 2)
             paint_partition(
                 "vertical", divider_x, divider_y + 1, y2,
