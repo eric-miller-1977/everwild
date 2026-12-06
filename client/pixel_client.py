@@ -59,6 +59,7 @@ TILE_NAMES = {
     15: "region_gate", 16: "snow", 17: "snow_tree", 18: "ice",
     19: "sand", 20: "dune", 21: "desert_rock", 22: "mud",
     23: "swamp_water", 24: "reeds", 25: "swamp_tree",
+    26: "low_object",
 }
 
 

@@ -5,7 +5,10 @@ from config import (
     WALKABLE, WATER, WORLD_H, WORLD_W, RNG,
 )
 from entities import Level, spawn
-from capital_layout import build_capital_core
+from capital_layout import (
+    CORE_BUILDING_CLEARANCE, CORE_ORIGIN, CORE_SIZE, MARKET_STALLS,
+    build_capital_core,
+)
 
 
 REGIONS = {
@@ -52,6 +55,14 @@ def _ellipse(grid, cx, cy, rx, ry, tile):
 def _city_building(grid, x, y, width, height, door_side="south"):
     """Lay out a walkable stone building with a street-facing entrance."""
     if width < 6 or height < 6:
+        return
+    margin = CORE_BUILDING_CLEARANCE
+    core_left = CORE_ORIGIN.x - margin
+    core_top = CORE_ORIGIN.y - margin
+    core_right = CORE_ORIGIN.x + CORE_SIZE - 1 + margin
+    core_bottom = CORE_ORIGIN.y + CORE_SIZE - 1 + margin
+    if (x <= core_right and x + width - 1 >= core_left
+            and y <= core_bottom and y + height - 1 >= core_top):
         return
     for py in range(y, y + height):
         for px in range(x, x + width):
@@ -114,14 +125,6 @@ def _make_city_terrain():
     _city_building(grid, 137, 91, 16, 19, "south")
     _city_building(grid, 91, 137, 18, 16, "north")
 
-    # Central fountain.
-    for y in range(116, 123):
-        for x in range(116, 123):
-            grid[y][x] = ROAD
-    for y in range(118, 121):
-        for x in range(118, 121):
-            grid[y][x] = WATER
-
     # A small public garden breaks up the stone streets.
     for y in range(7, 25):
         for x in range(105, 125):
@@ -130,7 +133,7 @@ def _make_city_terrain():
         grid[y][x] = TREE
 
     # Use the authored blockout for the fixed Esterholm core.
-    build_capital_core(grid)
+    build_capital_core(grid, gate=REGIONS["capital"]["gate"])
 
     # Perimeter walls; the eastern gate is opened after terrain generation.
     for x in range(WORLD_W):
@@ -141,31 +144,36 @@ def _make_city_terrain():
 
 
 def _populate_city(level):
-    """Populate the capital with shops, guards, officials, artisans and townsfolk."""
+    """Populate fixed market vendors and the remaining city population."""
     entry = REGIONS["capital"]["entry"]
+    core_left, core_top = CORE_ORIGIN.x, CORE_ORIGIN.y
+    core_right = core_left + CORE_SIZE
+    core_bottom = core_top + CORE_SIZE
     candidates = [
         (x, y)
         for y in range(4, WORLD_H - 4)
         for x in range(4, WORLD_W - 4)
         if level.grid[y][x] == ROAD
         and max(abs(x - entry[0]), abs(y - entry[1])) > 12
+        and not (core_left <= x < core_right and core_top <= y < core_bottom)
     ]
     RNG.shuffle(candidates)
-    market_candidates = [
-        position for position in candidates
-        if max(abs(position[0] - WORLD_W // 2),
-               abs(position[1] - WORLD_H // 2)) <= 24
-    ]
-    RNG.shuffle(market_candidates)
+    occupied = {entry}
 
-    def add(name, job, role, *, char="v", shop_category=None, elder=False):
-        if not candidates:
-            return None
-        if shop_category and market_candidates:
-            x, y = market_candidates.pop()
-            candidates.remove((x, y))
+    def add(name, job, role, *, char="v", shop_category=None, elder=False,
+            position=None):
+        if position is None:
+            while candidates:
+                x, y = candidates.pop()
+                if (x, y) not in occupied:
+                    break
+            else:
+                return None
         else:
-            x, y = candidates.pop()
+            x, y = position
+            if position in occupied or level.grid[y][x] != ROAD:
+                raise ValueError(f"Invalid fixed city NPC position for {name}: {position}")
+        occupied.add((x, y))
         entity = spawn(x, y, char)
         entity.name = name
         entity.profession = job
@@ -213,9 +221,15 @@ def _populate_city(level):
             "Милена, хозяйка лавки", "Томас, городской купец",
         )),
     )
-    for job, role, category, names in merchants:
-        for name in names:
-            add(name, job, role, shop_category=category)
+    for (job, role, category, names), stall in zip(merchants, MARKET_STALLS):
+        vendor_pos = (
+            CORE_ORIGIN.x + stall.vendor_cell.x,
+            CORE_ORIGIN.y + stall.vendor_cell.y,
+        )
+        add(names[0], job, role, shop_category=category, position=vendor_pos)
+        # Keep population size stable; former duplicate shopkeepers become ambient helpers.
+        for name in names[1:]:
+            add(name, "resident", "Помощник торговца")
 
     for name in ("Арно", "Борис", "Кай", "Леон", "Марек", "Свен"):
         add(name, "city_guard", "Городской стражник")

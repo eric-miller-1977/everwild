@@ -24,7 +24,7 @@ TILE_COLORS = {
     "sand": (218, 190, 128), "dune": (192, 157, 96),
     "desert_rock": (145, 103, 67), "mud": (91, 91, 62),
     "swamp_water": (45, 83, 76), "reeds": (97, 117, 65),
-    "swamp_tree": (49, 76, 54), "snow_path": (164, 190, 197),
+    "swamp_tree": (49, 76, 54), "low_object": (137, 111, 82), "snow_path": (164, 190, 197),
     "sand_path": (159, 119, 68), "mud_path": (113, 91, 61),
 }
 
@@ -1286,6 +1286,12 @@ def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surfac
     elif kind.startswith("house_door_"):
         side = kind.rsplit("_", 1)[1]
         _draw_house_door(image, side if side in ("n", "e", "s", "w") else "s")
+    elif kind == "low_object":
+        # Low solid props block movement but remain transparent to map LOS.
+        image.fill((137, 111, 82))
+        pygame.draw.rect(image, (175, 148, 112), (1, 2, 14, 4))
+        pygame.draw.line(image, (93, 75, 58), (1, 7), (14, 7), 1)
+        pygame.draw.rect(image, (108, 88, 67), (2, 9, 12, 5))
     elif kind in ("house", "door"):
         if kind == "house":
             _draw_house_wall(image, 0, variant)

@@ -5,7 +5,7 @@ from collections import deque
 from dataclasses import dataclass
 from math import hypot
 
-from config import DOOR, FLOOR, GRASS, HOUSE, ROAD, SIGHT, WATER, WORLD_W
+from config import DOOR, FLOOR, GRASS, HOUSE, LOW_OBJECT, ROAD, SIGHT, WATER
 from mechanics import has_los
 
 
@@ -91,9 +91,10 @@ class MarketStallSpec:
 
 CORE_ORIGIN = Cell(160, 90)
 CORE_SIZE = 60
-PLAZA_BOUNDS = Rect(24, 24, 34, 34)
-FOUNTAIN_BOUNDS = Rect(27, 27, 31, 31)
-FOUNTAIN_WATER_BOUNDS = Rect(28, 28, 30, 30)
+CORE_BUILDING_CLEARANCE = 3
+PLAZA_BOUNDS = Rect(25, 25, 35, 35)
+FOUNTAIN_BOUNDS = Rect(28, 28, 32, 32)
+FOUNTAIN_WATER_BOUNDS = Rect(29, 29, 31, 31)
 TOWN_HALL_BASE = Cell(20, 22)
 PLAZA_REVEAL_ZONE = frozenset(
     Cell(x, y) for y in range(27, 30) for x in range(18, 23)
@@ -134,24 +135,27 @@ MARKET_STALLS = tuple(
 
 def _road_cells():
     cells = set()
+    # Three-tile east-west avenue and north/south continuation, centered at (30, 30).
     cells.update(Cell(x, y) for x in range(CORE_SIZE) for y in (29, 30, 31))
     cells.update(
         Cell(x, y) for x in (29, 30, 31)
-        for y in (*range(0, 24), *range(35, CORE_SIZE))
+        for y in (*range(0, 25), *range(36, CORE_SIZE))
     )
+    # The entire 11x11 plaza is paved; the 5x5 fountain remains blocked.
     cells.update(PLAZA_BOUNDS.cells())
-    cells.update(Cell(x, y) for x in range(26, 33) for y in (26, 32))
-    cells.update(Cell(x, y) for x in (26, 32) for y in range(26, 33))
+    # Building approaches and the eastern service road.
     cells.update(Cell(x, y) for x in (20, 21, 22) for y in range(23, 32))
     cells.update(Cell(x, y) for x in (10, 11, 12) for y in range(32, 42))
     cells.update(Cell(x, y) for x in range(56, 59) for y in range(10, 50))
     cells.update(Cell(x, y) for x in range(55, 59) for y in range(10, 13))
     cells.update(Cell(x, y) for x in range(55, 59) for y in range(47, 50))
-    cells.update(Cell(x, y) for x in range(40, 59) for y in (23, 36))
+    # Paved northern/southern market alleys connect directly to the plaza edge.
+    cells.update(Cell(x, y) for x in range(35, 59) for y in (23, 37))
+    cells.update(Cell(35, y) for y in range(23, 26))
+    cells.update(Cell(35, y) for y in range(35, 38))
     for stall in MARKET_STALLS:
         access = stall.front_access_cell
-        aisle = 23 if access.y < 30 else 36
-        cells.add(stall.vendor_cell)
+        aisle = 23 if access.y < 30 else 37
         cells.add(access)
         cells.update(
             Cell(access.x, y)
@@ -173,9 +177,13 @@ def _inside_core(cell):
     return 0 <= cell.x < CORE_SIZE and 0 <= cell.y < CORE_SIZE
 
 
-def plaza_bypass_path_length():
-    start, goal = Cell(24, 30), Cell(34, 30)
+def _plaza_path_length(side):
+    start, goal = Cell(25, 30), Cell(35, 30)
     allowed = PLAZA_BOUNDS.cells() - FOUNTAIN_BLOCKED_CELLS
+    if side == "north":
+        allowed = {cell for cell in allowed if cell.y <= 30}
+    elif side == "south":
+        allowed = {cell for cell in allowed if cell.y >= 30}
     queue, seen = deque([(start, 0)]), {start}
     while queue:
         current, distance = queue.popleft()
@@ -189,21 +197,52 @@ def plaza_bypass_path_length():
     return None
 
 
+def plaza_bypass_path_lengths():
+    """Return cardinal path lengths for the north and south fountain bypasses."""
+    return (_plaza_path_length("north"), _plaza_path_length("south"))
+
+
+def plaza_bypass_path_length():
+    lengths = plaza_bypass_path_lengths()
+    return min(lengths) if None not in lengths else None
+
+
 def plaza_reveal_has_los():
-    """Use the game's actual tile LOS rules for every reveal-zone cell."""
-    opaque_cells = set(FOUNTAIN_BLOCKED_CELLS)
-    for building in BUILDINGS:
-        opaque_cells.update(building.blocked_cells)
-    for stall in MARKET_STALLS:
-        opaque_cells.update(stall.blocked_cells)
+    """Run the game's LOS algorithm against the blockout's actual tile types."""
     grid = [[GRASS for _ in range(CORE_SIZE)] for _ in range(CORE_SIZE)]
-    for cell in opaque_cells:
-        grid[cell.y][cell.x] = HOUSE
+    for building in BUILDINGS:
+        for cell in building.footprint_cells:
+            grid[cell.y][cell.x] = (
+                HOUSE if cell in building.blocked_cells else FLOOR
+            )
+        grid[building.entrance_cell.y][building.entrance_cell.x] = DOOR
+    for stall in MARKET_STALLS:
+        for cell in stall.blocked_cells:
+            grid[cell.y][cell.x] = LOW_OBJECT
+    for cell in FOUNTAIN_BLOCKED_CELLS:
+        grid[cell.y][cell.x] = (
+            WATER if cell in FOUNTAIN_WATER_CELLS else LOW_OBJECT
+        )
     return all(
         hypot(cell.x - TOWN_HALL_BASE.x, cell.y - TOWN_HALL_BASE.y) <= SIGHT
         and has_los(grid, cell.x, cell.y, TOWN_HALL_BASE.x, TOWN_HALL_BASE.y)
         for cell in PLAZA_REVEAL_ZONE
     )
+
+
+def _reachable_road_cells(start=Cell(0, 30)):
+    if start not in CORE_ROAD_CELLS:
+        return frozenset()
+    seen = {start}
+    queue = deque([start])
+    while queue:
+        current = queue.popleft()
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nxt = Cell(current.x + dx, current.y + dy)
+            if nxt in CORE_ROAD_CELLS and nxt not in seen:
+                seen.add(nxt)
+                queue.append(nxt)
+    return frozenset(seen)
 
 
 def validate_capital_layout():
@@ -225,6 +264,15 @@ def validate_capital_layout():
             errors.append(f"{building.object_id}: interior smaller than 2x2")
         if building.entrance_cell not in building.walkable_cells:
             errors.append(f"{building.object_id}: entrance is blocked")
+        if (building.base_anchor not in building.footprint_cells
+                or building.base_anchor.y != building.bounds.bottom):
+            errors.append(f"{building.object_id}: base_anchor must be on the bottom edge")
+        if not any(
+            Cell(building.entrance_cell.x + dx, building.entrance_cell.y + dy)
+            in CORE_ROAD_CELLS
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))
+        ):
+            errors.append(f"{building.object_id}: entrance is not adjacent to a road")
         if len(building.walkable_cells) < 4:
             errors.append(f"{building.object_id}: fewer than four interior cells")
         if building.interact_npc_id:
@@ -243,8 +291,8 @@ def validate_capital_layout():
             errors.append(f"{stall.object_id}: vendor is not behind counter")
         if _chebyshev(stall.vendor_cell, stall.front_access_cell) != 1:
             errors.append(f"{stall.object_id}: customer access is not adjacent")
-        if stall.vendor_cell not in CORE_ROAD_CELLS or stall.front_access_cell not in CORE_ROAD_CELLS:
-            errors.append(f"{stall.object_id}: vendor/customer access is not connected")
+        if stall.front_access_cell not in CORE_ROAD_CELLS:
+            errors.append(f"{stall.object_id}: customer access is not on a road")
 
     if len(FOUNTAIN_BLOCKED_CELLS) != 25 or len(FOUNTAIN_WATER_CELLS) != 9:
         errors.append("fountain must be 5x5 with 3x3 water")
@@ -260,19 +308,48 @@ def validate_capital_layout():
         if Cell(x, y) not in FOUNTAIN_BLOCKED_CELLS
     ):
         errors.append("main avenue is narrower than three cells")
-    if plaza_bypass_path_length() is None:
+    north_path, south_path = plaza_bypass_path_lengths()
+    if north_path is None or south_path is None:
         errors.append("plaza bypass is disconnected")
+    elif north_path != south_path or north_path != 16:
+        errors.append("north/south plaza bypasses must be symmetric 16-step paths")
+
+    reachable_roads = _reachable_road_cells()
+    if not reachable_roads:
+        errors.append("main avenue has no connected road component")
+    for stall in MARKET_STALLS:
+        if stall.front_access_cell not in reachable_roads:
+            errors.append(f"{stall.object_id}: customer access is disconnected from the main avenue")
     if CORE_ROAD_CELLS & blocked:
         errors.append("road network intersects blocked geometry")
+    for building in BUILDINGS:
+        if not any(
+            Cell(building.entrance_cell.x + dx, building.entrance_cell.y + dy)
+            in reachable_roads
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))
+        ):
+            errors.append(f"{building.object_id}: entrance road is disconnected")
     return tuple(errors)
 
 
-def build_capital_core(grid, origin=CORE_ORIGIN):
-    """Paint the authored core and connect it to the existing eastern region gate."""
-    if len(grid) < origin.y + CORE_SIZE or any(
-        len(row) < origin.x + CORE_SIZE for row in grid
-    ):
-        raise ValueError("world grid is too small for the Esterholm core")
+def build_capital_core(grid, *, gate, origin=CORE_ORIGIN):
+    """Paint the authored core and connect it to the explicitly supplied regional gate."""
+    if not grid or not grid[0]:
+        raise ValueError("world grid must be a non-empty rectangle")
+    height = len(grid)
+    width = len(grid[0])
+    if any(len(row) != width for row in grid):
+        raise ValueError("world grid must be rectangular")
+
+    gate_x, gate_y = gate
+    if (origin.x < 0 or origin.y < 0
+            or origin.x + CORE_SIZE > width
+            or origin.y + CORE_SIZE > height
+            or gate_x <= origin.x + CORE_SIZE
+            or gate_x >= width
+            or gate_y < 1 or gate_y >= height - 1):
+        raise ValueError("world grid is too small for the Esterholm core and gate approach")
+
     errors = validate_capital_layout()
     if errors:
         raise ValueError("invalid Esterholm layout: " + "; ".join(errors))
@@ -293,15 +370,16 @@ def build_capital_core(grid, origin=CORE_ORIGIN):
         x, y = world(building.entrance_cell)
         grid[y][x] = DOOR
     for stall in MARKET_STALLS:
+        x, y = world(stall.vendor_cell)
+        grid[y][x] = ROAD
         for cell in stall.blocked_cells:
             x, y = world(cell)
-            grid[y][x] = HOUSE
+            grid[y][x] = LOW_OBJECT
     for cell in FOUNTAIN_BLOCKED_CELLS:
         x, y = world(cell)
-        grid[y][x] = WATER if cell in FOUNTAIN_WATER_CELLS else HOUSE
+        grid[y][x] = WATER if cell in FOUNTAIN_WATER_CELLS else LOW_OBJECT
 
-    # The regional gate remains at x=239; preserve a 20-tile eastern approach.
-    gate_y = origin.y + 30
-    for x in range(origin.x + CORE_SIZE, WORLD_W - 1):
+    # Keep a three-tile-wide approach ending immediately before the gate.
+    for x in range(origin.x + CORE_SIZE, gate_x):
         for y in range(gate_y - 1, gate_y + 2):
             grid[y][x] = ROAD
