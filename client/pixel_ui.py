@@ -539,7 +539,7 @@ class PixelUI:
     def _handle_modal_key(self, event):
         modal = self.modal
         kind = modal["kind"]
-        key, char = normalize_pygame_event(event, pygame.key.key_code)
+        key, char = normalize_pygame_event(event)
         lower = char.lower()
         if kind == "journal":
             if key == pygame.K_ESCAPE or lower == "q":
