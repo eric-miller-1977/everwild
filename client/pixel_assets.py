@@ -18,6 +18,7 @@ TILE_COLORS = {
     "fence_gate": (184, 132, 76), "cave_floor": (104, 100, 87),
     "dungeon_floor": (76, 77, 75), "mountain_rock": (59, 69, 65),
     "dungeon_wall": (43, 50, 56), "house_wall": (150, 104, 66),
+    "forest_floor": (57, 91, 57), "path": (164, 126, 83),
 }
 
 NPC_SPRITES = {
@@ -688,6 +689,14 @@ def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surfac
         _draw_grass(image, variant)
     elif kind == "tree":
         _draw_tree(image, variant)
+    elif kind == "forest_floor":
+        _draw_forest_ground(image, variant)
+    elif kind.startswith("path_"):
+        edge_mask = int(kind.rsplit("_", 1)[1]) & 15
+        _draw_path(image, edge_mask, variant)
+    elif kind.startswith("fence_"):
+        edge_mask = int(kind.rsplit("_", 1)[1]) & 15
+        _draw_fence(image, edge_mask, variant, gate=kind.startswith("fence_gate_"))
     elif kind == "rock":
         _draw_rock_wall(image, 0, variant, dungeon=False)
     elif kind == "water":
@@ -730,7 +739,7 @@ def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surfac
             _draw_house_door(image, "s")
     elif kind in ("road", "floor"):
         if kind == "road":
-            _draw_path(image, variant, variant)
+            _draw_path(image, 0, variant)
         else:
             image.fill((105, 98, 84))
             for y in (3, 8, 13):
@@ -748,7 +757,7 @@ def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surfac
         if kind == "farmland":
             pygame.draw.line(image, (67, 48, 39), (0, 6), (15, 6), 1)
     elif kind in ("fence", "fence_gate"):
-        _draw_fence(image, variant, variant, gate=(kind == "fence_gate"))
+        _draw_fence(image, 0, variant, gate=(kind == "fence_gate"))
     elif kind in ("stairs_down", "stairs_up"):
         image.fill((72, 76, 77))
         pygame.draw.rect(image, (45, 49, 54), (2, 2, 12, 12))
@@ -760,26 +769,53 @@ def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surfac
         else:
             pygame.draw.polygon(image, (214, 188, 127), [(5, 8), (7, 8), (7, 4), (9, 4), (9, 8), (11, 8), (8, 12)])
     elif kind in ("campfire", "workbench", "forge"):
-        _draw_grass(image, variant)
-        pygame.draw.ellipse(image, (39, 63, 42, 105), (2, 11, 13, 4))
+        _draw_forest_ground(image, variant)
+        pygame.draw.ellipse(image, (25, 44, 32, 130), (1, 11, 15, 5))
         if kind == "campfire":
-            pygame.draw.line(image, (92, 58, 39), (3, 12), (12, 12), 2)
-            pygame.draw.line(image, (92, 58, 39), (5, 10), (10, 14), 2)
-            pygame.draw.polygon(image, (211, 89, 39), [(5, 10), (6, 6), (8, 3), (11, 7), (11, 11), (8, 13)])
-            pygame.draw.polygon(image, (250, 178, 61), [(7, 10), (8, 6), (10, 9), (9, 12)])
-            image.set_at((8, 8), (255, 225, 123))
+            # Charred crossed logs inside an irregular ring of pale field stones.
+            for x, y in ((3, 8), (11, 7), (4, 12), (12, 11), (7, 3), (8, 13)):
+                pygame.draw.rect(image, (126, 119, 99), (x, y, 2, 2))
+                image.set_at((x, y), (169, 161, 133))
+            pygame.draw.line(image, (81, 52, 36), (4, 11), (12, 7), 2)
+            pygame.draw.line(image, (81, 52, 36), (5, 7), (11, 12), 2)
+            flame_y = 5 if int(frame) % 2 == 0 else 4
+            pygame.draw.polygon(image, (192, 71, 34), [
+                (5, 10), (5, flame_y + 2), (8, flame_y - 2),
+                (11, flame_y + 1), (11, 10), (8, 12),
+            ])
+            pygame.draw.polygon(image, (244, 143, 48), [
+                (7, 10), (7, flame_y + 1), (9, flame_y),
+                (10, 9), (8, 11),
+            ])
+            image.set_at((8, flame_y + 1), (255, 218, 104))
         elif kind == "workbench":
-            pygame.draw.rect(image, (92, 56, 37), (2, 7, 12, 5))
-            pygame.draw.rect(image, (166, 106, 58), (2, 5, 12, 4))
-            pygame.draw.line(image, (213, 159, 91), (3, 5), (12, 5), 1)
-            pygame.draw.rect(image, (85, 54, 38), (4, 10, 2, 5))
-            pygame.draw.rect(image, (85, 54, 38), (10, 10, 2, 5))
-            pygame.draw.rect(image, (195, 157, 97), (7, 4, 3, 2))
+            # Top-down carpenter's bench with a plank top, legs and hand tools.
+            pygame.draw.rect(image, (75, 47, 32), (2, 3, 12, 11))
+            pygame.draw.rect(image, (139, 83, 48), (3, 3, 10, 10))
+            for y in (5, 8, 11):
+                pygame.draw.line(image, (101, 59, 38), (3, y), (12, y), 1)
+                pygame.draw.line(image, (187, 128, 73), (4, y - 1), (11, y - 1), 1)
+            # A small steel hammer and a square of unfinished timber.
+            pygame.draw.line(image, (68, 57, 46), (6, 5), (9, 9), 1)
+            pygame.draw.rect(image, (158, 164, 153), (5, 4, 3, 2))
+            pygame.draw.rect(image, (213, 165, 91), (9, 9, 3, 2))
+            pygame.draw.rect(image, (76, 47, 32), (2, 3, 12, 1))
+            pygame.draw.line(image, (213, 165, 91), (3, 4), (12, 4), 1)
         else:
-            pygame.draw.rect(image, (62, 67, 70), (2, 7, 12, 7))
-            pygame.draw.rect(image, (101, 106, 105), (3, 6, 10, 3))
-            pygame.draw.polygon(image, (189, 82, 49), [(5, 8), (6, 4), (10, 4), (11, 8)])
-            pygame.draw.polygon(image, (245, 164, 72), [(7, 8), (8, 5), (9, 8), (8, 10)])
+            # Compact stone forge: masonry body, iron rim and glowing firebox.
+            pygame.draw.rect(image, (44, 49, 51), (2, 3, 12, 12))
+            pygame.draw.rect(image, (111, 107, 93), (3, 3, 10, 2))
+            pygame.draw.rect(image, (76, 81, 79), (3, 5, 10, 8))
+            pygame.draw.rect(image, (35, 34, 33), (5, 7, 6, 5))
+            pygame.draw.line(image, (166, 157, 132), (3, 6), (12, 6), 1)
+            pygame.draw.polygon(image, (205, 83, 40), [
+                (6, 11), (6, 9), (8, 7), (10, 9), (10, 11),
+            ])
+            pygame.draw.polygon(image, (246, 168, 65), [
+                (7, 10), (8, 8), (9, 10), (8, 11),
+            ])
+            image.set_at((4, 4), (139, 135, 117))
+            image.set_at((11, 4), (139, 135, 117))
     elif kind.startswith("crop_"):
         _draw_grass(image, variant)
         pygame.draw.ellipse(image, (48, 83, 47, 90), (3, 12, 10, 3))
@@ -793,7 +829,11 @@ def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surfac
             image.set_at((10, 5), (167, 112, 49))
     else:
         image.fill((83, 145, 75))
-    if int(frame) % 2 and kind != "water":
+    animated_actor = (
+        kind == "player" or kind in NPC_SPRITES.values()
+        or kind.startswith("entity_")
+    )
+    if int(frame) % 2 and animated_actor:
         # Shift only the lower silhouette by one pixel: a crisp, pixel-art
         # step pose that works for humanoids and quadrupeds alike.
         lower_body = image.subsurface((0, 10, 16, 6)).copy()
