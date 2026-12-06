@@ -1032,3 +1032,38 @@ def test_build_command_places_station_and_includes_it_in_state_packet(game, sess
         "type": "campfire", "x": x, "y": y,
         "name": "Костёр", "glyph": "🔥",
     }]
+
+
+
+def test_border_gates_connect_all_regions_and_return_to_homeworld(game, session):
+    cases = (
+        # home position, direction into the gate, region, region entry,
+        # direction back, and the matching home-world return point.
+        ((120, 1), (0, -1), "frostlands", (120, 238), (0, 1), (120, 1)),
+        ((238, 120), (1, 0), "desert", (1, 120), (-1, 0), (238, 120)),
+        ((120, 238), (0, 1), "swamp", (120, 1), (0, -1), (120, 238)),
+    )
+
+    for home_start, outward, region_id, region_entry, inward, home_return in cases:
+        session.view["current"] = game.world
+        session.player.x, session.player.y = home_start
+        game.act_move(session, {"dx": outward[0], "dy": outward[1]})
+
+        assert session.level.region_id == region_id
+        assert (session.player.x, session.player.y) == region_entry
+
+        game.act_move(session, {"dx": inward[0], "dy": inward[1]})
+
+        assert session.level is game.world
+        assert (session.player.x, session.player.y) == home_return
+
+
+def test_region_state_reports_region_identity(game, session):
+    session.view["current"] = game.get_region("desert")
+    session.player.x, session.player.y = session.level.player_start
+
+    state = game.build_state(session)
+
+    assert state["level"]["region_id"] == "desert"
+    assert state["level"]["place_name"] == "Пылающие пески"
+    assert state["level"]["w"] == state["level"]["h"] == 240
