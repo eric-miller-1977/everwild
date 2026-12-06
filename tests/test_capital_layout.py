@@ -53,6 +53,17 @@ def test_validator_reports_empty_stall_counter_without_crashing(monkeypatch):
     assert any("invalid counter footprint" in error for error in errors)
 
 
+def test_validator_detects_disconnected_market_aisle(monkeypatch):
+    broken_roads = capital_layout.CORE_ROAD_CELLS - {
+        capital_layout.Cell(35, 25),
+    }
+    monkeypatch.setattr(capital_layout, "CORE_ROAD_CELLS", broken_roads)
+
+    errors = validate_capital_layout()
+
+    assert any("customer access is disconnected" in error for error in errors)
+
+
 def test_static_capital_layout_is_valid():
     assert validate_capital_layout() == ()
 
