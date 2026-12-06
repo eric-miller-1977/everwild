@@ -266,19 +266,37 @@ class PixelGame:
             )
         return self.sprites[cache_key]
 
-    def _camera_position(self, player_x, player_y, map_w, map_h, now=None):
-        """Ease a world-pixel camera toward the player; never alter game coords."""
+    def _camera_position(
+        self, player_x, player_y, map_w, map_h, now=None,
+        world_w=None, world_h=None,
+    ):
+        """Ease a world-pixel camera toward the player, clamped to level bounds."""
         now = time.monotonic() if now is None else float(now)
         target_x = (float(player_x) + 0.5) * TILE_SIZE - map_w / 2
         target_y = (float(player_y) + 0.5) * TILE_SIZE - map_h / 2
+
+        # The camera's top-left corner cannot leave the world. If a level is
+        # smaller than the viewport, center that level instead of exposing void.
+        if world_w is not None:
+            world_px = max(1, int(world_w)) * TILE_SIZE
+            min_x = min(0.0, (world_px - map_w) / 2)
+            max_x = max(0.0, world_px - map_w)
+            target_x = min(max(target_x, min_x), max_x)
+        if world_h is not None:
+            world_px = max(1, int(world_h)) * TILE_SIZE
+            min_y = min(0.0, (world_px - map_h) / 2)
+            max_y = max(0.0, world_px - map_h)
+            target_y = min(max(target_y, min_y), max_y)
+
+        viewport_key = (map_w, map_h, world_w, world_h)
         camera = getattr(self, "_camera", None)
 
-        if camera is None or camera["viewport"] != (map_w, map_h):
+        if camera is None or camera["viewport"] != viewport_key:
             self._camera = {
                 "x": target_x,
                 "y": target_y,
                 "last_update": now,
-                "viewport": (map_w, map_h),
+                "viewport": viewport_key,
             }
             return target_x, target_y
 
@@ -318,6 +336,7 @@ class PixelGame:
         base_offset_y = 12
         camera_x, camera_y = self._camera_position(
             player_x, player_y, map_w, map_h,
+            world_w=level.get("w"), world_h=level.get("h"),
         )
         # Convert world-pixel camera coordinates into the same origin used by
         # every tile/entity/overlay renderer, keeping the whole scene aligned.
