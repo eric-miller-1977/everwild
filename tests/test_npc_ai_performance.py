@@ -36,7 +36,6 @@ def test_path_budget_deduplicates_only_identical_path_queries():
     assert budget.step(grid, (0, 0), (3, 0), blocked) == (1, 0)
     assert len(calls) == 1
     assert budget.requests == 1
-    assert budget.cache_hits == 1
 
     budget.step(grid, (0, 1), (3, 1), blocked)
     assert budget.requests == 2
@@ -53,7 +52,6 @@ def test_path_budget_stops_expensive_searches_after_limit():
     assert budget.step(grid, (0, 0), (3, 0), set()) == (1, 0)
     assert budget.step(grid, (0, 1), (3, 1), set()) is None
     assert len(calls) == 1
-    assert budget.budget_skips == 1
 
 
 def test_nearby_npcs_are_updated_every_tick():
@@ -110,7 +108,6 @@ def test_npc_reuses_route_tail_after_successful_movement():
 
     assert len(calls) == 1
     assert budget.requests == 1
-    assert budget.route_reuses == 1
 
 
 def test_npc_invalidates_cached_route_when_next_cell_becomes_blocked():
@@ -192,7 +189,6 @@ def test_cached_route_keeps_moving_between_decision_ticks():
 
     assert first == second == (1, 0)
     assert budget.requests == 0
-    assert budget.route_reuses == 2
 
 
 
@@ -237,7 +233,6 @@ def test_step_cache_does_not_iterate_the_blocked_collection():
     assert budget.step(grid, (0, 0), (3, 0), blocked) == (1, 0)
     assert budget.step(grid, (0, 0), (3, 0), blocked) == (1, 0)
     assert len(calls) == 1
-    assert budget.cache_hits == 1
 
 
 def test_path_cache_recomputes_when_a_later_cell_becomes_blocked():
@@ -290,7 +285,6 @@ def test_versioned_occupancy_invalidates_cached_query_without_iteration():
     assert budget.step(grid, (0, 0), (3, 0), blocked) == (1, 0)
     assert budget.step(grid, (0, 0), (3, 0), blocked) == (1, 0)
     assert len(calls) == 1
-    assert budget.cache_hits == 1
 
     blocked.add((1, 0))
     assert budget.step(grid, (0, 0), (3, 0), blocked) == (0, 1)

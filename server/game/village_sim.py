@@ -111,22 +111,16 @@ def _schedule_for(entity, phase, day_tick):
     return 'спит', home
 
 
-def _find_step(grid, start, goal, blocked, max_dist=MAX_PATH_LENGTH,
-               profiler=None):
+def _find_step(grid, start, goal, blocked, max_dist=MAX_PATH_LENGTH):
     """Ограниченный BFS для небольших деревенских маршрутов."""
     if start == goal:
-        if profiler:
-            profiler.increment('villager_path_same_position')
         return None
     width = len(grid[0])
     height = len(grid)
     queue = deque([(start, 0)])
     parent = {start: None}
-    distance_limit_reached = False
     while queue:
         current, distance = queue.popleft()
-        if profiler:
-            profiler.increment('villager_path_nodes')
         if current == goal:
             path = []
             node = current
@@ -138,7 +132,6 @@ def _find_step(grid, start, goal, blocked, max_dist=MAX_PATH_LENGTH,
                 return path[0][0] - start[0], path[0][1] - start[1]
             return None
         if distance >= max_dist:
-            distance_limit_reached = True
             continue
         for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
             nxt = (current[0] + dx, current[1] + dy)
@@ -153,10 +146,6 @@ def _find_step(grid, start, goal, blocked, max_dist=MAX_PATH_LENGTH,
                 continue
             parent[nxt] = current
             queue.append((nxt, distance + 1))
-    if profiler:
-        reason = ('villager_path_limit_truncated' if distance_limit_reached
-                  else 'villager_path_exhausted_failures')
-        profiler.increment(reason)
     return None
 
 
@@ -176,7 +165,7 @@ def _nearest_free_destination(grid, target, occupied, radius=2):
     return min(candidates, key=lambda p: _manhattan(p, target)) if candidates else None
 
 
-def update_villagers(state, profiler=None):
+def update_villagers(state):
     """Update residents through shared perception, memory, Utility AI and FSM."""
     world = state['world']
     phase = state.get('day_phase', phase_for_tick(state.get('day_tick', 0)))
@@ -215,11 +204,9 @@ def update_villagers(state, profiler=None):
         bfs_path=bfs_path,
     )
 
-    moving = at_target = caravans = 0
     for entity in villagers:
         try:
             if getattr(entity, 'caravan_status', None) in ('outbound', 'returning'):
-                caravans += 1
                 continue
 
             task, scheduled_target = _schedule_for(entity, phase, day_tick)
@@ -264,8 +251,6 @@ def update_villagers(state, profiler=None):
 
             def find_villager_step(grid, start, goal, occupied_cells,
                                    max_dist=MAX_PATH_LENGTH):
-                if profiler:
-                    profiler.increment('villager_path_searches')
                 return path_budget.step_for_npc(
                     entity, grid, start, goal, occupied_cells,
                     max_dist=min(max_dist, MAX_PATH_LENGTH),
@@ -309,53 +294,30 @@ def update_villagers(state, profiler=None):
                 continue
 
             if position == decision.target:
-                at_target += 1
                 continue
-            moving += 1
             if decision.state != FLEE and RNG.random() > MOVE_CHANCE:
                 continue
 
-            if profiler:
-                profiler.increment('villager_move_attempts')
             step = decision.step
             if step is None and decision.state != FLEE:
                 step = find_villager_step(
                     world.grid, position, decision.target, blocked,
                 )
             if step is None:
-                if profiler:
-                    profiler.increment('villager_path_failures')
                 continue
 
             nx, ny = entity.x + step[0], entity.y + step[1]
             if (nx, ny) in blocked or not (0 <= ny < world.h and 0 <= nx < world.w):
-                if profiler:
-                    profiler.increment('villager_path_failures')
-                    profiler.increment('villager_path_step_blocked')
                 continue
             occupied.discard((entity.x, entity.y))
             entity.x, entity.y = nx, ny
             occupied.add((nx, ny))
-            if profiler:
-                profiler.increment('villager_moves')
             if (nx, ny) == decision.target:
                 entity.current_task = task
         except Exception:
             logging.getLogger(__name__).exception(
                 'ошибка обновления жителя %s', getattr(entity, 'name', '?'),
             )
-
-    path_budget.record(profiler=profiler)
-    if profiler:
-        profiler.increment('villager_sample_ticks')
-        profiler.increment('villager_population_sum', len(villagers))
-        profiler.increment('villager_moving_sum', moving)
-        profiler.increment('villager_at_target_sum', at_target)
-        profiler.increment('villager_caravans_sum', caravans)
-        for entity in villagers:
-            role = getattr(entity, 'profession', None) or 'unknown'
-            profiler.increment(f'villager_role_{role}_sum')
-
 
 
 
