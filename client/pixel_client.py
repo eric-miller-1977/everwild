@@ -57,14 +57,6 @@ TILE_NAMES = {
     9: "stairs_down", 10: "stairs_up", 11: "dirt",
     12: "farmland", 13: "fence", 14: "fence_gate",
 }
-DIRECTION_KEYS = {
-    pygame.K_UP: (0, -1), pygame.K_DOWN: (0, 1),
-    pygame.K_LEFT: (-1, 0), pygame.K_RIGHT: (1, 0),
-    pygame.K_HOME: (-1, -1), pygame.K_PAGEUP: (1, -1),
-    pygame.K_END: (-1, 1), pygame.K_PAGEDOWN: (1, 1),
-}
-
-
 class Network:
     """Thread-safe JSON-lines socket with a single reader thread."""
 
@@ -1159,8 +1151,6 @@ class PixelGame:
                          (18, hud_y + 108 + i * 16))
 
     def _direction(self, event, *, include_diagonals=False):
-        if event.key in DIRECTION_KEYS:
-            return DIRECTION_KEYS[event.key]
         char = getattr(event, "unicode", "") or ""
         direction = direction_for_char(char, include_diagonals)
         if direction is not None:
@@ -1168,7 +1158,6 @@ class PixelGame:
         return direction_for_char(
             pygame.key.name(event.key), include_diagonals,
         )
-
     def _aim_rotation_step(self):
         weapon = ITEMS.get((self.state or {}).get("me", {}).get("weapon"), {})
         return 15 if weapon.get("ammo") else 45
@@ -1516,10 +1505,10 @@ class PixelGame:
         if self.aim_angle is not None:
             if key in (pygame.K_ESCAPE, pygame.K_q, pygame.K_x) or lower in ("q", "x"):
                 self.aim_angle = None
-            elif key in (pygame.K_LEFT, pygame.K_a) or lower in ("a", "h", "ф"):
+            elif lower == "h":
                 step = self._aim_rotation_step()
                 self.aim_angle = (self.aim_angle - step) % 360
-            elif key in (pygame.K_RIGHT, pygame.K_d) or lower in ("d", "l", "в"):
+            elif lower == "l":
                 step = self._aim_rotation_step()
                 self.aim_angle = (self.aim_angle + step) % 360
             elif key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE, pygame.K_f) or lower == "f":
@@ -1554,10 +1543,6 @@ class PixelGame:
             self.net.send(t="wait")
         elif lower == HOTKEYS["interact"].lower():
             self.ui.open_interaction()
-        elif lower == HOTKEYS["potion"].lower():
-            self.net.send(t="use", item="potion")
-        elif lower == HOTKEYS["meat"].lower():
-            self.net.send(t="use", item="meat")
         elif lower == HOTKEYS["respawn"].lower():
             self.net.send(t="respawn")
         elif lower == HOTKEYS["inventory"].lower():
@@ -1649,11 +1634,11 @@ class PixelGame:
             prompt = self.font.render("> " + self.chat + "▏", True, TEXT)
             self.screen.blit(prompt, (16, h - 34))
         if self.pending_action:
-            hint = f"Выбери направление для {self.pending_action.upper()} · Esc отмена"
+            hint = f"Выбери направление для {self.pending_action.upper()} · HJKL/YUBN · Esc отмена"
             rendered = self.small_font.render(hint, True, ACCENT)
             self.screen.blit(rendered, (18, 8))
         if self.aim_angle is not None:
-            hint = "Прицел · ←/→ повернуть · Enter/F выстрелить · Esc отмена"
+            hint = "Прицел · H/L повернуть · Enter/F выстрелить · Esc отмена"
             rendered = self.small_font.render(hint, True, ACCENT)
             self.screen.blit(rendered, (18, 8))
         self.ui.draw(self.screen)
