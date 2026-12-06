@@ -277,6 +277,8 @@ TYPES = {
               meat=1),
     'h': dict(name='Курица', hp=4, atk=(0, 0), verb='', kind='animal',
               meat=1),
+    'm': dict(name='Кошка', hp=5, atk=(0, 0), verb='', kind='animal'),
+    'j': dict(name='Собака', hp=8, atk=(0, 0), verb='', kind='animal'),
     # Дикая фауна. skittish — добыча, которая убегает от игрока.
     'k': dict(name='Кролик', hp=2, atk=(0, 0), verb='', kind='animal',
               meat=1, skittish=True, wildlife_profile='rabbit'),

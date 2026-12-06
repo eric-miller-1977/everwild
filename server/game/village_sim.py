@@ -100,6 +100,15 @@ def _schedule_for(entity, phase, day_tick):
     } and phase in ('dawn', 'day'):
         return 'торгует на рынке', work
 
+    if role == 'city_pet':
+        if phase in ('dawn', 'day'):
+            route = getattr(entity, 'patrol_route', None) or [work]
+            index = (day_tick // max(1, GUARD_PATROL_TICKS)) % len(route)
+            return 'гуляет по городу', route[index]
+        if phase == 'evening':
+            return 'возвращается домой', home
+        return 'спит дома', home
+
     if role == 'elder':
         if phase == 'day':
             return 'принимает жителей в ратуше', work

@@ -384,6 +384,27 @@ def _draw_animal(image: pygame.Surface, species: str) -> None:
         p((223, 200, 91), 12, 5)
         p(dark, 14, 5)
         p((211, 70, 75), 15, 7)
+    elif species == "cat":
+        pygame.draw.ellipse(image, (174, 111, 57), (2, 7, 10, 7))
+        pygame.draw.ellipse(image, (205, 151, 83), (8, 5, 7, 6))
+        pygame.draw.polygon(image, (205, 151, 83), [(9, 6), (9, 1), (12, 5)])
+        pygame.draw.polygon(image, (205, 151, 83), [(13, 5), (15, 1), (15, 7)])
+        pygame.draw.polygon(image, (235, 188, 139), [(10, 3), (10, 1), (12, 4)])
+        pygame.draw.line(image, (125, 78, 48), (3, 10), (0, 7), 2)
+        p((38, 32, 30), 13, 7)
+        for x in (5, 10):
+            p((102, 66, 43), x, 12, 1, 3)
+        pygame.draw.line(image, (230, 203, 166), (13, 9), (15, 8), 1)
+    elif species == "dog":
+        pygame.draw.ellipse(image, (157, 111, 70), (2, 7, 11, 7))
+        pygame.draw.ellipse(image, (185, 139, 91), (8, 5, 7, 7))
+        pygame.draw.polygon(image, (102, 68, 47), [(9, 6), (7, 2), (11, 4), (12, 7)])
+        pygame.draw.polygon(image, (102, 68, 47), [(13, 6), (15, 3), (15, 8), (13, 9)])
+        pygame.draw.ellipse(image, (219, 190, 153), (12, 8, 4, 3))
+        pygame.draw.line(image, (112, 72, 49), (3, 9), (0, 6), 2)
+        p(dark, 13, 6)
+        for x in (5, 10):
+            p((91, 63, 45), x, 12, 1, 3)
     else:
         # Unknown species stays a clear, neutral fallback instead of a person.
         pygame.draw.ellipse(image, (126, 126, 126), (3, 5, 10, 9))
@@ -1200,7 +1221,7 @@ def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surfac
         species = {
             "entity_r": "rat", "entity_w": "wolf",
             "entity_c": "cow", "entity_o": "sheep", "entity_h": "chicken",
-            "entity_k": "rabbit", "entity_d": "deer", "entity_e": "fox",
+            "entity_m": "cat", "entity_j": "dog", "entity_k": "rabbit", "entity_d": "deer", "entity_e": "fox",
             "entity_p": "boar", "entity_z": "bear", "entity_s": "snake",
             "entity_B": "polar_bear", "entity_W": "arctic_wolf",
             "entity_F": "snow_fox", "entity_R": "reindeer",
