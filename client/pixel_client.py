@@ -330,10 +330,14 @@ class PixelGame:
         me = state.get("me", {})
         player_x, player_y = int(me.get("x", 0)), int(me.get("y", 0))
         rows = view.get("rows", [])
+        # Actual server data shrinks at level borders; use the requested
+        # viewport dimensions for camera math, clipping and HUD placement.
         view_w = max((len(row) for row in rows), default=1)
         view_h = max(1, len(rows))
+        viewport_w = max(view_w, getattr(self, "viewport_tiles_w", view_w))
+        viewport_h = max(view_h, getattr(self, "viewport_tiles_h", view_h))
         x0, y0 = int(view.get("x0", 0)), int(view.get("y0", 0))
-        map_w, map_h = view_w * TILE_SIZE, view_h * TILE_SIZE
+        map_w, map_h = viewport_w * TILE_SIZE, viewport_h * TILE_SIZE
         base_offset_x = max(0, (surface.get_width() - map_w) // 2)
         base_offset_y = 12
         camera_x, camera_y = self._camera_position(
@@ -865,6 +869,12 @@ class PixelGame:
         visible_h = max(1, (height - 155) // TILE_SIZE)
         half_w = max(5, min(40, (visible_w - 1) // 2))
         half_h = max(5, min(40, (visible_h - 1) // 2))
+
+        # The server clips returned rows/columns at level borders. Keep the
+        # client viewport at the requested size so the HUD does not move when
+        # the visible world slice becomes smaller near an edge.
+        self.viewport_tiles_w = half_w * 2 + 1
+        self.viewport_tiles_h = half_h * 2 + 1
         self.net.send(t="resize", half_w=half_w, half_h=half_h)
 
     def _set_display_mode(self, window_size=None):
