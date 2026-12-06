@@ -650,7 +650,7 @@ def test_held_equipment_sprites_cover_weapons_and_tools_with_pixel_art():
     )
 
 
-def test_f_starts_a_melee_swing_or_ranged_shot_animation():
+def test_automatic_melee_and_ranged_attacks_start_matching_animations():
     melee = _aim_input_game(_aim_test_state("sword", [
         {"x": 2, "y": 1, "ch": "g", "kind": "enemy",
          "att": "hostile", "hp": 8},
