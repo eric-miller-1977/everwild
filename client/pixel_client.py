@@ -929,7 +929,9 @@ class PixelGame:
         elif key == pygame.K_f or lower in ("f", "а"):
             target_angle = self._nearest_target_angle()
             if target_angle is not None:
+                # Auto-aim and attack in one keypress; no second confirmation.
                 self.aim_angle = target_angle
+                self._fire()
         elif lower == "v":
             self.show_range = not self.show_range
             self.ui.notify("Радиус атаки: " + ("включён" if self.show_range else "выключен"))
