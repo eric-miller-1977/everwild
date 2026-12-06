@@ -1713,6 +1713,8 @@ def test_work_events_and_attack_events_use_different_journal_colors():
     attack = PixelGame._log_color("Ты бьёшь гоблина.")
     assert work == (133, 200, 119)
     assert attack == (241, 190, 91)
+    assert PixelGame._log_bold("Ты срубаешь дерево.")
+    assert not PixelGame._log_bold("Ты бьёшь гоблина.")
 
 
 def test_o_opens_journal_without_conflicting_with_hjkl_movement():
