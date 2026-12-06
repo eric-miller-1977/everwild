@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import queue
 import socket
 import sys
@@ -279,10 +278,6 @@ class PixelGame:
         )
         return offset_y + map_h
 
-    def _weapon_range(self, me):
-        item = ITEMS.get(me.get("weapon"), {})
-        return max(1, int(item.get("range", 1)))
-
     def _build_targeting_state(self, state=None):
         """Adapt and cache a network snapshot for the original targeting API."""
         if state is None:
@@ -407,27 +402,6 @@ class PixelGame:
                 fill.width = max(1, round(inner.width * ratio))
                 pygame.draw.rect(surface, fill_color, fill)
             pygame.draw.rect(surface, (12, 15, 19), bar, 1, border_radius=1)
-
-    @staticmethod
-    def _has_line_of_sight(tile_lookup, x0, y0, x1, y1):
-        """Match the original client's Bresenham LOS against known map tiles."""
-        dx, dy = abs(x1 - x0), abs(y1 - y0)
-        sx = 1 if x0 < x1 else -1
-        sy = 1 if y0 < y1 else -1
-        error = dx - dy
-        x, y = x0, y0
-        while True:
-            if (x, y) == (x1, y1):
-                return True
-            if (x, y) != (x0, y0) and tile_lookup.get((x, y), 0) in {1, 2, 5}:
-                return False
-            doubled = 2 * error
-            if doubled > -dy:
-                error -= dy
-                x += sx
-            if doubled < dx:
-                error += dx
-                y += sy
 
     def _draw_world_overlays(
         self, surface, state, x0, y0, offset_x, offset_y,
