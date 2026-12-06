@@ -334,8 +334,27 @@ def test_auto_attack_retargets_another_hostile_when_the_current_target_dies():
     game._targeting_source = None
     game.update_auto_attack(now=10.6)
 
-    assert game.auto_attack["target_id"] == "enemy:g:TargetB:3:2"
+    assert game.auto_attack["target_id"] == "enemy:g:TargetB:2:3"
     assert len(game.net.commands) == 2
+
+
+def test_auto_attack_pauses_during_manual_aim_and_resumes_afterward():
+    state = _aim_test_state("bow", [
+        {"id": "enemy:g:TargetA:4:2", "x": 4, "y": 2,
+         "ch": "g", "name": "TargetA", "kind": "enemy",
+         "att": "hostile", "hp": 8},
+    ])
+    game = _aim_input_game(state)
+    game.aim_angle = 90.0
+
+    game.update_auto_attack(now=10.0)
+    assert game.auto_attack is None
+    assert game.net.commands == []
+
+    game.aim_angle = None
+    game.update_auto_attack(now=10.1)
+    assert game.auto_attack["target_id"] == "enemy:g:TargetA:4:2"
+    assert len(game.net.commands) == 1
 
 
 def test_enemy_health_bar_visibility_matches_original_and_selected_target():
@@ -636,7 +655,7 @@ def test_f_starts_a_melee_swing_or_ranged_shot_animation():
         {"x": 2, "y": 1, "ch": "g", "kind": "enemy",
          "att": "hostile", "hp": 8},
     ]))
-    _press_f(melee)
+    melee.update_auto_attack(now=1.0)
 
     assert melee.action_animation["kind"] == "melee"
     assert melee.action_animation["item_id"] == "sword"
@@ -646,7 +665,7 @@ def test_f_starts_a_melee_swing_or_ranged_shot_animation():
         {"x": 4, "y": 2, "ch": "g", "kind": "enemy",
          "att": "hostile", "hp": 8},
     ]))
-    _press_f(ranged)
+    ranged.update_auto_attack(now=1.0)
 
     assert ranged.action_animation["kind"] == "shoot"
     assert ranged.action_animation["item_id"] == "bow"
