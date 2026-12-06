@@ -1198,15 +1198,15 @@ def test_border_gates_connect_all_regions_and_return_to_homeworld(game, session)
 def test_city_furniture_is_included_only_when_seen(game, session):
     city = server_module.entities.Level(
         "Эстерхольм",
-        [[server_module.GRASS for _ in range(20)] for _ in range(20)],
+        [[server_module.GRASS for _ in range(40)] for _ in range(40)],
         region_id="capital",
     )
     city.city_furniture = [
         {"type": "bed", "x": 11, "y": 10},
-        {"type": "shelf", "x": 18, "y": 18},
+        {"type": "shelf", "x": 35, "y": 35},
     ]
     city.grid[10][11] = server_module.config.FURNITURE
-    city.grid[18][18] = server_module.config.FURNITURE
+    city.grid[35][35] = server_module.config.FURNITURE
     session.view["current"] = city
     session.player.x, session.player.y = (10, 10)
 
