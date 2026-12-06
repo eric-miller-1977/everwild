@@ -193,3 +193,63 @@ def test_character_and_creature_sprites_have_distinct_pixel_art():
     assert len(set(rendered)) == len(variants)
     assert all(make_sprite(key).get_size() == (16, 16) for key in variants)
     assert all(make_sprite(key).get_bounding_rect().width > 0 for key in variants)
+
+
+
+def _aim_test_state(weapon, entities):
+    return {
+        "level": {"w": 12, "h": 5},
+        "me": {"x": 1, "y": 2, "weapon": weapon},
+        "view": {
+            "x0": 0, "y0": 0,
+            "rows": ["a" * 12 for _ in range(5)],
+        },
+        "entities": entities,
+    }
+
+
+def test_ranged_aim_preview_stops_at_the_first_entity():
+    game = object.__new__(PixelGame)
+    game.state = _aim_test_state("bow", [
+        {"x": 4, "y": 2, "ch": "g", "kind": "enemy",
+         "att": "hostile", "hp": 8},
+        {"x": 6, "y": 2, "ch": "g", "kind": "enemy",
+         "att": "hostile", "hp": 8},
+    ])
+    game.aim_angle = 0
+
+    cells, target, ranged = game._aim_preview()
+
+    assert ranged is True
+    assert (target.x, target.y) == (4, 2)
+    assert cells == {(2, 2), (3, 2), (4, 2)}
+    assert (5, 2) not in cells
+
+
+def test_auto_aim_uses_original_game_geometry_and_weapon_snapping():
+    game = object.__new__(PixelGame)
+    game.state = _aim_test_state("sword", [
+        {"x": 2, "y": 1, "ch": "g", "kind": "enemy",
+         "att": "hostile", "hp": 8},
+    ])
+    game.last_angle = 0.0
+
+    assert game._nearest_target_angle() == 315.0
+
+
+def test_enemy_health_bar_visibility_matches_original_and_selected_target():
+    healthy = {"x": 4, "y": 2, "ch": "g", "kind": "enemy",
+               "hp": 8, "maxhp": 8}
+    damaged = {**healthy, "hp": 3}
+    boss = {"x": 4, "y": 2, "ch": "G", "kind": "enemy",
+            "hp": 35, "maxhp": 35}
+    chest = {"x": 4, "y": 2, "ch": "C", "kind": "chest",
+             "hp": 1, "maxhp": 1}
+
+    assert PixelGame._should_draw_entity_hp(healthy) is False
+    assert PixelGame._should_draw_entity_hp(
+        healthy, SimpleNamespace(x=4, y=2)
+    ) is True
+    assert PixelGame._should_draw_entity_hp(damaged) is True
+    assert PixelGame._should_draw_entity_hp(boss) is True
+    assert PixelGame._should_draw_entity_hp(chest) is False
