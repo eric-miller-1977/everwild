@@ -1,0 +1,2 @@
+# Dependencies for the Everwild Pygame client.
+pygame>=2.5

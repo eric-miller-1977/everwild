@@ -1,20 +1,22 @@
-"""Focused tests for the optional graphical client (skipped without Pygame)."""
+"""Regression tests for the Pygame game client."""
 from __future__ import annotations
 
 import queue
+import socket
 import sys
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-pygame = pytest.importorskip("pygame")
+import pygame
 CLIENT_DIR = Path(__file__).resolve().parents[1] / "client"
 if str(CLIENT_DIR) not in sys.path:
     sys.path.insert(0, str(CLIENT_DIR))
 
-from pixel_client import PixelGame, TILE_SIZE
+from pixel_client import Network, PixelGame, PROTOCOL_VERSION, TILE_SIZE
 from pixel_ui import PixelUI
 from keymap import normalize_pygame_event, pygame_hud_controls
 
@@ -36,6 +38,99 @@ def test_pygame_key_normalization_uses_sdl_ascii_codes_without_init(
 
     assert key == ord(expected_char.lower())
     assert char == expected_char
+
+
+def _welcome_game(version):
+    closed = []
+    inbox = queue.Queue()
+    inbox.put({"t": "welcome", "version": version})
+    game = object.__new__(PixelGame)
+    game.welcome = None
+    game.protocol_error = None
+    game.closed = False
+    game.logs = []
+    game.state = None
+    game.auto_attack = None
+    game.sound_enabled = False
+    game._audio_ready = False
+    game._ping_sent_at = None
+    game.net = SimpleNamespace(
+        inbox=inbox,
+        last_ping=time.monotonic(),
+        send=lambda **_message: None,
+        close=lambda: closed.append(True),
+    )
+    game.ui = SimpleNamespace(
+        notify=lambda *_args: None,
+        update_entity_index=lambda: None,
+        on_message=lambda *_args: None,
+    )
+    return game, closed
+
+
+def test_client_accepts_matching_protocol_version():
+    game, closed = _welcome_game(PROTOCOL_VERSION)
+
+    game.pump()
+
+    assert game.welcome["version"] == PROTOCOL_VERSION
+    assert game.protocol_error is None
+    assert game.closed is False
+    assert closed == []
+
+
+def test_client_rejects_mismatched_protocol_version():
+    game, closed = _welcome_game(PROTOCOL_VERSION + 1)
+
+    game.pump()
+
+    assert "Несовместимая версия протокола" in game.protocol_error
+    assert game.closed is True
+    assert closed == [True]
+
+
+def test_network_close_shuts_down_socket_once():
+    calls = []
+
+    class FakeSocket:
+        def shutdown(self, how):
+            calls.append(("shutdown", how))
+
+        def close(self):
+            calls.append(("close",))
+
+    net = object.__new__(Network)
+    net.sock = FakeSocket()
+    net.lock = threading.Lock()
+    net.closed = False
+
+    net.close()
+    net.close()
+
+    assert calls == [
+        ("shutdown", socket.SHUT_RDWR),
+        ("close",),
+    ]
+
+
+def test_client_game_support_modules_are_package_scoped():
+    import game_support.config as client_config
+    import game_support.data as client_data
+    import game_support.logic as client_logic
+    import game_support.mechanics as client_mechanics
+
+    support_dir = CLIENT_DIR / "game_support"
+    assert Path(client_config.__file__).parent == support_dir
+    assert Path(client_data.__file__).parent == support_dir
+    assert Path(client_logic.__file__).parent == support_dir
+    assert Path(client_mechanics.__file__).parent == support_dir
+    import config as server_config
+
+    assert server_config is not client_config
+    assert server_config.RNG is not client_config.RNG
+    assert sys.modules.get("data") is not client_data
+    assert sys.modules.get("logic") is not client_logic
+    assert sys.modules.get("mechanics") is not client_mechanics
 
 
 def test_pixel_map_decoder_preserves_coordinates_and_fog_state():

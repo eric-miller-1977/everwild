@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Full-featured experimental Pygame client for Everwild's v3 protocol.
+"""Graphical Pygame client for Everwild's v3 network protocol.
 
-The original curses client remains available and unchanged. This client owns
-only input and presentation; movement, combat, crafting, AI and world state
-remain authoritative on the existing server.
+The client handles input and presentation; movement, combat, crafting, AI and
+world state remain authoritative on the server.
 """
 from __future__ import annotations
 
@@ -28,13 +27,12 @@ from keymap import (
     pygame_hud_controls,
 )
 
-# Reuse the same client-side combat geometry as the original curses renderer.
-# These helpers only calculate a local preview; the server remains authoritative.
-from data import TYPES
-from logic import aim_preview as game_aim_preview
-from logic import auto_aim_angle as game_auto_aim_angle
-from logic import is_ranged as game_is_ranged
-from logic import reach_ring as game_reach_ring
+# Reuse shared combat geometry for local targeting previews; the server remains authoritative.
+from game_support.data import TYPES
+from game_support.logic import aim_preview as game_aim_preview
+from game_support.logic import auto_aim_angle as game_auto_aim_angle
+from game_support.logic import is_ranged as game_is_ranged
+from game_support.logic import reach_ring as game_reach_ring
 
 PROTOCOL_VERSION = 3
 TILE_SIZE = 28
@@ -169,7 +167,7 @@ class PixelGame:
         self.ui = PixelUI(self)
 
     def send_action(self, kind: str, **payload):
-        """Send a server action with the same request/ack correlation as client.py."""
+        """Send a server action using the server request/ack protocol."""
         self.request_seq += 1
         request_id = f"{self.name}:{self.request_seq}"
         self.net.send(t=kind, req_id=request_id, **payload)
@@ -194,7 +192,7 @@ class PixelGame:
 
     @staticmethod
     def _log_color(value):
-        """Map journal categories to the same semantic colors as curses."""
+        """Map journal categories to the consistent semantic colors in the event journal."""
         line = str(value).lower()
         if line.startswith("!") or "[бой]" in line or "тебя: -" in line or "погибаешь" in line:
             return (235, 103, 89)
@@ -216,7 +214,7 @@ class PixelGame:
 
     @staticmethod
     def _log_bold(value):
-        """Match the curses journal's bold treatment for work/production events."""
+        """Highlight work and production events in the event journal."""
         line = str(value).lower()
         return any(word in line for word in (
             "киркой", "срубаешь дерево", "перекапываешь", "посадил",
@@ -331,6 +329,7 @@ class PixelGame:
                     )
                     self.add_log(self.protocol_error)
                     self.closed = True
+                    self.net.close()
             elif kind == "state":
                 self.state = packet
                 attack = getattr(self, "auto_attack", None)

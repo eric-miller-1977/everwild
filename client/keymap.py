@@ -1,4 +1,4 @@
-"""Shared physical-key layout and direction mappings for both clients."""
+"""Physical keyboard layout and hotkey mappings for the Pygame client."""
 
 KEYBOARD_LAYOUT = {
     "ё": "`", "й": "q", "ц": "w", "у": "e", "к": "r", "е": "t",
@@ -9,23 +9,16 @@ KEYBOARD_LAYOUT = {
     "ь": "m", "б": ",", "ю": ".",
 }
 
-CARDINAL_DIRECTIONS = {
+MOVE_DIRECTIONS = {
     "w": (0, -1), "k": (0, -1),
     "s": (0, 1), "j": (0, 1),
     "a": (-1, 0), "h": (-1, 0),
     "d": (1, 0), "l": (1, 0),
 }
-MOVE_DIRECTIONS = CARDINAL_DIRECTIONS
 DIAGONAL_DIRECTIONS = {
     "y": (-1, -1), "u": (1, -1),
     "b": (-1, 1), "n": (1, 1),
 }
-PENDING_DIRECTIONS = {**MOVE_DIRECTIONS, **DIAGONAL_DIRECTIONS}
-ATTACK_DIRECTIONS = {
-    key.upper(): direction
-    for key, direction in PENDING_DIRECTIONS.items()
-}
-
 HOTKEYS = {
     "move": "WASD/HJKL",
     "interact": "T",
@@ -55,20 +48,6 @@ def normalize_char(char):
     if mapped is None:
         return char
     return mapped.upper() if char.isupper() else mapped
-
-
-def normalize_curses_key(key, key_max=511):
-    """Normalize curses getch/get_wch output without touching special key codes."""
-    if isinstance(key, int):
-        if key <= key_max or key > 0x10FFFF:
-            return key
-        try:
-            key = chr(key)
-        except ValueError:
-            return key
-    if isinstance(key, str) and len(key) == 1:
-        return ord(normalize_char(key))
-    return key
 
 
 def normalize_pygame_event(event):
