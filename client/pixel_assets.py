@@ -41,6 +41,22 @@ NPC_SPRITES = {
     "desert_trader": "npc_desert_trader",
     "swamp_herbalist": "npc_swamp_herbalist",
     "swamp_fisher": "npc_swamp_fisher",
+    "city_weapon_merchant": "npc_city_weapon_merchant",
+    "city_armor_merchant": "npc_city_armor_merchant",
+    "city_food_merchant": "npc_city_food_merchant",
+    "city_material_merchant": "npc_city_material_merchant",
+    "city_tool_merchant": "npc_city_tool_merchant",
+    "city_general_merchant": "npc_city_general_merchant",
+    "city_guard": "npc_city_guard",
+    "city_captain": "npc_city_captain",
+    "city_gate_guard": "npc_city_gate_guard",
+    "city_clerk": "npc_city_clerk",
+    "city_magistrate": "npc_city_magistrate",
+    "city_scribe": "npc_city_scribe",
+    "city_blacksmith": "npc_city_blacksmith",
+    "city_carpenter": "npc_city_carpenter",
+    "city_leatherworker": "npc_city_leatherworker",
+    "city_alchemist": "npc_city_alchemist",
 }
 
 
@@ -83,6 +99,22 @@ def _draw_person(image: pygame.Surface, role: str) -> None:
         "desert_trader": ((163, 111, 53), (91, 58, 34), (202, 149, 97), (49, 41, 33)),
         "swamp_herbalist": ((87, 113, 72), (48, 71, 54), (190, 151, 105), (65, 58, 42)),
         "swamp_fisher": ((79, 112, 114), (43, 70, 76), (194, 154, 112), (61, 54, 43)),
+        "city_weapon_merchant": ((112, 77, 57), (72, 48, 40), (216, 174, 128), (54, 39, 34)),
+        "city_armor_merchant": ((105, 113, 121), (57, 65, 76), (218, 189, 151), (66, 55, 47)),
+        "city_food_merchant": ((171, 116, 58), (105, 68, 37), (226, 187, 132), (81, 49, 31)),
+        "city_material_merchant": ((121, 101, 69), (70, 62, 47), (199, 159, 112), (68, 49, 37)),
+        "city_tool_merchant": ((88, 115, 105), (48, 75, 70), (204, 163, 117), (68, 48, 37)),
+        "city_general_merchant": ((130, 83, 135), (72, 48, 91), (221, 178, 127), (61, 41, 39)),
+        "city_guard": ((78, 105, 139), (43, 62, 91), (190, 159, 125), (49, 41, 38)),
+        "city_captain": ((107, 125, 152), (51, 66, 98), (220, 185, 135), (51, 39, 34)),
+        "city_gate_guard": ((86, 111, 128), (43, 61, 75), (195, 159, 121), (46, 39, 36)),
+        "city_clerk": ((124, 95, 139), (73, 57, 91), (222, 183, 138), (71, 48, 40)),
+        "city_magistrate": ((100, 71, 130), (55, 40, 83), (220, 190, 148), (70, 47, 39)),
+        "city_scribe": ((93, 115, 127), (50, 73, 84), (212, 174, 134), (79, 57, 43)),
+        "city_blacksmith": ((87, 83, 79), (45, 45, 48), (196, 152, 113), (55, 41, 35)),
+        "city_carpenter": ((153, 111, 64), (91, 66, 42), (208, 164, 117), (75, 47, 33)),
+        "city_leatherworker": ((132, 87, 58), (78, 50, 38), (201, 153, 111), (56, 43, 34)),
+        "city_alchemist": ((77, 124, 102), (43, 78, 67), (211, 171, 133), (58, 47, 40)),
     }
     tunic, shade, skin, hair = palettes[role]
     p = lambda color, x, y, w=1, h=1: pygame.draw.rect(
@@ -172,6 +204,60 @@ def _draw_person(image: pygame.Surface, role: str) -> None:
         p((150, 53, 43), 3, 7, 10, 6)
         p((226, 189, 104), 6, 9, 4, 3)
         p((202, 176, 141), 13, 8, 1, 6)
+
+    elif role.startswith("city_"):
+        if role == "city_weapon_merchant":
+            p((174, 179, 180), 12, 7, 2, 6)
+            p((119, 78, 48), 11, 6, 4, 2)
+            p((213, 203, 180), 4, 8, 2, 4)
+        elif role == "city_armor_merchant":
+            p((167, 183, 188), 4, 7, 8, 5)
+            p((205, 215, 208), 6, 8, 4, 2)
+            p((77, 87, 96), 4, 12, 8, 1)
+        elif role == "city_food_merchant":
+            p((229, 214, 185), 3, 8, 10, 4)
+            p((178, 72, 51), 5, 7, 6, 2)
+            p((214, 176, 105), 12, 8, 2, 4)
+        elif role == "city_material_merchant":
+            p((128, 85, 48), 2, 8, 3, 5)
+            p((188, 139, 76), 2, 9, 3, 2)
+            p((104, 72, 47), 11, 8, 3, 5)
+        elif role == "city_tool_merchant" or role == "city_blacksmith":
+            p((96, 67, 46), 12, 8, 2, 5)
+            p((184, 190, 185), 11, 6, 4, 2)
+            p((190, 149, 96), 4, 8, 8, 2)
+        elif role == "city_general_merchant":
+            p((231, 185, 88), 11, 10, 4, 4)
+            p((245, 212, 132), 12, 11, 2, 1)
+        elif role in {"city_guard", "city_gate_guard", "city_captain"}:
+            p((166, 182, 194), 4, 1, 8, 3)
+            p((74, 91, 117), 5, 0, 6, 2)
+            p((193, 204, 209), 5, 8, 6, 3)
+            p((157, 57, 51), 3, 8, 2, 4)
+            p((189, 195, 194), 13, 2, 1, 12)
+            if role == "city_captain":
+                p((228, 190, 85), 5, 0, 6, 2)
+                p((228, 190, 85), 4, 8, 2, 2)
+        elif role in {"city_clerk", "city_magistrate", "city_scribe"}:
+            p((229, 215, 180), 4, 8, 8, 4)
+            p((174, 129, 77), 4, 1, 8, 2)
+            p((228, 214, 177), 12, 9, 3, 4)
+            if role == "city_magistrate":
+                p((227, 184, 82), 6, 0, 4, 2)
+                p((227, 184, 82), 7, 9, 2, 2)
+            elif role == "city_scribe":
+                pygame.draw.line(image, (224, 215, 190), (13, 4), (15, 1), 1)
+        elif role == "city_carpenter":
+            p((125, 84, 48), 2, 8, 3, 5)
+            p((204, 176, 120), 4, 8, 8, 3)
+            pygame.draw.line(image, (174, 187, 189), (12, 8), (15, 12), 2)
+        elif role == "city_leatherworker":
+            p((210, 168, 116), 3, 8, 10, 5)
+            p((127, 80, 48), 4, 9, 8, 2)
+        elif role == "city_alchemist":
+            p((62, 142, 118), 11, 8, 4, 5)
+            p((185, 219, 161), 12, 9, 2, 2)
+            p((218, 224, 179), 12, 12, 2, 1)
     elif role == "goblin":
         # Long pointed ears and a broad green head differentiate goblins.
         pygame.draw.polygon(image, (67, 133, 76), [(5, 4), (1, 2), (3, 7)])
@@ -953,6 +1039,97 @@ def _draw_regional_creature(image: pygame.Surface, species: str) -> None:
         pygame.draw.polygon(image, (30, 43, 35), [(4, 10), (8, 13), (12, 10), (10, 14)])
 
 
+
+def _draw_city_wall(image: pygame.Surface, edge_mask: int, variant: int = 0) -> None:
+    """Carved limestone walls with iron-dark joins, for the capital's dense blocks."""
+    dark = (65, 67, 68)
+    stone = ((133, 137, 137), (142, 143, 137), (125, 132, 135), (137, 135, 127))[variant % 4]
+    light = (183, 183, 168)
+    shade = (91, 96, 97)
+    image.fill(dark)
+    pygame.draw.rect(image, stone, (1, 1, 14, 14))
+    horizontal = bool(edge_mask & EDGE_E or edge_mask & EDGE_W)
+    vertical = bool(edge_mask & EDGE_N or edge_mask & EDGE_S)
+    if horizontal:
+        pygame.draw.line(image, shade, (0, 5), (15, 5), 1)
+        pygame.draw.line(image, light, (0, 6), (15, 6), 1)
+        pygame.draw.line(image, shade, (0, 11), (15, 11), 1)
+        pygame.draw.line(image, light, (0, 12), (15, 12), 1)
+        for x in (3, 10):
+            pygame.draw.line(image, dark, (x, 1), (x, 4), 1)
+            pygame.draw.line(image, dark, (x + 3, 7), (x + 3, 10), 1)
+    elif vertical:
+        pygame.draw.line(image, shade, (5, 0), (5, 15), 1)
+        pygame.draw.line(image, light, (6, 0), (6, 15), 1)
+        pygame.draw.line(image, shade, (11, 0), (11, 15), 1)
+        pygame.draw.line(image, light, (12, 0), (12, 15), 1)
+        pygame.draw.line(image, dark, (1, 8), (4, 8), 1)
+        pygame.draw.line(image, dark, (7, 3), (10, 3), 1)
+    else:
+        pygame.draw.rect(image, light, (2, 2, 12, 2))
+        pygame.draw.rect(image, shade, (2, 12, 12, 2))
+        pygame.draw.rect(image, (114, 119, 119), (4, 5, 8, 6))
+    if not edge_mask & EDGE_N:
+        pygame.draw.line(image, shade, (0, 0), (15, 0), 2)
+    if not edge_mask & EDGE_E:
+        pygame.draw.line(image, shade, (15, 0), (15, 15), 2)
+    if not edge_mask & EDGE_S:
+        pygame.draw.line(image, shade, (0, 15), (15, 15), 2)
+    if not edge_mask & EDGE_W:
+        pygame.draw.line(image, shade, (0, 0), (0, 15), 2)
+
+
+def _draw_city_door(image: pygame.Surface, side: str) -> None:
+    """Heavy oak door set into a stone lintel."""
+    _draw_city_wall(
+        image, EDGE_E | EDGE_W if side in ("n", "s") else EDGE_N | EDGE_S, 1,
+    )
+    dark = (42, 43, 43)
+    wood = (91, 60, 42)
+    highlight = (166, 125, 80)
+    if side == "s":
+        pygame.draw.rect(image, dark, (4, 8, 8, 8))
+        pygame.draw.rect(image, highlight, (3, 7, 10, 2))
+        pygame.draw.rect(image, wood, (5, 9, 6, 6))
+        pygame.draw.circle(image, (220, 186, 100), (10, 11), 1)
+    elif side == "n":
+        pygame.draw.rect(image, dark, (4, 0, 8, 8))
+        pygame.draw.rect(image, highlight, (3, 6, 10, 2))
+        pygame.draw.rect(image, wood, (5, 1, 6, 5))
+        pygame.draw.circle(image, (220, 186, 100), (10, 4), 1)
+    elif side == "e":
+        pygame.draw.rect(image, dark, (8, 4, 8, 8))
+        pygame.draw.rect(image, highlight, (7, 3, 2, 10))
+        pygame.draw.rect(image, wood, (9, 5, 6, 6))
+        pygame.draw.circle(image, (220, 186, 100), (12, 7), 1)
+    else:
+        pygame.draw.rect(image, dark, (0, 4, 8, 8))
+        pygame.draw.rect(image, highlight, (7, 3, 2, 10))
+        pygame.draw.rect(image, wood, (1, 5, 6, 6))
+        pygame.draw.circle(image, (220, 186, 100), (4, 7), 1)
+
+
+def _draw_city_path(image: pygame.Surface, edge_mask: int, variant: int = 0) -> None:
+    """Grey cobbles and pale joints make the city avenues unlike dirt trails."""
+    bases = ((113, 116, 113), (120, 119, 111), (108, 114, 116), (118, 115, 106))
+    image.fill(bases[variant % 4])
+    stones = (
+        ((2, 2, 5, 3), (9, 2, 5, 3), (0, 8, 6, 3), (7, 8, 7, 3), (3, 13, 6, 2)),
+        ((0, 2, 6, 3), (7, 2, 7, 3), (3, 7, 6, 3), (10, 7, 6, 3), (0, 13, 5, 2)),
+        ((3, 1, 6, 3), (10, 1, 5, 3), (0, 6, 5, 3), (6, 6, 7, 3), (9, 12, 7, 3)),
+        ((0, 1, 6, 3), (8, 1, 7, 3), (3, 6, 7, 3), (11, 6, 5, 3), (1, 12, 6, 3)),
+    )[variant % 4]
+    for x, y, width, height in stones:
+        pygame.draw.rect(image, (85, 91, 92), (x, y, width, height), 1)
+        pygame.draw.line(image, (157, 158, 149), (x + 1, y + 1),
+                         (x + width - 2, y + 1), 1)
+    # Keep subtle directional paving visible at road junctions.
+    if edge_mask & EDGE_N:
+        pygame.draw.line(image, (150, 150, 141), (1, 0), (14, 0), 1)
+    if edge_mask & EDGE_S:
+        pygame.draw.line(image, (90, 96, 96), (1, 15), (14, 15), 1)
+
+
 def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surface:
     image = pygame.Surface((16, 16), pygame.SRCALPHA)
     p = lambda color, x, y, w=1, h=1: pygame.draw.rect(image, color, (x, y, w, h))
@@ -1032,6 +1209,15 @@ def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surfac
         _draw_tree(image, variant)
     elif kind == "forest_floor":
         _draw_forest_ground(image, variant)
+    elif kind.startswith("city_house_wall_"):
+        edge_mask = int(kind.rsplit("_", 1)[1]) & 15
+        _draw_city_wall(image, edge_mask, variant)
+    elif kind.startswith("city_house_door_"):
+        side = kind.rsplit("_", 1)[1]
+        _draw_city_door(image, side if side in ("n", "e", "s", "w") else "s")
+    elif kind.startswith("city_path_"):
+        edge_mask = int(kind.rsplit("_", 1)[1]) & 15
+        _draw_city_path(image, edge_mask, variant)
     elif kind.startswith("path_"):
         edge_mask = int(kind.rsplit("_", 1)[1]) & 15
         _draw_path(image, edge_mask, variant)
