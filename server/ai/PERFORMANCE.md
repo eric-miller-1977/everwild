@@ -38,17 +38,3 @@ rather than starting another expensive search. Between decision ticks, they may
 continue along an already selected route after validating the next cell. Nearby
 threats are still perceived and handled every tick.
 
-## Metrics
-
-The server's existing `--profile` option reports:
-
-- `ai_decisions` / `ai_decision_skips`: evaluated and staggered NPC updates.
-- `ai_path_requests`: fresh BFS searches.
-- `ai_path_cache_hits`: identical queries deduplicated within a tick.
-- `ai_path_route_reuses`: cached route steps reused across ticks.
-- `ai_path_budget_skips`: searches deferred after the level budget is spent.
-- `ai_path_time_ms` and the `ai_pathfinding` timing sample: time spent in BFS.
-
-These counters are intended for before/after profiling with the same world seed
-and NPC population. The budget constants should be tuned from those measurements,
-not from assumptions about a typical map.
