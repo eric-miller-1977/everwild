@@ -315,3 +315,91 @@ def test_display_mode_keeps_fullscreen_as_the_default(
     assert game._set_display_mode(window_size) is expected_surface
     assert game.screen is expected_surface
     assert calls == [(expected_size, expected_flags)]
+
+
+
+def _held_movement_game():
+    class DummyNetwork:
+        def __init__(self):
+            self.commands = []
+
+        def send(self, **message):
+            self.commands.append(message)
+
+    game = object.__new__(PixelGame)
+    game.held_move_keys = {}
+    game.next_move_at = 0.0
+    game.net = DummyNetwork()
+    game.ui = SimpleNamespace(modal=None)
+    game.chat = None
+    game.aim_angle = None
+    game.pending_action = None
+    game.closed = False
+    return game
+
+
+def test_hjk_movement_repeats_while_key_is_held_and_stops_on_release():
+    game = _held_movement_game()
+    event = SimpleNamespace(
+        key=pygame.K_h, unicode="h", mod=0,
+    )
+
+    game.handle_key(event)
+    assert game.net.commands == [{"t": "move", "dx": -1, "dy": 0}]
+
+    next_move = game.next_move_at
+    game.handle_key(event)  # OS key-repeat must not send a duplicate move.
+    game.update_held_movement(now=next_move - 0.001)
+    assert len(game.net.commands) == 1
+
+    game.update_held_movement(now=next_move)
+    assert game.net.commands[-1] == {"t": "move", "dx": -1, "dy": 0}
+    assert len(game.net.commands) == 2
+
+    game.handle_key_up(SimpleNamespace(key=pygame.K_h))
+    game.update_held_movement(now=next_move + 1.0)
+    assert len(game.net.commands) == 2
+    assert game.held_move_keys == {}
+
+
+def test_held_movement_uses_latest_direction_and_restores_previous_on_keyup():
+    game = _held_movement_game()
+    game.handle_key(SimpleNamespace(
+        key=pygame.K_h, unicode="h", mod=0,
+    ))
+    game.handle_key(SimpleNamespace(
+        key=pygame.K_k, unicode="k", mod=0,
+    ))
+
+    assert game.net.commands == [
+        {"t": "move", "dx": -1, "dy": 0},
+        {"t": "move", "dx": 0, "dy": -1},
+    ]
+
+    game.handle_key_up(SimpleNamespace(key=pygame.K_k))
+    next_move = game.next_move_at
+    game.update_held_movement(now=next_move)
+    assert game.net.commands[-1] == {"t": "move", "dx": -1, "dy": 0}
+
+
+def test_held_movement_clears_when_modal_or_focus_blocks_game_input():
+    game = _held_movement_game()
+    game.handle_key(SimpleNamespace(
+        key=pygame.K_l, unicode="l", mod=0,
+    ))
+    game.ui.modal = {"kind": "inventory"}
+
+    game.update_held_movement(now=game.next_move_at + 1.0)
+
+    assert len(game.net.commands) == 1
+    assert game.held_move_keys == {}
+    assert game.next_move_at == 0.0
+
+    game.ui.modal = None
+    game.handle_key(SimpleNamespace(
+        key=pygame.K_j, unicode="j", mod=0,
+    ))
+    game.clear_held_movement()  # Also used for WINDOWFOCUSLOST.
+    game.update_held_movement(now=game.next_move_at + 1.0)
+    assert len(game.net.commands) == 2
+    assert game.held_move_keys == {}
