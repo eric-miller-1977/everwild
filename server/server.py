@@ -6,8 +6,8 @@
 
 Сервер хранит единый мир и всю игровую логику; клиенты только отправляют
 команды и рисуют присланное состояние. Протокол — JSON, одно сообщение на строку
-(описание в PROTOCOL.md). Существующие модули игры не изменены: сервер
-использует их функции через PlayerView — «личный» словарь состояния игрока,
+(описание в PROTOCOL.md). Сервер подключает игровые подсистемы через PlayerView — «личный» словарь
+состояния игрока,
 который подмешивает общие данные мира.
 """
 import argparse
@@ -88,8 +88,6 @@ PER_PLAYER_KEYS = ('player', 'current', 'overworld_return', 'mode',
                    'combat_turn', 'calm_turns', 'log')
 
 log = logging.getLogger('server')
-
-
 
 
 class PlayerView(MutableMapping):
@@ -194,7 +192,7 @@ class GameServer:
         self.world = self.shared['world']
         self.regions = {'heartlands': self.world}
         self.sessions = {}       # имя -> Session
-        self.offline = {}        # имя -> (Player, уровень, overworld_return)
+        self.offline = {}        # имя -> (Player, уровень, overworld_return, seen, creative)
         self.next_id = 1
 
     # ---------- Утилиты ----------
