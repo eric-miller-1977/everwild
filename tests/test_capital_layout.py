@@ -10,7 +10,7 @@ from regions import REGIONS, generate_region  # noqa: E402
 from capital_layout import (  # noqa: E402
     BUILDINGS, CORE_ROAD_CELLS, FOUNTAIN_BLOCKED_CELLS, FOUNTAIN_WATER_CELLS,
     MARKET_STALLS, PLAZA_REVEAL_ZONE, TOWN_HALL_BASE, build_capital_core,
-    plaza_bypass_path_length, validate_capital_layout,
+    plaza_bypass_path_length, plaza_reveal_has_los, validate_capital_layout,
 )
 
 
@@ -51,12 +51,13 @@ def test_plaza_bypass_is_connected_without_crossing_fountain():
     assert plaza_bypass_path_length() > 10
 
 
-def test_reveal_zone_contains_15_cells_within_sight_of_tower_base():
+def test_reveal_zone_contains_15_cells_within_sight_and_clear_los():
     assert len(PLAZA_REVEAL_ZONE) == 15
     assert all(
-        max(abs(c.x - TOWN_HALL_BASE.x), abs(c.y - TOWN_HALL_BASE.y)) <= 8
+        (c.x - TOWN_HALL_BASE.x) ** 2 + (c.y - TOWN_HALL_BASE.y) ** 2 <= 8 ** 2
         for c in PLAZA_REVEAL_ZONE
     )
+    assert plaza_reveal_has_los()
 
 
 def test_build_capital_core_paints_geometry_and_gate_approach():

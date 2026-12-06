@@ -5,7 +5,8 @@ from collections import deque
 from dataclasses import dataclass
 from math import hypot
 
-from config import DOOR, FLOOR, GRASS, HOUSE, ROAD, WATER, WORLD_W
+from config import DOOR, FLOOR, GRASS, HOUSE, ROAD, SIGHT, WATER, WORLD_W
+from mechanics import has_los
 
 
 @dataclass(frozen=True, order=True, slots=True)
@@ -188,6 +189,23 @@ def plaza_bypass_path_length():
     return None
 
 
+def plaza_reveal_has_los():
+    """Use the game's actual tile LOS rules for every reveal-zone cell."""
+    opaque_cells = set(FOUNTAIN_BLOCKED_CELLS)
+    for building in BUILDINGS:
+        opaque_cells.update(building.blocked_cells)
+    for stall in MARKET_STALLS:
+        opaque_cells.update(stall.blocked_cells)
+    grid = [[GRASS for _ in range(CORE_SIZE)] for _ in range(CORE_SIZE)]
+    for cell in opaque_cells:
+        grid[cell.y][cell.x] = HOUSE
+    return all(
+        hypot(cell.x - TOWN_HALL_BASE.x, cell.y - TOWN_HALL_BASE.y) <= SIGHT
+        and has_los(grid, cell.x, cell.y, TOWN_HALL_BASE.x, TOWN_HALL_BASE.y)
+        for cell in PLAZA_REVEAL_ZONE
+    )
+
+
 def validate_capital_layout():
     errors = []
     objects = [(o.object_id, o.footprint_cells) for o in (*BUILDINGS, *MARKET_STALLS)]
@@ -234,11 +252,8 @@ def validate_capital_layout():
         errors.append("fountain water falls outside blocked footprint")
     if CORE_ROAD_CELLS & FOUNTAIN_BLOCKED_CELLS:
         errors.append("road overlaps fountain")
-    if len(PLAZA_REVEAL_ZONE) != 15 or any(
-        hypot(c.x - TOWN_HALL_BASE.x, c.y - TOWN_HALL_BASE.y) > 8
-        for c in PLAZA_REVEAL_ZONE
-    ):
-        errors.append("reveal zone must contain 15 cells within SIGHT=8")
+    if len(PLAZA_REVEAL_ZONE) != 15 or not plaza_reveal_has_los():
+        errors.append("reveal zone must contain 15 cells within SIGHT and LOS")
     if any(
         Cell(x, y) not in CORE_ROAD_CELLS
         for x in range(CORE_SIZE) for y in (29, 30, 31)
