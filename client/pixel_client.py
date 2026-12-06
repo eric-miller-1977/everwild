@@ -23,7 +23,7 @@ import pygame
 from pixel_assets import entity_sprite_key, make_sprite
 from pixel_ui import ITEMS, PixelUI
 from keymap import (
-    HOTKEYS, direction_for_char, normalize_pygame_event,
+    HOTKEYS, MOVE_DIRECTIONS, direction_for_char, normalize_pygame_event,
     pygame_hud_controls,
 )
 
@@ -981,10 +981,7 @@ class PixelGame:
                     )
 
         if self.pending_action:
-            for dy in (-1, 0, 1):
-                for dx in (-1, 0, 1):
-                    if dx == 0 and dy == 0:
-                        continue
+            for dx, dy in MOVE_DIRECTIONS.values():
                     tx, ty = px + dx, py + dy
                     if x0 <= tx < x0 + view_w and y0 <= ty < y0 + view_h:
                         rect = pygame.Rect(
@@ -1415,9 +1412,7 @@ class PixelGame:
 
         key, char = normalize_pygame_event(event)
         lower = char.lower()
-        direction = self._direction(
-            event,
-        )
+        direction = self._direction(event)
 
         if self.aim_angle is not None:
             if key in (pygame.K_ESCAPE, pygame.K_q, pygame.K_x) or lower in ("q", "x"):
@@ -1450,6 +1445,10 @@ class PixelGame:
             # Escape cancels; Q is intentionally unavailable until the
             # pending mode is cancelled so a stray key cannot close the game.
             if lower == HOTKEYS["quit"].lower():
+                return
+            # Former diagonal keys are intentionally inert while targeting.
+            # This keeps B/N from opening skills or switching the pending action.
+            if lower in ("y", "u", "b", "n"):
                 return
             # Other keys retain their normal shortcuts while the requested
             # direction remains pending.
