@@ -133,6 +133,7 @@ class PixelGame:
         self.aim_angle: float | None = None
         self.last_angle = 0.0
         self.auto_attack = None
+        self.auto_attack_retry_at = 0.0
         self.chat: str | None = None
         self.request_seq = 0
         self.font = None
@@ -1285,6 +1286,8 @@ class PixelGame:
             attack["next_attack_at"] = time.monotonic() + retry_after + 0.05
             return True
         self.auto_attack = None
+        # Avoid retrying a server-rejected target on every render frame.
+        self.auto_attack_retry_at = time.monotonic() + AUTO_ATTACK_INTERVAL
         return False
 
     def update_auto_attack(self, now=None):
@@ -1311,6 +1314,8 @@ class PixelGame:
         # No keypress is required: acquire a target as soon as a hostile is
         # visible, in weapon reach and reachable by the weapon's attack path.
         if attack is None:
+            if now < getattr(self, "auto_attack_retry_at", 0.0):
+                return
             self._start_auto_attack(now=now)
             return
 
