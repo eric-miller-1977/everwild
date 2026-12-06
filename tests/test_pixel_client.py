@@ -1709,3 +1709,26 @@ def test_work_events_and_attack_events_use_different_journal_colors():
     attack = PixelGame._log_color("Ты бьёшь гоблина.")
     assert work == (133, 200, 119)
     assert attack == (241, 190, 91)
+
+
+def test_o_opens_journal_without_conflicting_with_hjkl_movement():
+    opened = []
+    game = object.__new__(PixelGame)
+    game.ui = SimpleNamespace(
+        modal=None, side_panel=None,
+        open_journal=lambda: opened.append(True),
+    )
+    game.chat = None
+    game.auto_attack = None
+    game.aim_angle = None
+    game.pending_action = None
+    game.closed = False
+
+    event = SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_o, unicode="o", mod=0,
+    )
+    assert game._direction(event) is None
+
+    game.handle_key(event)
+
+    assert opened == [True]
