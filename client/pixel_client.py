@@ -56,6 +56,9 @@ TILE_NAMES = {
     5: "house", 6: "door", 7: "road", 8: "floor",
     9: "stairs_down", 10: "stairs_up", 11: "dirt",
     12: "farmland", 13: "fence", 14: "fence_gate",
+    15: "region_gate", 16: "snow", 17: "snow_tree", 18: "ice",
+    19: "sand", 20: "dune", 21: "desert_rock", 22: "mud",
+    23: "swamp_water", 24: "reeds", 25: "swamp_tree",
 }
 
 
@@ -387,7 +390,7 @@ class PixelGame:
                 wx = x0 + col_index
                 status = "visible" if char.islower() else "remembered"
                 tile_id = ord(char.lower()) - ord("a")
-                if 0 <= tile_id <= 14:
+                if 0 <= tile_id <= 25:
                     cells.append((wx, wy, tile_id, status))
         return level, cells
 
@@ -508,6 +511,7 @@ class PixelGame:
         # Name/depth identify the current level; dimensions also guard against
         # a same-named replacement map being mistaken for the previous one.
         level_key = (
+            str(level.get("region_id") or "heartlands"),
             str(level.get("name") or ""),
             int(level.get("depth", 0)),
             int(level.get("w", 0)),
@@ -623,7 +627,14 @@ class PixelGame:
                 # Paths merge through their four cardinal neighbours. A road
                 # touching a house entrance extends right up to its threshold.
                 path_mask = neighbor_mask(wx, wy, {6, 7})
-                tile_key = f"path_{path_mask}"
+                region_paths = {
+                    "frostlands": "snow_path",
+                    "desert": "sand_path",
+                    "swamp": "mud_path",
+                }
+                tile_key = region_paths.get(
+                    level.get("region_id", "heartlands"), f"path_{path_mask}"
+                )
             elif tile_id in (13, 14):
                 fence_mask = neighbor_mask(wx, wy, {13, 14})
                 tile_key = (
