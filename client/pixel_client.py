@@ -842,7 +842,7 @@ class PixelGame:
             angle = round(angle / 45.0) * 45.0 % 360
         return angle
 
-    def _send_attack_angle(self, angle, *, tracked=False):
+    def _send_attack_angle(self, angle, *, tracked=False, target_id=None):
         """Send one attack and play the matching local animation."""
         angle = float(angle) % 360
         self.last_angle = angle
@@ -853,6 +853,8 @@ class PixelGame:
         self._start_action_animation(angle, animation, item_id=weapon_id)
         payload = {"angle": round(angle, 2)}
         if tracked:
+            if target_id is not None:
+                payload["target_id"] = target_id
             return self.send_action("attack", **payload)
         self.net.send(t="attack", **payload)
         return None
@@ -887,7 +889,7 @@ class PixelGame:
             "next_attack_at": now + AUTO_ATTACK_INTERVAL,
         }
         self.auto_attack["pending_req_id"] = self._send_attack_angle(
-            angle, tracked=True,
+            angle, tracked=True, target_id=target_id,
         )
         return True
 
@@ -963,7 +965,9 @@ class PixelGame:
         if attack.get("pending_req_id") is not None or now < attack["next_attack_at"]:
             return
 
-        attack["pending_req_id"] = self._send_attack_angle(angle, tracked=True)
+        attack["pending_req_id"] = self._send_attack_angle(
+            angle, tracked=True, target_id=attack["target_id"],
+        )
         attack["next_attack_at"] = now + AUTO_ATTACK_INTERVAL
 
     def cancel_auto_attack(self):
