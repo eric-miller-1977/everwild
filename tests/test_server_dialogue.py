@@ -148,7 +148,6 @@ def test_villager_stays_paused_until_all_players_finish_dialogue(monkeypatch):
     start = (guard.x, guard.y)
 
     village_globals = server_module.update_villagers.__globals__
-    original_decide = village_globals["decide_npc_action"]
 
     def deterministic_decision(entity, *args, **kwargs):
         if entity is guard:
@@ -157,7 +156,11 @@ def test_villager_stays_paused_until_all_players_finish_dialogue(monkeypatch):
                 target=target,
                 step=step,
             )
-        return original_decide(entity, *args, **kwargs)
+        return SimpleNamespace(
+            state=village_globals["IDLE"],
+            target=(entity.x, entity.y),
+            step=None,
+        )
 
     class AlwaysMove:
         @staticmethod
