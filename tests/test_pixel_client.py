@@ -160,6 +160,12 @@ def test_main_keyboard_direction_mapping_is_vim_only():
             key=getattr(pygame, f"K_{char}"), unicode=char,
         )) == direction
 
+    russian = {"р": (-1, 0), "о": (0, 1), "л": (0, -1), "д": (1, 0)}
+    for char, direction in russian.items():
+        assert game._direction(SimpleNamespace(
+            key=pygame.K_UNKNOWN, unicode=char,
+        )) == direction
+
     for key, char in (
         (pygame.K_w, "w"), (pygame.K_a, "a"),
         (pygame.K_s, "s"), (pygame.K_d, "d"),
@@ -230,10 +236,10 @@ def test_pixel_pending_action_survives_unrelated_shortcut():
     game.net = SimpleNamespace(send=lambda **message: commands.append(message))
 
     game.handle_key(SimpleNamespace(
-        type=pygame.KEYDOWN, key=pygame.K_p, unicode="p", mod=0,
+        type=pygame.KEYDOWN, key=pygame.K_r, unicode="r", mod=0,
     ))
 
-    assert commands == [{"t": "use", "item": "potion"}]
+    assert commands == [{"t": "respawn"}]
     assert game.pending_action == "tool"
 
 
@@ -402,6 +408,15 @@ def test_trade_b_and_x_shortcuts_open_shop_and_sell_screens():
     ui = PixelUI(game)
     ui.push("trade", name="Торговец")
 
+    for key, char in (
+        (pygame.K_w, "w"), (pygame.K_a, "a"),
+        (pygame.K_s, "s"), (pygame.K_d, "d"),
+    ):
+        ui.handle_key(SimpleNamespace(
+            type=pygame.KEYDOWN, key=key, unicode=char, mod=0,
+        ))
+        assert ui.modal["kind"] == "trade"
+
     ui.handle_key(SimpleNamespace(
         type=pygame.KEYDOWN, key=pygame.K_x, unicode="x", mod=0,
     ))
@@ -413,6 +428,8 @@ def test_trade_b_and_x_shortcuts_open_shop_and_sell_screens():
         type=pygame.KEYDOWN, key=pygame.K_b, unicode="b", mod=0,
     ))
     assert ui.modal["kind"] == "shop"
+
+
 def test_original_modal_close_shortcuts_are_preserved():
     game = SimpleNamespace(state=None, send_action=lambda *args, **kwargs: None)
     ui = PixelUI(game)
