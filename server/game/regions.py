@@ -29,6 +29,13 @@ REGIONS = {
         "entry": (WORLD_W // 2, 1),
         "home_entry": (WORLD_W // 2, WORLD_H - 2),
     },
+    "capital": {
+        "name": "Эстерхольм",
+        "ground": GRASS,
+        "gate": (WORLD_W - 1, WORLD_H // 2),
+        "entry": (WORLD_W - 2, WORLD_H // 2),
+        "home_entry": (1, WORLD_H // 2),
+    },
 }
 
 
@@ -40,7 +47,197 @@ def _ellipse(grid, cx, cy, rx, ry, tile):
                 grid[y][x] = tile
 
 
+
+def _city_building(grid, x, y, width, height, door_side="south"):
+    """Lay out a walkable stone building with a street-facing entrance."""
+    if width < 6 or height < 6:
+        return
+    for py in range(y, y + height):
+        for px in range(x, x + width):
+            boundary = (px in (x, x + width - 1)
+                        or py in (y, y + height - 1))
+            grid[py][px] = HOUSE if boundary else FLOOR
+    if door_side == "south":
+        door_x, door_y = x + width // 2, y + height - 1
+    elif door_side == "north":
+        door_x, door_y = x + width // 2, y
+    elif door_side == "east":
+        door_x, door_y = x + width - 1, y + height // 2
+    else:
+        door_x, door_y = x, y + height // 2
+    grid[door_y][door_x] = DOOR
+
+
+def _make_city_terrain():
+    """Build a dense 240×240 capital with avenues, blocks and a central square."""
+    grid = [[ROAD for _ in range(WORLD_W)] for _ in range(WORLD_H)]
+    street_lines = (36, 80, 124, 168, 212)
+
+    # Five-tile local streets form a grid; the central avenues are wider.
+    for center in street_lines:
+        half = 3 if center == 124 else 2
+        for offset in range(-half, half + 1):
+            for x in range(1, WORLD_W - 1):
+                grid[center + offset][x] = ROAD
+            for y in range(1, WORLD_H - 1):
+                grid[y][center + offset] = ROAD
+
+    # Dense residential and commercial blocks between the streets.
+    blocks = ((3, 32), (40, 76), (84, 120),
+              (128, 164), (172, 208), (216, 236))
+    for row, (y0, y1) in enumerate(blocks):
+        for column, (x0, x1) in enumerate(blocks):
+            if (row, column) == (2, 2):
+                continue
+            slots = (
+                (x0 + 2, y0 + 2, "south"),
+                (x1 - 12, y0 + 2, "south"),
+                (x0 + 2, y1 - 11, "north"),
+                (x1 - 12, y1 - 11, "north"),
+            )
+            count = 3 if (row + column) % 3 == 0 else 2
+            for bx, by, facing in RNG.sample(slots, count):
+                _city_building(
+                    grid, bx, by, RNG.randint(8, 11), RNG.randint(7, 9), facing,
+                )
+
+    # Larger civic buildings and guild halls form a recognizable central district.
+    _city_building(grid, 91, 91, 20, 16, "south")
+    _city_building(grid, 137, 91, 16, 19, "south")
+    _city_building(grid, 91, 137, 18, 16, "north")
+
+    # Central fountain.
+    for y in range(116, 123):
+        for x in range(116, 123):
+            grid[y][x] = ROAD
+    for y in range(118, 121):
+        for x in range(118, 121):
+            grid[y][x] = WATER
+
+    # A small public garden breaks up the stone streets.
+    for y in range(7, 25):
+        for x in range(105, 125):
+            grid[y][x] = GRASS
+    for x, y in ((108, 10), (120, 10), (108, 21), (120, 21)):
+        grid[y][x] = TREE
+
+    # Perimeter walls; the eastern gate is opened after terrain generation.
+    for x in range(WORLD_W):
+        grid[0][x] = grid[WORLD_H - 1][x] = HOUSE
+    for y in range(WORLD_H):
+        grid[y][0] = grid[y][WORLD_W - 1] = HOUSE
+    return grid
+
+
+def _populate_city(level):
+    """Populate the capital with shops, guards, officials, artisans and townsfolk."""
+    entry = REGIONS["capital"]["entry"]
+    candidates = [
+        (x, y)
+        for y in range(4, WORLD_H - 4)
+        for x in range(4, WORLD_W - 4)
+        if level.grid[y][x] == ROAD
+        and max(abs(x - entry[0]), abs(y - entry[1])) > 12
+    ]
+    RNG.shuffle(candidates)
+
+    def add(name, job, role, *, char="v", shop_category=None, elder=False):
+        if not candidates:
+            return None
+        x, y = candidates.pop()
+        entity = spawn(x, y, char)
+        entity.name = name
+        entity.profession = job
+        entity.profession_name = role
+        entity.village = 2
+        entity.home_pos = (x, y)
+        entity.work_pos = (x, y)
+        entity.schedule_target = (x, y)
+        if shop_category:
+            entity.current_task = "торгует на рынке"
+        elif job in {"city_guard", "city_captain", "city_gate_guard"}:
+            entity.current_task = "несёт городскую службу"
+        elif job in {"city_clerk", "city_magistrate", "city_scribe"}:
+            entity.current_task = "работает в канцелярии"
+        elif job.startswith("city_"):
+            entity.current_task = "занят ремеслом"
+        else:
+            entity.current_task = "гуляет по городу"
+        entity.shop_category = shop_category
+        entity.elder = elder
+        level.entities.append(entity)
+        return entity
+
+    merchants = (
+        ("city_weapon_merchant", "Оружейник", "weapons", (
+            "Гаррет, мастер клинков", "Ринальд, торговец оружием",
+            "Селия, хозяйка оружейной лавки",
+        )),
+        ("city_armor_merchant", "Доспешник", "armor", (
+            "Бруно, бронник", "Эльза, мастер кольчуг",
+            "Торен, торговец доспехами",
+        )),
+        ("city_food_merchant", "Торговец провизией", "food", (
+            "Марта, хозяйка съестной лавки", "Оскар, мясник",
+            "Лина, торговка выпечкой", "Феликс, кладовщик трактира",
+        )),
+        ("city_material_merchant", "Торговец материалами", "materials", (
+            "Берен, складской торговец", "Ирма, продавец руды",
+            "Валд, торговец древесиной",
+        )),
+        ("city_tool_merchant", "Инструментальщик", "tools", (
+            "Хельга, продавец инструментов", "Рудольф, мастер снабжения",
+        )),
+        ("city_general_merchant", "Лавочник", "general", (
+            "Милена, хозяйка лавки", "Томас, городской купец",
+        )),
+    )
+    for job, role, category, names in merchants:
+        for name in names:
+            add(name, job, role, shop_category=category)
+
+    for name in ("Арно", "Борис", "Кай", "Леон", "Марек", "Свен"):
+        add(name, "city_guard", "Городской стражник")
+    for name in ("Капитан Эдрик", "Капитан Вальтер"):
+        add(name, "city_captain", "Капитан городской стражи")
+    for name in ("Стражник северных ворот", "Стражник рыночной площади",
+                 "Стражник восточной стены", "Стражник ратуши"):
+        add(name, "city_gate_guard", "Стражник ворот")
+
+    for name in ("Аделард, чиновник", "Мирена, регистратор", "Писарь Дорн"):
+        add(name, "city_clerk", "Чиновник канцелярии")
+    add("Магистрат Ровен", "city_magistrate", "Городской магистрат")
+    add("Элина, городской писарь", "city_scribe", "Городской писарь")
+
+    craftsmen = (
+        ("city_blacksmith", "Городской кузнец",
+         ("Бром, кузнец", "Хильда, оружейный мастер")),
+        ("city_carpenter", "Плотник",
+         ("Эдвард, плотник", "Мира, столяр")),
+        ("city_leatherworker", "Кожевник",
+         ("Рагна, кожевница", "Освальд, дубильщик")),
+        ("city_alchemist", "Алхимик",
+         ("Сера, алхимик", "Мастер Фарен")),
+    )
+    for job, role, names in craftsmen:
+        for name in names:
+            add(name, job, role)
+
+    for name in ("Лея", "Тибальд", "Роза", "Никлас", "Яна", "Вильгельм",
+                 "Марта", "Эйлин", "Густав", "Ирена", "Павел", "София",
+                 "Давен", "Рената", "Каспар", "Лотта", "Эмиль", "Нора"):
+        add(name, "resident", "Горожанин")
+    for name in ("Фермер Ансельм", "Ольга", "Петер"):
+        add(name, "crop_farmer", "Городской фермер", char="f")
+    for name in ("Йонас, скотник", "Бригитта, торговка шерстью"):
+        add(name, "herder", "Скотник")
+    add("Старейшина городского совета", "elder", "Городской советник",
+        elder=True)
+
+
 def _make_terrain(region_id):
+    if region_id == "capital":
+        return _make_city_terrain()
     ground = REGIONS[region_id]["ground"]
     grid = [[ground for _ in range(WORLD_W)] for _ in range(WORLD_H)]
 
@@ -112,10 +309,14 @@ def _open_approach(grid, region_id):
         for px in range(1, 9):
             for py in range(y - 2, y + 3):
                 grid[py][px] = SAND
-    else:
+    elif region_id == "swamp":
         for py in range(1, 9):
             for px in range(x - 2, x + 3):
                 grid[py][px] = MUD
+    else:  # capital
+        for px in range(WORLD_W - 9, WORLD_W - 1):
+            for py in range(y - 2, y + 3):
+                grid[py][px] = ROAD
     grid[y][x] = REGION_GATE
 
 
@@ -200,5 +401,8 @@ def generate_region(region_id):
     level.exits = {
         cfg["gate"]: ("heartlands", cfg["home_entry"]),
     }
-    _populate(level, region_id)
+    if region_id == "capital":
+        _populate_city(level)
+    else:
+        _populate(level, region_id)
     return level
