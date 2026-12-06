@@ -70,6 +70,39 @@ async def wait_for(predicate):
     await asyncio.wait_for(poll(), timeout=3)
 
 
+
+def test_entity_snapshot_exposes_stable_identity_when_target_moves():
+    game = server_module.GameServer(tick=10)
+    session = game.join("TargetIdentity", FakeWriter(), 10, 8)
+    player = session.player
+    target_x = min(player.x + 1, session.level.w - 1)
+    target_y = player.y
+    target = server_module.entities.Entity(
+        target_x, target_y, "g", "Target identity test", 10, (1, 1),
+        kind="enemy",
+    )
+    target.attitude = "hostile"
+    session.level.entities.append(target)
+
+    first = game.build_state(session)
+    first_entry = next(
+        entity for entity in first["entities"]
+        if entity["name"] == "Target identity test"
+    )
+    stable_id = first_entry["id"]
+
+    target.x = max(0, target_x - 1)
+    session.vis_cache = None
+    second = game.build_state(session)
+    second_entry = next(
+        entity for entity in second["entities"]
+        if entity["name"] == "Target identity test"
+    )
+
+    assert second_entry["id"] == stable_id
+    assert second_entry["id"].startswith("enemy:g:Target identity test:")
+
+
 def test_tcp_two_players_receive_welcome_state_and_pong():
     async def scenario():
         game = server_module.GameServer(tick=0.01)
