@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import queue
 import socket
 import sys
@@ -37,6 +38,8 @@ TILE_SIZE = 28
 MOVE_REPEAT_INTERVAL = 0.15
 WALK_ANIMATION_DURATION = 0.36
 WALK_ANIMATION_FRAME_INTERVAL = 0.12
+CAMERA_SMOOTHING = 12.0
+CAMERA_SNAP_DISTANCE = TILE_SIZE * 3
 MAP_BG = (20, 25, 31)
 HUD_BG = (27, 31, 39)
 TEXT = (235, 231, 215)
@@ -263,6 +266,38 @@ class PixelGame:
             )
         return self.sprites[cache_key]
 
+    def _camera_position(self, player_x, player_y, map_w, map_h, now=None):
+        """Ease a world-pixel camera toward the player; never alter game coords."""
+        now = time.monotonic() if now is None else float(now)
+        target_x = (float(player_x) + 0.5) * TILE_SIZE - map_w / 2
+        target_y = (float(player_y) + 0.5) * TILE_SIZE - map_h / 2
+        camera = getattr(self, "_camera", None)
+
+        if camera is None or camera["viewport"] != (map_w, map_h):
+            self._camera = {
+                "x": target_x,
+                "y": target_y,
+                "last_update": now,
+                "viewport": (map_w, map_h),
+            }
+            return target_x, target_y
+
+        elapsed = max(0.0, now - camera["last_update"])
+        dx = target_x - camera["x"]
+        dy = target_y - camera["y"]
+
+        # Large discontinuities (e.g. respawn/teleport) should not pan across
+        # the entire world. Normal one-cell steps ease smoothly.
+        if math.hypot(dx, dy) >= CAMERA_SNAP_DISTANCE:
+            camera["x"], camera["y"] = target_x, target_y
+        elif elapsed:
+            blend = 1.0 - math.exp(-CAMERA_SMOOTHING * elapsed)
+            camera["x"] += dx * blend
+            camera["y"] += dy * blend
+
+        camera["last_update"] = now
+        return camera["x"], camera["y"]
+
     def _cell_screen_pos(self, x, y, x0, y0, offset_x, offset_y):
         return (
             offset_x + (x - x0) * TILE_SIZE,
@@ -279,10 +314,20 @@ class PixelGame:
         view_h = max(1, len(rows))
         x0, y0 = int(view.get("x0", 0)), int(view.get("y0", 0))
         map_w, map_h = view_w * TILE_SIZE, view_h * TILE_SIZE
-        offset_x = max(0, (surface.get_width() - map_w) // 2)
-        offset_y = 12
+        base_offset_x = max(0, (surface.get_width() - map_w) // 2)
+        base_offset_y = 12
+        camera_x, camera_y = self._camera_position(
+            player_x, player_y, map_w, map_h,
+        )
+        # Convert world-pixel camera coordinates into the same origin used by
+        # every tile/entity/overlay renderer, keeping the whole scene aligned.
+        offset_x = base_offset_x + x0 * TILE_SIZE - camera_x
+        offset_y = base_offset_y + y0 * TILE_SIZE - camera_y
+        viewport = pygame.Rect(base_offset_x, base_offset_y, map_w, map_h)
+        previous_clip = surface.get_clip()
 
         surface.fill(MAP_BG)
+        surface.set_clip(previous_clip.clip(viewport))
         for wx, wy, tile_id, visible in cells:
             px, py = self._cell_screen_pos(wx, wy, x0, y0, offset_x, offset_y)
             surface.blit(self._sprite(TILE_NAMES.get(tile_id, "grass")), (px, py))
@@ -327,7 +372,7 @@ class PixelGame:
             alpha = {"dusk": 28, "night": 72, "dawn": 42}[phase]
             shade = pygame.Surface((map_w, map_h), pygame.SRCALPHA)
             shade.fill((13, 20, 42, alpha))
-            surface.blit(shade, (offset_x, offset_y))
+            surface.blit(shade, viewport.topleft)
 
         # Keep gameplay overlays crisp at night, as the original renderer does.
         self._draw_entity_health_bars(
@@ -336,7 +381,8 @@ class PixelGame:
         self._draw_world_overlays(
             surface, state, x0, y0, offset_x, offset_y, view_w, view_h,
         )
-        return offset_y + map_h
+        surface.set_clip(previous_clip)
+        return base_offset_y + map_h
 
     def _build_targeting_state(self, state=None):
         """Adapt and cache a network snapshot for the original targeting API."""
