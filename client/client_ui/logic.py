@@ -18,14 +18,27 @@ def aim_preview(state,angle):
 def reach_cells(state):
     p,lvl=state['player'],state['current']
     return melee_cells(lvl.grid,p.x,p.y,0,weapon_reach(p),spread=180)
-def auto_aim_angle(state,default=0):
-    p,lvl=state['player'],state['current']; reach=weapon_reach(p); best=None; best_d=None
-    for e in lvl.entities:
-        dx,dy=e.x-p.x,e.y-p.y
-        if e.kind=='chest' or e.attitude!='hostile': continue
-        if not in_reach(dx,dy,reach) or not has_los(lvl.grid,p.x,p.y,e.x,e.y): continue
-        d=max(abs(dx),abs(dy))
-        if best_d is None or d<best_d: best,best_d=angle_of(dx,dy),d
+def auto_aim_angle(state, default=0):
+    """Choose the closest living hostile that can be attacked with this weapon."""
+    player, level = state['player'], state['current']
+    reach = weapon_reach(player)
+    best = None
+    best_distance = None
+    for entity in level.entities:
+        dx, dy = entity.x - player.x, entity.y - player.y
+        if (entity.kind in ('chest', 'livestock')
+                or entity.attitude != 'hostile'
+                or getattr(entity, 'owner', None) == 'player'
+                or getattr(entity, 'hp', 1) <= 0):
+            continue
+        if (not in_reach(dx, dy, reach)
+                or not has_los(level.grid, player.x, player.y,
+                               entity.x, entity.y)):
+            continue
+        distance = max(abs(dx), abs(dy))
+        if best_distance is None or distance < best_distance:
+            best = angle_of(dx, dy)
+            best_distance = distance
     return default if best is None else best
 def reach_ring(state):
     p=state['player']
