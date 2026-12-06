@@ -81,8 +81,6 @@ class PixelUI:
         if message:
             self.toast = str(message)
             self.toast_until = pygame.time.get_ticks() / 1000.0 + 4.0
-            self.game.logs.append(str(message))
-            self.game.logs = self.game.logs[-8:]
 
     def push(self, kind: str, **values):
         self.stack.append({"kind": kind, "cursor": 0, "scroll": 0, **values})
@@ -103,6 +101,7 @@ class PixelUI:
         kind = packet.get("t")
         if kind == "livestock":
             self.farm_data = packet
+            self.update_entity_index()
             if self.modal and self.modal["kind"] in ("livestock", "entity"):
                 self.modal["message"] = self.toast
         elif kind == "village":
@@ -111,10 +110,16 @@ class PixelUI:
                 self.modal["data"] = packet
         elif kind == "dialog":
             if packet.get("kind") == "trader":
+                if self.active_entity:
+                    self.active_npc = self.active_entity
                 self.push("trade", name=packet.get("name", "Торговец"))
             else:
                 self.dialog_event = packet
-                self.push("dialogue", event=packet)
+                if self.modal and self.modal["kind"] == "dialogue":
+                    self.modal["event"] = packet
+                    self.modal["cursor"] = 0
+                else:
+                    self.push("dialogue", event=packet)
         elif kind == "dialog_end":
             if self.modal and self.modal["kind"] == "dialogue":
                 self.close()
@@ -162,6 +167,7 @@ class PixelUI:
         # also valid when the list is empty and produces the correct feedback.
         if len(targets) <= 1:
             self.active_entity = targets[0] if targets else None
+            self.active_npc = self.active_entity
             self.send("interact", index=0)
             return
         self.open("interaction", targets=targets)
@@ -349,6 +355,7 @@ class PixelUI:
             target = self._selected(targets)
             if target:
                 self.active_entity = target
+                self.active_npc = target
                 self.close()
                 targets_now = self.game.state.get("entities", [])
                 me = self.game.state.get("me", {})
