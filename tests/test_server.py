@@ -450,9 +450,13 @@ def test_moving_into_open_trader_opens_trade_dialogue(game, session):
     game.act_move(session, {"dx": 1, "dy": 0})
 
     assert (session.player.x, session.player.y) == (3, 3)
-    assert {
-        "t": "dialog", "kind": "trader", "name": "Торговец",
-    } in session.writer.messages
+    trader_packet = next(
+        message for message in session.writer.messages
+        if message.get("t") == "dialog" and message.get("kind") == "trader"
+    )
+    assert trader_packet["name"] == "Торговец"
+    assert trader_packet["shop_category"] == "general"
+    assert trader_packet["npc_id"] == game.entity_target_id(level, trader)
 
 
 @pytest.mark.parametrize(
@@ -1158,3 +1162,32 @@ def test_city_npc_roles_open_specialized_dialogues(game, session):
         packet = session.writer.messages[-1]
         assert packet["t"] == "dialog"
         assert packet["dialogue_id"] == dialogue_id
+
+
+
+def test_trade_action_requires_the_exact_adjacent_city_merchant(game, session):
+    city = game.get_region("capital")
+    session.view["current"] = city
+    game.shared["day_phase"] = "day"
+    merchants = [
+        entity for entity in city.entities
+        if entity.shop_category in {"weapons", "food"}
+    ]
+    weapon_shop = next(entity for entity in merchants if entity.shop_category == "weapons")
+    food_shop = next(entity for entity in merchants if entity.shop_category == "food")
+
+    session.player.x, session.player.y = weapon_shop.x - 1, weapon_shop.y
+    assert weapon_shop in game.adjacent_entities(session)
+
+    before = session.player.inventory.count("potion")
+    game.act_trade(session, {
+        "action": "shop_buy", "item": "potion",
+        "npc_id": game.entity_target_id(city, weapon_shop),
+    })
+    assert session.player.inventory.count("potion") == before
+
+    game.act_trade(session, {
+        "action": "shop_buy", "item": "potion",
+        "npc_id": game.entity_target_id(city, food_shop),
+    })
+    assert session.player.inventory.count("potion") == before + 1
