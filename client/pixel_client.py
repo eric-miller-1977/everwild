@@ -145,8 +145,6 @@ class PixelGame:
         self.seen: set[tuple[int, int]] = set()
         self._seen_tiles: dict[tuple[int, int], int] = {}
         self._seen_level_key: tuple[str, int, int, int] | None = None
-        self._map_hit_test = None
-        self.mouse_pos = None
         self._ping_sent_at = None
         self.ping_ms: int | None = None
         self.sound_enabled = True
@@ -550,11 +548,6 @@ class PixelGame:
         offset_x = base_offset_x + x0 * TILE_SIZE - camera_x
         offset_y = base_offset_y + y0 * TILE_SIZE - camera_y
         viewport = pygame.Rect(base_offset_x, base_offset_y, map_w, map_h)
-        self._map_hit_test = {
-            "x0": x0, "y0": y0, "view_w": view_w, "view_h": view_h,
-            "offset_x": offset_x, "offset_y": offset_y,
-            "viewport": viewport, "status": current_status,
-        }
         previous_clip = surface.get_clip()
 
         surface.fill(MAP_BG)
@@ -847,85 +840,6 @@ class PixelGame:
         if fill.width > 0:
             pygame.draw.rect(surface, color, fill)
         pygame.draw.rect(surface, (235, 221, 183), bar, 1)
-
-    @staticmethod
-    def _hover_tooltip_data(state, wx, wy):
-        """Describe only entities and objects present in the current snapshot."""
-        me = state.get("me", {})
-        if (int(me.get("x", -1)), int(me.get("y", -1))) == (wx, wy):
-            return (
-                str(me.get("name", "Вы")),
-                f"HP {me.get('hp', 0)}/{me.get('maxhp', 1)}",
-            )
-        for entity in state.get("entities", []):
-            if (int(entity.get("x", -1)), int(entity.get("y", -1))) == (wx, wy):
-                detail = f"HP {entity.get('hp', 0)}/{entity.get('maxhp', 1)}"
-                if entity.get("att") == "hostile":
-                    detail += " · Враждебное"
-                return str(entity.get("name") or "Существо"), detail
-        for crop in state.get("crops", []):
-            if (int(crop.get("x", -1)), int(crop.get("y", -1))) == (wx, wy):
-                stage = PixelGame._crop_sprite_key(crop)
-                stage_names = {
-                    "crop_young": "Молодой росток",
-                    "crop_growing": "Растение растёт",
-                    "crop_mature": "Урожай созрел",
-                }
-                crop_id = str(crop.get("crop", ""))
-                crop_name = CROPS.get(crop_id, {}).get("name", crop_id or "Растение")
-                return crop_name, stage_names[stage]
-        level = state.get("level", {})
-        for structure in level.get("structures", []):
-            if (int(structure.get("x", -1)), int(structure.get("y", -1))) == (wx, wy):
-                return (
-                    str(structure.get("name") or structure.get("type") or "Постройка"),
-                    "Производственная станция",
-                )
-        cells = {
-            (x, y): tile for x, y, tile, _status
-            in PixelGame._map_data(state)[1]
-        }
-        tile_id = cells.get((wx, wy))
-        tile_labels = {
-            0: "Трава", 1: "Дерево", 2: "Скальная порода",
-            3: "Пещера", 4: "Вода", 5: "Стена дома",
-            6: "Дверь", 7: "Тропинка", 8: "Пол",
-            9: "Лестница вниз", 10: "Лестница вверх",
-            11: "Земля", 12: "Вспаханная почва",
-            13: "Ограда", 14: "Ворота",
-        }
-        if tile_id is None:
-            return None
-        return tile_labels.get(tile_id, "Местность"), "Клетка карты"
-
-    def _draw_hover_tooltip(self, surface, state):
-        if ((getattr(self, "ui", None) and (self.ui.modal or self.ui.side_panel))
-                or self.chat is not None):
-            return
-        hit = getattr(self, "_map_hit_test", None)
-        mouse = getattr(self, "mouse_pos", None)
-        if not hit or mouse is None or not hit["viewport"].collidepoint(mouse):
-            return
-        wx = int(math.floor((mouse[0] - hit["offset_x"]) / TILE_SIZE))
-        wy = int(math.floor((mouse[1] - hit["offset_y"]) / TILE_SIZE))
-        status = hit["status"].get((wx, wy))
-        if status is None:
-            return
-        content = self._hover_tooltip_data(state, wx, wy)
-        if content is None:
-            return
-        title, detail = content
-        title_surface = self.small_font.render(title[:48], True, TEXT)
-        detail_surface = self.tiny_font.render(detail[:64], True, MUTED)
-        width = max(title_surface.get_width(), detail_surface.get_width()) + 20
-        height = title_surface.get_height() + detail_surface.get_height() + 14
-        left = min(max(8, mouse[0] + 16), surface.get_width() - width - 8)
-        top = min(max(8, mouse[1] + 18), surface.get_height() - height - 8)
-        rect = pygame.Rect(left, top, width, height)
-        pygame.draw.rect(surface, (24, 30, 27), rect, border_radius=6)
-        pygame.draw.rect(surface, (164, 129, 79), rect, 1, border_radius=6)
-        surface.blit(title_surface, (left + 10, top + 5))
-        surface.blit(detail_surface, (left + 10, top + 5 + title_surface.get_height()))
 
     def _draw_entity_health_bars(
         self, surface, state, x0, y0, offset_x, offset_y,
@@ -1645,11 +1559,14 @@ class PixelGame:
             rendered = self.small_font.render(hint, True, ACCENT)
             self.screen.blit(rendered, (18, 8))
         self.ui.draw(self.screen)
-        # Draw last so a tooltip near the map's lower edge remains above HUD.
-        self._draw_hover_tooltip(self.screen, self.state or {})
 
     def run(self):
         pygame.init()
+        pygame.mouse.set_visible(False)
+        pygame.event.set_blocked((
+            pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN,
+            pygame.MOUSEBUTTONUP, pygame.MOUSEWHEEL,
+        ))
         self.font = pygame.font.Font(None, 28)
         self.small_font = pygame.font.Font(None, 21)
         self.tiny_font = pygame.font.Font(None, 17)
@@ -1671,16 +1588,6 @@ class PixelGame:
                         # fullscreen display back into a decorated window.
                         self._set_display_mode(event.size)
                         self.resize_viewport(*self.screen.get_size())
-                    elif event.type == pygame.MOUSEMOTION:
-                        width, height = self.screen.get_size()
-                        self.mouse_pos = (
-                            event.pos if 0 <= event.pos[0] < width
-                            and 0 <= event.pos[1] < height else None
-                        )
-                    elif event.type == pygame.WINDOWLEAVE:
-                        self.mouse_pos = None
-                    elif event.type == pygame.MOUSEBUTTONDOWN or event.type == pygame.MOUSEWHEEL:
-                        self.ui.handle_mouse(event)
                     elif event.type == pygame.TEXTINPUT and self.chat is not None:
                         remaining = max(0, 200 - len(self.chat))
                         self.chat += event.text[:remaining]
@@ -1691,7 +1598,6 @@ class PixelGame:
                     elif event.type == pygame.WINDOWFOCUSLOST:
                         self.clear_held_movement()
                         self.cancel_auto_attack()
-                        self.mouse_pos = None
                 self.update_held_movement()
                 self.update_auto_attack()
                 self.draw()
