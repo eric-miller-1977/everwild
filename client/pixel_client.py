@@ -274,10 +274,8 @@ class PixelGame:
         self._draw_entity_health_bars(
             surface, state, x0, y0, offset_x, offset_y,
         )
-        tile_lookup = {(wx, wy): tile_id for wx, wy, tile_id, _visible in cells}
         self._draw_world_overlays(
             surface, state, x0, y0, offset_x, offset_y, view_w, view_h,
-            tile_lookup,
         )
         return offset_y + map_h
 
@@ -287,7 +285,8 @@ class PixelGame:
 
     def _build_targeting_state(self, state=None):
         """Adapt and cache a network snapshot for the original targeting API."""
-        state = state or self.state or {}
+        if state is None:
+            state = self.state or {}
         if getattr(self, "_targeting_source", None) is state:
             return self._targeting_cache
 
@@ -432,7 +431,7 @@ class PixelGame:
 
     def _draw_world_overlays(
         self, surface, state, x0, y0, offset_x, offset_y,
-        view_w, view_h, tile_lookup,
+        view_w, view_h,
     ):
         me = state.get("me", {})
         px, py = int(me.get("x", 0)), int(me.get("y", 0))
