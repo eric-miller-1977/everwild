@@ -723,7 +723,8 @@ class GameServer:
         x, y = self.free_cell_near(
             target, int(entry[0]), int(entry[1]), exclude=s,
         )
-        if not walkable(target.grid, x, y):
+        if (not walkable(target.grid, x, y)
+                or (x, y) in self.occupied(target, exclude=s)):
             s.say("Не удалось найти свободную точку появления.")
             return
 
