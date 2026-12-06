@@ -619,7 +619,7 @@ class PixelUI:
             return True
         elif kind == "trade":
             options = self._trade_options(modal)
-            if lower in "12345" and int(lower) <= len(options):
+            if lower in {"1", "2", "3", "4", "5"} and int(lower) <= len(options):
                 self._trade_action(options[int(lower) - 1][0])
             elif lower == "x":
                 self.push("sell")
