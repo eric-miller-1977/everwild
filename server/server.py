@@ -73,9 +73,9 @@ from husbandry import advance_livestock, livestock_status
 from mechanics import angle_of, bfs_path, bfs_step, entity_at, has_los, hit, in_reach, \
     compute_visible, provoke, walkable
 from skills import spend_skill_point
-from trading import (buy_potion, quest_action, sell_item,
-                     sell_meat, sync_quest_progress, upgrade_armor,
-                     upgrade_weapon)
+from trading import (armor_upgrade_cost, buy_potion, quest_action,
+                     sell_item, sell_meat, sync_quest_progress,
+                     upgrade_armor, upgrade_weapon, weapon_upgrade_cost)
 from village_sim import (PROFESSION_NAMES, advance_day_clock,
                          advance_village_production, update_villagers)
 
@@ -460,6 +460,7 @@ class GameServer:
             'mine': bool(e.kind == 'livestock' and getattr(e, 'owner_account', None) == s.name),
             'job': getattr(e, 'profession', None),
             'profession_name': getattr(e, 'profession_name', None),
+            'shop_category': getattr(e, 'shop_category', None),
             'current_task': getattr(e, 'current_task', None),
             'elder': bool(getattr(e, 'elder', False)),
             'angry': bool(getattr(e, 'angry', False)),
@@ -913,25 +914,38 @@ class GameServer:
         elif (job == 'elder' or getattr(target, 'elder', False)) \
                 and target.attitude != 'hostile':
             self.start_npc_dialogue(s, target, 'elder')
-        elif target.kind == 'peaceful' and not target.angry and job in (
-                'trader', 'north_trader', 'desert_trader',
+        elif target.kind == 'peaceful' and not target.angry and (
+                getattr(target, 'shop_category', None)
+                or job in ('trader', 'north_trader', 'desert_trader')
         ):
             if self.trader_open(target) and self.shared['day_phase'] == 'day':
                 quest = s.player.story_quest
-                if quest and quest.get('id') == 'lost_caravan' and quest.get('stage') == 'find_trader':
+                if (job == 'trader' and quest
+                        and quest.get('id') == 'lost_caravan'
+                        and quest.get('stage') == 'find_trader'):
                     quest['stage'] = 'report'
                     s.say('Торговец рассказал: караван задержался у разбитого моста к северу от деревни. Вернись к Старейшине.')
-                s.send({'t': 'dialog', 'kind': 'trader', 'name': target.name})
+                s.send({
+                    't': 'dialog', 'kind': 'trader', 'name': target.name,
+                    'specialty': getattr(target, 'profession_name', None),
+                    'shop_category': getattr(target, 'shop_category', None) or 'general',
+                })
             else:
                 task = getattr(target, 'current_task', None) or 'отдыхает'
                 s.say(f'{target.name} сейчас не принимает посетителей: {task}.')
                 self.send_entity_info(s, target)
         elif target.kind == 'peaceful' and not target.angry:
-            # Для всех дружественных людей есть разговор. NPC без отдельной
-            # профессии используют общий диалог обычного жителя.
-            dialogue_id = job if job in (
-                'guard', 'crop_farmer', 'herder', 'resident',
-            ) else 'resident'
+            if job in ('city_guard', 'city_captain', 'city_gate_guard'):
+                dialogue_id = 'guard'
+            elif job in ('city_clerk', 'city_magistrate', 'city_scribe'):
+                dialogue_id = 'city_official'
+            elif job in ('city_blacksmith', 'city_carpenter',
+                         'city_leatherworker', 'city_alchemist'):
+                dialogue_id = 'city_craftsman'
+            else:
+                dialogue_id = job if job in (
+                    'guard', 'crop_farmer', 'herder', 'resident',
+                ) else 'resident'
             self.start_npc_dialogue(s, target, dialogue_id)
         else:
             self.send_entity_info(s, target)
@@ -1175,37 +1189,116 @@ class GameServer:
         return (getattr(e, 'current_task', None) == 'торгует на рынке'
                 and (e.x, e.y) == getattr(e, 'schedule_target', (e.x, e.y)))
 
-    def trade_partner(self, s, need_elder=False, ignore_time=False):
-        """Ближайший открытый для торговли житель (торговец или Старейшина)."""
+    @staticmethod
+    def merchant_item_allowed(npc, item_id):
+        """Check an offer against the selected merchant's specialty."""
+        category = getattr(npc, 'shop_category', None) or 'general'
+        if item_id == '__upgrade_weapon__':
+            return category in ('weapons', 'general')
+        if item_id == '__upgrade_armor__':
+            return category in ('armor', 'general')
+        info = ITEMS.get(item_id)
+        if not isinstance(info, dict) or 'price' not in info:
+            return False
+        kind = info.get('kind')
+        if category == 'weapons':
+            return kind == 'weapon' or item_id in {'arrow', 'bolt', 'stone'}
+        if category == 'armor':
+            return False
+        if category == 'food':
+            return kind == 'consumable'
+        if category == 'materials':
+            return kind == 'material'
+        if category == 'tools':
+            return kind == 'tool'
+        return True
+
+    @staticmethod
+    def merchant_offers(npc, player):
+        """Build the authoritative catalogue for one specialist merchant."""
+        tier = min(max(0, int(getattr(npc, 'village', 0) or 0)), 2)
+        offers = [
+            {'id': item_id, 'name': info['name'], 'price': info['price']}
+            for item_id, info in ITEMS.items()
+            if (info.get('shop_tier', 99) <= tier
+                and GameServer.merchant_item_allowed(npc, item_id))
+        ]
+        category = getattr(npc, 'shop_category', None) or 'general'
+        if category == 'weapons':
+            offers.append({
+                'id': '__upgrade_weapon__',
+                'name': 'Улучшить оружие (+1 к урону)',
+                'price': weapon_upgrade_cost(player),
+            })
+        elif category == 'armor':
+            offers.append({
+                'id': '__upgrade_armor__',
+                'name': 'Улучшить доспех (+1 к защите)',
+                'price': armor_upgrade_cost(player),
+            })
+        return offers
+
+    def trade_partner(self, s, need_elder=False, ignore_time=False,
+                      npc_id=None):
+        """Find an adjacent merchant, optionally matching the exact interacted NPC."""
         if not ignore_time and self.shared['day_phase'] != 'day':
             s.say('Торговля идёт только днём.')
             return None
         for e in self.adjacent_entities(s):
             job = getattr(e, 'profession', None)
-            if e.kind != 'peaceful' or e.angry or job not in (
-                    'trader', 'north_trader', 'desert_trader', 'elder'):
+            if npc_id is not None and self.entity_target_id(s.level, e) != npc_id:
                 continue
-            if need_elder and job != 'elder':
+            if e.kind != 'peaceful' or e.angry:
                 continue
-            if job in ('trader', 'north_trader', 'desert_trader') and not self.trader_open(e):
+            is_elder = job == 'elder' or bool(getattr(e, 'elder', False))
+            is_merchant = (
+                bool(getattr(e, 'shop_category', None))
+                or job in ('trader', 'north_trader', 'desert_trader')
+            )
+            if need_elder:
+                if not is_elder:
+                    continue
+            elif not (is_merchant or is_elder):
+                continue
+            if not is_elder and not self.trader_open(e):
                 continue
             return e
-        s.say('Рядом нет торговца' + (' или Старейшины.' if not need_elder else '-Старейшины.'))
+        if need_elder:
+            s.say('Рядом нет Старейшины.')
+        else:
+            s.say('Рядом нет открытого торговца.')
         return None
 
     def act_trade(self, s, msg):
         action = msg.get('action')
-        simple = {'buy_potion': buy_potion, 'upgrade_weapon': upgrade_weapon,
-                  'upgrade_armor': upgrade_armor, 'sell_meat': sell_meat}
         if action == 'quest':
             if self.trade_partner(s, need_elder=True, ignore_time=True):
                 s.say(quest_action(s.view))
             return
-        npc = self.trade_partner(s)
+
+        npc = self.trade_partner(s, npc_id=msg.get('npc_id'))
         if npc is None:
             return
+        category = getattr(npc, 'shop_category', None)
+        simple = {
+            'buy_potion': buy_potion,
+            'upgrade_weapon': upgrade_weapon,
+            'upgrade_armor': upgrade_armor,
+            'sell_meat': sell_meat,
+        }
         if action in simple:
-            s.say(simple[action](s.view))
+            allowed = (
+                action == 'sell_meat'
+                or category is None
+                or category == 'general'
+                or (action == 'buy_potion' and category == 'food')
+                or (action == 'upgrade_weapon' and category == 'weapons')
+                or (action == 'upgrade_armor' and category == 'armor')
+            )
+            if not allowed:
+                s.say('Этот торговец не предоставляет такую услугу.')
+            else:
+                s.say(simple[action](s.view))
         elif action == 'sell':
             item, amount = msg.get('item'), msg.get('amount', 1)
             if amount == 'all' and item in ITEMS:
@@ -1213,23 +1306,41 @@ class GameServer:
             if isinstance(amount, int) and not isinstance(amount, bool):
                 s.say(sell_item(s.view, item, amount))
         elif action == 'shop_buy':
-            tier = min(getattr(npc, 'village', 0), 2)
-            item = msg.get('item')
-            info = ITEMS.get(item)
-            if not info or 'price' not in info or info.get('shop_tier', 99) > tier:
-                s.say('Этого здесь не продают.')
-            elif s.player.gold < info['price']:
-                s.say('Не хватает золота.')
+            item_id = msg.get('item')
+            if not self.merchant_item_allowed(npc, item_id):
+                s.say('Этого товара нет в ассортименте этой лавки.')
+            elif item_id == '__upgrade_weapon__':
+                s.say(upgrade_weapon(s.view))
+            elif item_id == '__upgrade_armor__':
+                s.say(upgrade_armor(s.view))
             else:
-                s.player.gold -= info['price']
-                s.player.inventory.add(item)
-                s.say(f'Куплено: {info["name"]}.')
+                tier = min(getattr(npc, 'village', 0), 2)
+                info = ITEMS.get(item_id)
+                if (not info or 'price' not in info
+                        or info.get('shop_tier', 99) > tier):
+                    s.say('Этого здесь не продают.')
+                elif s.player.gold < info['price']:
+                    s.say('Не хватает золота.')
+                else:
+                    s.player.gold -= info['price']
+                    s.player.inventory.add(item_id)
+                    s.say(f'Куплено: {info["name"]}.')
         elif action == 'shop':
-            tier = min(getattr(npc, 'village', 0), 2)
-            s.send({'t': 'shop', 'items': [
-                {'id': i, 'name': info['name'], 'price': info['price']}
-                for i, info in ITEMS.items()
-                if info.get('shop_tier', 99) <= tier and 'price' in info]})
+            title = getattr(npc, 'profession_name', None) or npc.name
+            if category == 'weapons':
+                title = f'Оружейная лавка · {npc.name}'
+            elif category == 'armor':
+                title = f'Доспешная лавка · {npc.name}'
+            elif category == 'food':
+                title = f'Провизия · {npc.name}'
+            elif category == 'materials':
+                title = f'Материалы · {npc.name}'
+            elif category == 'tools':
+                title = f'Инструменты · {npc.name}'
+            s.send({
+                't': 'shop', 'title': title,
+                'items': self.merchant_offers(npc, s.player),
+            })
 
     # ---------- Игровой тик ----------
     def _profile_call(self, name, callback, *args):
