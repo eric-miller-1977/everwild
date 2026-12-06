@@ -1327,3 +1327,36 @@ def test_trade_action_requires_the_exact_adjacent_city_merchant(game, session):
         "npc_id": game.entity_target_id(city, food_shop),
     })
     assert session.player.inventory.count("potion") == before + 1
+
+
+
+def test_capital_residents_move_when_the_capital_level_is_active(monkeypatch):
+    import village_sim
+
+    game = server_module.GameServer(tick=0.01)
+    session = game.join("CapitalWalker", FakeWriter(), half_w=8, half_h=8)
+    city = server_module.entities.Level(
+        "Эстерхольм",
+        [[server_module.GRASS for _ in range(12)] for _ in range(12)],
+        region_id="capital",
+    )
+    resident = server_module.entities.Entity(
+        5, 5, "v", "Горожанин", 10, 1, kind="peaceful",
+    )
+    resident.profession = "resident"
+    resident.home_pos = (5, 5)
+    resident.work_pos = (9, 5)
+    resident.patrol_route = []
+    city.entities.append(resident)
+
+    session.view["current"] = city
+    session.player.x, session.player.y = (1, 1)
+    game.shared["day_phase"] = "day"
+    game.shared["day_tick"] = 60
+    game.shared["clock"] = 60
+    monkeypatch.setattr(village_sim, "MOVE_CHANCE", 2.0)
+
+    game.tick()
+
+    assert resident.schedule_target == (9, 5)
+    assert (resident.x, resident.y) != (5, 5)

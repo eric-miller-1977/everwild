@@ -13,6 +13,7 @@ from dungeon import generate_dungeon  # noqa: E402
 from mechanics import reachable_from  # noqa: E402
 from worldgen import build_village, generate_world  # noqa: E402
 from regions import REGIONS, generate_region  # noqa: E402
+from village_constants import CITY_GUARD_PROFESSIONS  # noqa: E402
 
 
 def test_village_houses_never_overwrite_existing_roads():
@@ -163,6 +164,46 @@ def test_capital_is_a_dense_city_with_specialist_npcs():
         for entity in city.entities
     )
 
+
+
+def test_capital_population_assigns_daily_destinations_and_guard_routes():
+    previous_rng_state = RNG.getstate()
+    try:
+        RNG.seed(20261229)
+        city = generate_region("capital")
+    finally:
+        RNG.setstate(previous_rng_state)
+
+    guards = [
+        entity for entity in city.entities
+        if entity.profession in CITY_GUARD_PROFESSIONS
+    ]
+    merchants = [
+        entity for entity in city.entities
+        if entity.shop_category is not None
+    ]
+    residents_and_workers = [
+        entity for entity in city.entities
+        if entity.profession not in CITY_GUARD_PROFESSIONS
+    ]
+
+    assert guards
+    assert merchants
+    assert all(len(entity.patrol_route) >= 2 for entity in guards)
+    assert all(
+        entity.home_pos != entity.work_pos
+        for entity in merchants + residents_and_workers
+    )
+    assert all(
+        city.grid[y][x] == ROAD
+        for entity in guards
+        for x, y in entity.patrol_route
+    )
+    assert all(
+        city.grid[y][x] == ROAD
+        for entity in merchants + residents_and_workers
+        for x, y in (entity.home_pos, entity.work_pos)
+    )
 
 
 def test_all_four_border_passages_are_reachable_from_the_starting_village():

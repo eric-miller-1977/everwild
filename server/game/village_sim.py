@@ -26,6 +26,7 @@ from village_constants import (
     FARMER_SOW_INTERVAL, NPC_CROP_GROWTH_MULTIPLIER, NPC_CROP_MATURE_DELAY,
     VILLAGE_PRODUCT_TIME_MULTIPLIER, HERD_BREED_INTERVAL_DAYS,
     HERD_MATURITY_DAYS, TRADER_LOAD_INTERVAL, TRADER_LOAD_LIMIT,
+    CITY_GUARD_PROFESSIONS,
 )
 from village_data import ANIMAL_BY_CHAR
 from village_layout import (
@@ -87,7 +88,7 @@ def _schedule_for(entity, phase, day_tick):
     home = getattr(entity, 'home_pos', entity.home)
     work = getattr(entity, 'work_pos', entity.home)
 
-    if role == 'guard':
+    if role == 'guard' or role in CITY_GUARD_PROFESSIONS:
         route = getattr(entity, 'patrol_route', None) or [work]
         index = (day_tick // GUARD_PATROL_TICKS) % len(route)
         return 'дежурит и патрулирует', route[index]
@@ -235,7 +236,8 @@ def update_villagers(state):
             )
             energy = update_energy(entity, clock, resting=resting_at_home)
 
-            if getattr(entity, 'profession', None) == 'guard':
+            if (getattr(entity, 'profession', None) == 'guard'
+                    or getattr(entity, 'profession', None) in CITY_GUARD_PROFESSIONS):
                 scheduled_state = PATROL
             elif scheduled_target == home and position != home:
                 scheduled_state = RETURN
