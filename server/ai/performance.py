@@ -164,9 +164,6 @@ class PathfindingBudget:
         self._bfs_path = bfs_path
         self.max_requests = max(0, int(max_requests))
         self.requests = 0
-        self.cache_hits = 0
-        self.route_reuses = 0
-        self.budget_skips = 0
         self._cache = {}
 
     def step(self, grid, start, goal, blocked, max_dist=12):
@@ -184,12 +181,10 @@ class PathfindingBudget:
             next_cell = (start[0] + dx, start[1] + dy)
             adjacent = abs(dx) + abs(dy) == 1
             if adjacent and (next_cell == goal or next_cell not in blocked):
-                self.cache_hits += 1
                 return cached
             self._cache.pop(key, None)
 
         if self.requests >= self.max_requests:
-            self.budget_skips += 1
             return None
         result = self._bfs_step(
             grid, start, goal, blocked, max_dist=max_dist,
@@ -230,7 +225,6 @@ class PathfindingBudget:
                     )
                 )
                 if valid:
-                    self.route_reuses += 1
                     npc.ai_cached_path = cached_path[1:]
                     npc.ai_cached_path_from = next_cell
                     return (next_cell[0] - start[0], next_cell[1] - start[1])
@@ -270,15 +264,13 @@ class PathfindingBudget:
                 previous = cell
             valid = valid and previous == goal
             if valid:
-                self.cache_hits += 1
             else:
                 self._cache.pop(key, None)
                 path = None
 
         if path is None:
             if self.requests >= self.max_requests:
-                self.budget_skips += 1
-                return None
+                    return None
             path = list(self._bfs_path(
                 grid, start, goal, blocked, max_dist=max_dist,
             ) or ())
@@ -332,7 +324,6 @@ class PathfindingBudget:
             npc.ai_cached_path_goal = None
             npc.ai_cached_path_from = None
             return None
-        self.route_reuses += 1
         npc.ai_cached_path = path[1:]
         npc.ai_cached_path_from = next_cell
         return (next_cell[0] - start[0], next_cell[1] - start[1])
