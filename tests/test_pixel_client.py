@@ -436,6 +436,29 @@ def test_trade_b_and_x_shortcuts_open_shop_and_sell_screens():
     assert ui.modal["kind"] == "shop"
 
 
+def test_trade_jk_selection_and_enter_execute_selected_action():
+    class DummyGame:
+        state = {"me": {"inventory": [], "gold": 100}}
+
+        def __init__(self):
+            self.actions = []
+
+        def send_action(self, kind, **payload):
+            self.actions.append((kind, payload))
+
+    ui = PixelUI(DummyGame())
+    ui.push("trade", name="Торговец")
+    for _ in range(2):
+        ui.handle_key(SimpleNamespace(
+            type=pygame.KEYDOWN, key=pygame.K_j, unicode="j", mod=0,
+        ))
+    ui.handle_key(SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_RETURN, unicode="", mod=0,
+    ))
+
+    assert ui.game.actions == [("trade", {"action": "upgrade_armor"})]
+
+
 def test_original_modal_close_shortcuts_are_preserved():
     game = SimpleNamespace(state=None, send_action=lambda *args, **kwargs: None)
     ui = PixelUI(game)
@@ -1615,7 +1638,6 @@ def _inventory_test_ui(inventory):
         "cursor": 0,
         "scroll": 0,
     }]
-    ui.hitboxes = []
     return ui
 
 
@@ -1682,24 +1704,22 @@ def test_backpack_category_switching_uses_only_h_and_l():
     assert ui.modal["inventory_category"] == "all"
 
 
-def test_backpack_mouse_tabs_and_filtered_selection_stay_in_sync():
+def test_backpack_keyboard_categories_and_filtered_selection_stay_in_sync():
     sent = []
     ui = _inventory_test_ui([
         ["sword", 1], ["potion", 2], ["arrow", 6],
     ])
     ui.game.send_action = lambda command, **payload: sent.append((command, payload))
-    ui.hitboxes = [
-        (pygame.Rect(10, 10, 100, 32), "inventory_category", "food"),
-    ]
 
-    event = SimpleNamespace(
-        type=pygame.MOUSEBUTTONDOWN, button=1, pos=(20, 20),
-    )
-    assert ui.handle_mouse(event)
+    for _ in range(3):
+        ui.handle_key(SimpleNamespace(
+            type=pygame.KEYDOWN, key=pygame.K_l, unicode="l", mod=0,
+        ))
     assert ui.modal["inventory_category"] == "food"
-    assert ui.modal["cursor"] == 0
 
-    ui._item_action()
+    ui.handle_key(SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_RETURN, unicode="", mod=0,
+    ))
     assert sent == [("use", {"item": "potion"})]
 
 
@@ -1872,23 +1892,6 @@ def test_pong_records_round_trip_latency():
     assert game._accept_pong(now=10.100) is None
 
 
-def test_hover_tooltip_reports_entity_name_health_and_attitude():
-    state = {
-        "me": {"x": 0, "y": 0, "name": "Игрок"},
-        "entities": [{
-            "x": 2, "y": 1, "name": "Гоблин",
-            "hp": 4, "maxhp": 10, "att": "hostile",
-        }],
-        "crops": [],
-        "level": {"structures": []},
-        "view": {"x0": 0, "y0": 0, "rows": ["aaa", "aaa"]},
-    }
-
-    assert PixelGame._hover_tooltip_data(state, 2, 1) == (
-        "Гоблин", "HP 4/10 · Враждебное",
-    )
-
-
 def test_player_health_bar_draws_a_compact_ratio_indicator():
     surface = pygame.Surface((40, 40), pygame.SRCALPHA)
 
@@ -1991,7 +1994,7 @@ def test_shift_f_can_rotate_and_fire_manually():
     assert game.net.commands == [{"t": "attack", "angle": 15.0}]
 
 
-def test_tooltip_is_drawn_after_hud_and_modal_ui():
+def test_draw_keeps_keyboard_ui_after_map_and_hud():
     game = object.__new__(PixelGame)
     game.screen = pygame.Surface((320, 240))
     game.state = {"players": []}
@@ -2002,14 +2005,13 @@ def test_tooltip_is_drawn_after_hud_and_modal_ui():
     events = []
     game.draw_map = lambda _surface, _state: events.append("map") or 100
     game.draw_hud = lambda *_args: events.append("hud")
-    game._draw_hover_tooltip = lambda *_args: events.append("tooltip")
     game.ui = SimpleNamespace(
         draw=lambda _surface: events.append("ui"),
     )
 
     game.draw()
 
-    assert events == ["map", "hud", "ui", "tooltip"]
+    assert events == ["map", "hud", "ui"]
 
 
 def test_remote_player_renderer_uses_equipment_and_dead_sprite():
@@ -2129,8 +2131,14 @@ def test_journal_keeps_eighty_entries_and_scrolls():
         type=pygame.KEYDOWN, key=pygame.K_k, unicode="k", mod=0,
     ))
     assert ui.modal["scroll"] == 1
-    ui.handle_mouse(SimpleNamespace(type=pygame.MOUSEWHEEL, y=2))
-    assert ui.modal["scroll"] == 3
+    ui.handle_key(SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_k, unicode="k", mod=0,
+    ))
+    assert ui.modal["scroll"] == 2
+    ui.handle_key(SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_j, unicode="j", mod=0,
+    ))
+    assert ui.modal["scroll"] == 1
     ui.handle_key(SimpleNamespace(
         type=pygame.KEYDOWN, key=pygame.K_ESCAPE, unicode="", mod=0,
     ))
