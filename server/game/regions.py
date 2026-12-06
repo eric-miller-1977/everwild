@@ -1,6 +1,6 @@
 """Generation and routing for the arctic, desert, marsh and capital regions."""
 from config import (
-    DESERT_ROCK, DOOR, DUNE, FLOOR, GRASS, HOUSE, ICE, MUD, REGION_GATE,
+    DESERT_ROCK, DOOR, DUNE, FLOOR, FURNITURE, GRASS, HOUSE, ICE, MUD, REGION_GATE,
     REEDS, ROAD, ROCK, SAND, SNOW, SNOW_TREE, SWAMP_TREE, SWAMP_WATER, TREE,
     WALKABLE, WATER, WORLD_H, WORLD_W, RNG,
 )
@@ -53,10 +53,11 @@ def _ellipse(grid, cx, cy, rx, ry, tile):
 
 
 
-def _city_building(grid, x, y, width, height, door_side="south"):
-    """Lay out a walkable stone building with a street-facing entrance."""
+def _city_building(grid, x, y, width, height, door_side="south",
+                   building_records=None, building_type="residential"):
+    """Lay out a city building and retain its entrance/interior metadata."""
     if width < 6 or height < 6:
-        return
+        return None
     margin = CORE_BUILDING_CLEARANCE
     core_left = CORE_ORIGIN.x - margin
     core_top = CORE_ORIGIN.y - margin
@@ -64,7 +65,7 @@ def _city_building(grid, x, y, width, height, door_side="south"):
     core_bottom = CORE_ORIGIN.y + CORE_SIZE - 1 + margin
     if (x <= core_right and x + width - 1 >= core_left
             and y <= core_bottom and y + height - 1 >= core_top):
-        return
+        return None
     for py in range(y, y + height):
         for px in range(x, x + width):
             boundary = (px in (x, x + width - 1)
@@ -80,9 +81,111 @@ def _city_building(grid, x, y, width, height, door_side="south"):
         door_x, door_y = x, y + height // 2
     grid[door_y][door_x] = DOOR
 
+    record = {
+        "id": len(building_records) if building_records is not None else 0,
+        "kind": building_type,
+        "x": x, "y": y, "width": width, "height": height,
+        "door": (door_x, door_y), "door_side": door_side,
+        "home_cells": [],
+    }
+    if building_records is not None:
+        building_records.append(record)
+    return record
 
-def _make_city_terrain():
+
+def _furnish_city_building(grid, building):
+    """Place blocking furniture while preserving a clear path from the door."""
+    x, y = building["x"], building["y"]
+    width, height = building["width"], building["height"]
+    door_x, door_y = building["door"]
+    side = building["door_side"]
+    entry = {
+        "south": (door_x, door_y - 1),
+        "north": (door_x, door_y + 1),
+        "east": (door_x - 1, door_y),
+        "west": (door_x + 1, door_y),
+    }[side]
+
+    if building["kind"] == "residential":
+        layout = [
+            ("bed", x + 1, y + 1), ("bed", x + 2, y + 1),
+            ("hearth", x + width - 2, y + 1),
+            ("table", x + width // 2, y + height // 2),
+            ("chair", x + width // 2 - 1, y + height // 2 + 1),
+            ("shelf", x + width - 2, y + height - 2),
+            ("plant", x + 1, y + height - 2),
+        ]
+    elif building["kind"] == "shop":
+        layout = [
+            ("shelf", x + 1, y + 1),
+            ("counter", x + width // 2, y + 1),
+            ("shelf", x + width - 2, y + 1),
+            ("table", x + width // 2, y + height // 2),
+            ("chair", x + width // 2 - 1, y + height // 2 + 1),
+            ("plant", x + 1, y + height - 2),
+        ]
+    elif building["kind"] == "workshop":
+        layout = [
+            ("workbench", x + 1, y + 1),
+            ("forge", x + width - 2, y + 1),
+            ("shelf", x + width - 2, y + height - 2),
+            ("counter", x + 1, y + height - 2),
+            ("chair", x + width // 2, y + height // 2),
+        ]
+    else:
+        layout = [
+            ("table", x + width // 2, y + height // 2),
+            ("chair", x + width // 2 - 1, y + height // 2),
+            ("chair", x + width // 2 + 1, y + height // 2),
+            ("shelf", x + 1, y + 1),
+            ("shelf", x + width - 2, y + 1),
+            ("counter", x + width - 2, y + height - 2),
+            ("plant", x + 1, y + height - 2),
+        ]
+
+    furniture = []
+    for furniture_type, fx, fy in layout:
+        if (fx, fy) == entry:
+            continue
+        if not (x < fx < x + width - 1 and y < fy < y + height - 1):
+            continue
+        if grid[fy][fx] != FLOOR:
+            continue
+        grid[fy][fx] = FURNITURE
+        furniture.append({
+            "type": furniture_type, "x": fx, "y": fy,
+            "building_id": building["id"],
+        })
+
+    start_x, start_y = entry
+    distances = {(start_x, start_y): 0}
+    queue = [(start_x, start_y)]
+    index = 0
+    while index < len(queue):
+        cx, cy = queue[index]
+        index += 1
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nx, ny = cx + dx, cy + dy
+            position = (nx, ny)
+            if position in distances:
+                continue
+            if not (x < nx < x + width - 1 and y < ny < y + height - 1):
+                continue
+            if grid[ny][nx] != FLOOR:
+                continue
+            distances[position] = distances[(cx, cy)] + 1
+            queue.append(position)
+
+    building["home_cells"] = sorted(
+        distances, key=lambda cell: (-distances[cell], cell[1], cell[0]),
+    )
+    return furniture
+
+
+def _make_city_terrain(building_records=None):
     """Build a dense 240×240 capital with avenues, blocks and a central square."""
+    if building_records is None:
+        building_records = []
     grid = [[ROAD for _ in range(WORLD_W)] for _ in range(WORLD_H)]
     street_lines = (36, 80, 124, 168, 212)
 
@@ -113,18 +216,26 @@ def _make_city_terrain():
                 for by, facing in y_slots
                 for bx in x_slots
             ]
-            count = min(
-                len(slots), 3 if (row + column) % 3 == 0 else 2,
-            )
-            for bx, by, facing in RNG.sample(slots, count):
+            # Four compact buildings per block create a dense residential city.
+            for slot_index, (bx, by, facing) in enumerate(RNG.sample(slots, len(slots))):
+                district_kind = (row + column + slot_index) % 11
+                building_type = (
+                    "workshop" if district_kind == 0
+                    else "shop" if district_kind in (3, 7)
+                    else "residential"
+                )
                 _city_building(
-                    grid, bx, by, RNG.randint(8, 11), RNG.randint(7, 9), facing,
+                    grid, bx, by, RNG.randint(8, 10), RNG.randint(7, 9), facing,
+                    building_records=building_records, building_type=building_type,
                 )
 
     # Larger civic buildings and guild halls form a recognizable central district.
-    _city_building(grid, 91, 91, 20, 16, "south")
-    _city_building(grid, 137, 91, 16, 19, "south")
-    _city_building(grid, 91, 137, 18, 16, "north")
+    _city_building(grid, 91, 91, 20, 16, "south",
+                   building_records=building_records, building_type="civic")
+    _city_building(grid, 137, 91, 16, 19, "south",
+                   building_records=building_records, building_type="civic")
+    _city_building(grid, 91, 137, 18, 16, "north",
+                   building_records=building_records, building_type="civic")
 
     # A small public garden breaks up the stone streets.
     for y in range(7, 25):
@@ -174,7 +285,7 @@ def _populate_city(level):
         return origin
 
     def add(name, job, role, *, char="v", shop_category=None, elder=False,
-            position=None):
+            position=None, allow_indoor=False):
         if position is None:
             while candidates:
                 x, y = candidates.pop()
@@ -184,7 +295,9 @@ def _populate_city(level):
                 return None
         else:
             x, y = position
-            if position in occupied or level.grid[y][x] != ROAD:
+            tile = level.grid[y][x]
+            valid_spawn_tile = tile == ROAD or (allow_indoor and tile == FLOOR)
+            if position in occupied or not valid_spawn_tile:
                 raise ValueError(f"Invalid fixed city NPC position for {name}: {position}")
         occupied.add((x, y))
         entity = spawn(x, y, char)
@@ -307,10 +420,45 @@ def _populate_city(level):
     add("Старейшина городского совета", "elder", "Городской советник",
         elder=True)
 
+    # Each residential building receives one or two named household members.
+    first_names = (
+        "Агата", "Альрик", "Беатриса", "Виллем", "Грета", "Дитрих",
+        "Ева", "Жан", "Злата", "Ивар", "Клара", "Лотар", "Магда",
+        "Нильс", "Одетта", "Павел", "Руна", "Сигурд", "Тильда",
+        "Ульрих", "Фрида", "Хельмут", "Целина", "Эдгар", "Ютта",
+        "Яромир", "Бруно", "Вера", "Густав", "Дана", "Емельян",
+        "Жозефина", "Ильза", "Каспар", "Леон", "Марта", "Нора",
+    )
+    family_names = (
+        "Альден", "Берген", "Вальд", "Грей", "Дорн", "Ельм",
+        "Жарден", "Зиммер", "Ирвин", "Крамер", "Линд", "Морен",
+        "Норд", "Ольсен", "Рот", "Седер", "Таль", "Ульман",
+        "Фальк", "Хольм", "Циммер", "Штайн", "Эбер", "Ярвик",
+    )
+    resident_index = 0
+    for building in level.city_buildings:
+        if building["kind"] != "residential" or not building["home_cells"]:
+            continue
+        household_size = 1 + int(RNG.random() < 0.62)
+        for member_index in range(household_size):
+            first = first_names[resident_index % len(first_names)]
+            family = family_names[
+                (resident_index // len(first_names)) % len(family_names)
+            ]
+            resident_index += 1
+            home_cell = building["home_cells"][member_index % len(building["home_cells"])]
+            resident = add(
+                f"{first} {family}", "resident", "Горожанин",
+                position=home_cell, allow_indoor=True,
+            )
+            if resident is not None:
+                resident.home_building_id = building["id"]
+                resident.household_id = building["id"]
 
-def _make_terrain(region_id):
+
+def _make_terrain(region_id, building_records=None):
     if region_id == "capital":
-        return _make_city_terrain()
+        return _make_city_terrain(building_records)
     ground = REGIONS[region_id]["ground"]
     grid = [[ground for _ in range(WORLD_W)] for _ in range(WORLD_H)]
 
@@ -466,15 +614,22 @@ def generate_region(region_id):
     if region_id not in REGIONS:
         raise ValueError(f"Неизвестный регион: {region_id}")
     cfg = REGIONS[region_id]
-    grid = _make_terrain(region_id)
+    city_buildings = []
+    grid = _make_terrain(region_id, city_buildings)
     _open_approach(grid, region_id)
     level = Level(cfg["name"], grid, region_id=region_id)
+    level.city_buildings = city_buildings if region_id == "capital" else []
+    level.city_furniture = []
     level.region_name = cfg["name"]
     level.player_start = cfg["entry"]
     level.exits = {
         cfg["gate"]: ("heartlands", cfg["home_entry"]),
     }
     if region_id == "capital":
+        for building in level.city_buildings:
+            level.city_furniture.extend(
+                _furnish_city_building(level.grid, building)
+            )
         _populate_city(level)
     else:
         _populate(level, region_id)
