@@ -170,25 +170,30 @@ def _add_interior_rooms(grid, building, entry):
         # entrance-side reception instead of cutting them off with a wall.
         divider_y = y + height // 2
         divider_x = x + width // 2
-        paint_partition("horizontal", divider_y, x1, x2, entry[0])
+        # The reception door is deliberately off the entrance axis.  The
+        # archive/council opening is farther inside, creating a dog-leg rather
+        # than a visually awkward straight chain of doorways.
+        reception_door_x = max(x1 + 2, min(x2 - 2, entry[0] + 3))
+        upper_door_y = max(y1 + 1, divider_y - 3)
+        paint_partition("horizontal", divider_y, x1, x2, reception_door_x)
         paint_partition(
-            "vertical", divider_x, y1, divider_y - 1, divider_y - 1,
+            "vertical", divider_x, y1, divider_y - 1, upper_door_y,
         )
         rooms = [
             {
                 "id": 0, "name": "Приёмная",
                 "bounds": (x1, divider_y + 1, x2, y2),
-                "access": (entry[0], divider_y + 1),
+                "access": (reception_door_x, divider_y + 1),
             },
             {
                 "id": 1, "name": "Зал совета",
                 "bounds": (x1, y1, divider_x - 1, divider_y - 1),
-                "access": (divider_x - 1, divider_y - 1),
+                "access": (divider_x - 1, upper_door_y),
             },
             {
                 "id": 2, "name": "Архив",
                 "bounds": (divider_x + 1, y1, x2, divider_y - 1),
-                "access": (divider_x + 1, divider_y - 1),
+                "access": (divider_x + 1, upper_door_y),
             },
         ]
     elif object_id == "tavern":
@@ -196,37 +201,50 @@ def _add_interior_rooms(grid, building, entry):
         # kitchen occupy separate sides of the upper floor.
         divider_y = y + height // 2
         divider_x = x + width // 2 + 2
-        paint_partition("horizontal", divider_y, x1, x2, entry[0])
+        # Guests enter the common room off-axis; the kitchen door is set
+        # deeper along the partition so the openings do not form a doorway row.
+        guest_door_x = max(x1 + 2, min(x2 - 2, entry[0] - 3))
+        kitchen_door_y = max(y1 + 1, divider_y - 3)
+        paint_partition("horizontal", divider_y, x1, x2, guest_door_x)
         paint_partition(
-            "vertical", divider_x, y1, divider_y - 1, divider_y - 1,
+            "vertical", divider_x, y1, divider_y - 1, kitchen_door_y,
         )
         rooms = [
             {
                 "id": 0, "name": "Общий зал",
                 "bounds": (x1, y1, divider_x - 1, divider_y - 1),
-                "access": (divider_x - 1, divider_y - 1),
+                "access": (divider_x - 1, kitchen_door_y),
             },
             {
                 "id": 1, "name": "Кухня",
                 "bounds": (divider_x + 1, y1, x2, divider_y - 1),
-                "access": (divider_x + 1, divider_y - 1),
+                "access": (divider_x + 1, kitchen_door_y),
             },
             {
                 "id": 2, "name": "Комнаты постояльцев",
                 "bounds": (x1, divider_y + 1, x2, y2),
-                "access": (entry[0], divider_y + 1),
+                "access": (guest_door_x, divider_y + 1),
             },
         ]
     elif building["door_side"] in ("north", "south"):
         divider_x = x + width // 2
-        paint_partition("vertical", divider_x, y1, y2, entry[1])
-        left_access = (divider_x - 1, entry[1])
-        right_access = (divider_x + 1, entry[1])
+        # Put the first internal doorway two cells beyond the entrance axis.
+        # A third room is entered through a second opening farther along the
+        # transverse wall, producing a bent route instead of a door tunnel.
+        main_door_y = (
+            min(y2 - 1, entry[1] + 2)
+            if building["door_side"] == "north"
+            else max(y1 + 1, entry[1] - 2)
+        )
+        paint_partition("vertical", divider_x, y1, y2, main_door_y)
+        left_access = (divider_x - 1, main_door_y)
+        right_access = (divider_x + 1, main_door_y)
         if make_three:
             divider_y = y + height // 2
+            second_door_x = min(x2 - 1, divider_x + 3)
             paint_partition(
                 "horizontal", divider_y, divider_x + 1, x2,
-                divider_x + 1,
+                second_door_x,
             )
             rooms = [
                 {
@@ -249,7 +267,7 @@ def _add_interior_rooms(grid, building, entry):
                         "Подсобное помещение"
                     ),
                     "bounds": (divider_x + 1, y1, x2, divider_y - 1),
-                    "access": (divider_x + 1, divider_y - 1),
+                    "access": (second_door_x, divider_y - 1),
                 },
                 {
                     "id": 2,
@@ -260,7 +278,7 @@ def _add_interior_rooms(grid, building, entry):
                         "Внутреннее помещение"
                     ),
                     "bounds": (divider_x + 1, divider_y + 1, x2, y2),
-                    "access": (divider_x + 1, divider_y + 1),
+                    "access": (second_door_x, divider_y + 1),
                 },
             ]
         else:
@@ -278,13 +296,19 @@ def _add_interior_rooms(grid, building, entry):
             ]
     else:
         divider_y = y + height // 2
-        paint_partition("horizontal", divider_y, x1, x2, entry[0])
-        top_access = (entry[0], divider_y - 1)
+        main_door_x = (
+            max(x1 + 2, entry[0] - 2)
+            if building["door_side"] == "east"
+            else min(x2 - 2, entry[0] + 2)
+        )
+        paint_partition("horizontal", divider_y, x1, x2, main_door_x)
+        top_access = (main_door_x, divider_y - 1)
         if make_three:
             divider_x = x + width // 2
+            second_door_y = min(y2 - 1, divider_y + 2)
             paint_partition(
                 "vertical", divider_x, divider_y + 1, y2,
-                divider_y + 1,
+                second_door_y,
             )
             rooms = [
                 {
@@ -303,7 +327,7 @@ def _add_interior_rooms(grid, building, entry):
                         "Помещение персонала"
                     ),
                     "bounds": (x1, divider_y + 1, divider_x - 1, y2),
-                    "access": (divider_x - 1, divider_y + 1),
+                    "access": (divider_x - 1, second_door_y),
                 },
                 {
                     "id": 2,
@@ -312,7 +336,7 @@ def _add_interior_rooms(grid, building, entry):
                         "Запасная комната"
                     ),
                     "bounds": (divider_x + 1, divider_y + 1, x2, y2),
-                    "access": (divider_x + 1, divider_y + 1),
+                    "access": (divider_x + 1, second_door_y),
                 },
             ]
         else:
@@ -325,7 +349,7 @@ def _add_interior_rooms(grid, building, entry):
                 {
                     "id": 1, "name": "Склад",
                     "bounds": (x1, divider_y + 1, x2, y2),
-                    "access": (entry[0], divider_y + 1),
+                    "access": (main_door_x, divider_y + 1),
                 },
             ]
 
@@ -879,6 +903,9 @@ def _populate_city(level):
             if is_cat else dog_names[(pet_index // 2) % len(dog_names)]
         )
         pet.profession = "city_pet"
+        if is_cat:
+            pet.coat_variant = RNG.randrange(8)
+        pet.pet_affection = 0
         pet.profession_name = "Домашняя кошка" if is_cat else "Домашняя собака"
         pet.village = 2
         pet.home_pos = pet_home
@@ -993,6 +1020,9 @@ def _populate_city(level):
             if is_cat else ("Бим", "Дружок", "Рекс", "Лада")[index // 2]
         )
         pet.profession = "city_pet"
+        if is_cat:
+            pet.coat_variant = RNG.randrange(8)
+        pet.pet_affection = 0
         pet.profession_name = "Кошка города" if is_cat else "Городская собака"
         pet.village = 2
         pet.home_pos = route[-1]
