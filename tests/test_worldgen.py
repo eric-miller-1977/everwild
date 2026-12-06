@@ -233,6 +233,16 @@ def test_capital_is_a_dense_city_with_specialist_npcs():
         "town_hall", "barracks", "tavern", "forge",
     ))
     assert all(
+        city.grid[y][x] == FLOOR
+        for building in core_buildings.values()
+        for x, y in building.get("protected_cells", ())
+    )
+    for building in core_buildings.values():
+        assert {0, 1, 2} <= {
+            item["room_id"] for item in city.city_furniture
+            if item["building_id"] == building["id"]
+        }
+    assert all(
         building["room_count"] == 3
         for building in city.city_buildings
         if building["kind"] == "civic"
@@ -241,7 +251,7 @@ def test_capital_is_a_dense_city_with_specialist_npcs():
 
     pets = [entity for entity in city.entities if entity.profession == "city_pet"]
     plaza_pets = [
-        pet for pet in pets if getattr(pet, "city_district", None) == "plaza"
+        pet for pet in pets if getattr(pet, "city_district", None) == "plaza_pet"
     ]
     household_pets = [
         pet for pet in pets if getattr(pet, "city_district", None) == "residential"
