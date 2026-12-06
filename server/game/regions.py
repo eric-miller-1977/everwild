@@ -2,9 +2,10 @@
 from config import (
     DESERT_ROCK, DOOR, DUNE, FLOOR, FURNITURE, GRASS, HOUSE, ICE, MUD, REGION_GATE,
     REEDS, ROAD, ROCK, SAND, SNOW, SNOW_TREE, SWAMP_TREE, SWAMP_WATER, TREE,
-    WALKABLE, WATER, WORLD_H, WORLD_W, RNG,
+    SIGHT, WALKABLE, WATER, WORLD_H, WORLD_W, RNG,
 )
 from entities import Level, spawn
+from mechanics import compute_visible
 from village_constants import CITY_GUARD_PROFESSIONS
 from capital_layout import (
     BUILDINGS as CORE_BUILDINGS, CAPITAL_START, CORE_BUILDING_CLEARANCE,
@@ -96,7 +97,7 @@ def _city_building(grid, x, y, width, height, door_side="south",
 
 
 def _append_core_building_records(building_records):
-    """Expose authored core buildings to the same room/furniture pipeline as houses."""
+    """Expose authored core buildings to the city-interior generator."""
     kinds = {
         "town_hall": "civic",
         "barracks": "barracks",
@@ -118,19 +119,6 @@ def _append_core_building_records(building_records):
         else:
             door_side = "east"
 
-        if spec.object_id in ("town_hall", "tavern"):
-            partition = {
-                "axis": "horizontal",
-                "line": y + height // 2,
-                "opening": x + width // 2,
-            }
-        else:
-            partition = {
-                "axis": "vertical",
-                "line": x + width // 2,
-                "opening": y + height // 2,
-            }
-
         building_records.append({
             "id": len(building_records),
             "object_id": spec.object_id,
@@ -139,7 +127,6 @@ def _append_core_building_records(building_records):
             "door": (door_x, door_y),
             "door_side": door_side,
             "home_cells": [],
-            "partition": partition,
             "protected_cells": tuple(
                 (CORE_ORIGIN.x + cell.x, CORE_ORIGIN.y + cell.y)
                 for cell in (spec.interact_npc_cell, spec.interaction_access_cell)
@@ -149,55 +136,241 @@ def _append_core_building_records(building_records):
 
 
 def _add_interior_rooms(grid, building, entry):
-    """Split a large interior into two connected rooms with an actual door."""
+    """Create connected, named room zones with internal door openings."""
     x, y = building["x"], building["y"]
     width, height = building["width"], building["height"]
-    partition = building.get("partition")
-
-    needs_rooms = (
-        building["kind"] == "residential"
-        or (
-            building["kind"] == "civic"
-            and width >= 14 and height >= 14
-        )
+    x1, x2 = x + 1, x + width - 2
+    y1, y2 = y + 1, y + height - 2
+    kind = building["kind"]
+    object_id = building.get("object_id")
+    three_room_kinds = {"residential", "civic", "barracks", "tavern"}
+    make_three = (
+        kind in three_room_kinds
+        or (kind == "workshop" and width >= 12 and height >= 12)
     )
-    if partition is None and needs_rooms:
-        if building["door_side"] in ("north", "south"):
-            partition = {
-                "axis": "vertical",
-                "line": x + width // 2,
-                "opening": entry[1],
-            }
+    make_two = kind in {
+        "residential", "shop", "workshop", "civic", "barracks", "tavern",
+    }
+    doors = []
+
+    def paint_partition(axis, line, start, end, opening):
+        for value in range(start, end + 1):
+            cell = (line, value) if axis == "vertical" else (value, line)
+            grid[cell[1]][cell[0]] = DOOR if value == opening else HOUSE
+            if value == opening:
+                doors.append(cell)
+
+    if not make_two:
+        rooms = [{
+            "id": 0, "name": "Общее помещение",
+            "bounds": (x1, y1, x2, y2), "access": entry,
+        }]
+    elif object_id == "town_hall":
+        # Keep the clerk and the public interaction tile together in the
+        # entrance-side reception instead of cutting them off with a wall.
+        divider_y = y + height // 2
+        divider_x = x + width // 2
+        paint_partition("horizontal", divider_y, x1, x2, entry[0])
+        paint_partition(
+            "vertical", divider_x, y1, divider_y - 1, divider_y - 1,
+        )
+        rooms = [
+            {
+                "id": 0, "name": "Приёмная",
+                "bounds": (x1, divider_y + 1, x2, y2),
+                "access": (entry[0], divider_y + 1),
+            },
+            {
+                "id": 1, "name": "Зал совета",
+                "bounds": (x1, y1, divider_x - 1, divider_y - 1),
+                "access": (divider_x - 1, divider_y - 1),
+            },
+            {
+                "id": 2, "name": "Архив",
+                "bounds": (divider_x + 1, y1, x2, divider_y - 1),
+                "access": (divider_x + 1, divider_y - 1),
+            },
+        ]
+    elif object_id == "tavern":
+        # The tavern keeper stays beside the north entrance; the bar and
+        # kitchen occupy separate sides of the upper floor.
+        divider_y = y + height // 2
+        divider_x = x + width // 2 + 2
+        paint_partition("horizontal", divider_y, x1, x2, entry[0])
+        paint_partition(
+            "vertical", divider_x, y1, divider_y - 1, divider_y - 1,
+        )
+        rooms = [
+            {
+                "id": 0, "name": "Общий зал",
+                "bounds": (x1, y1, divider_x - 1, divider_y - 1),
+                "access": (divider_x - 1, divider_y - 1),
+            },
+            {
+                "id": 1, "name": "Кухня",
+                "bounds": (divider_x + 1, y1, x2, divider_y - 1),
+                "access": (divider_x + 1, divider_y - 1),
+            },
+            {
+                "id": 2, "name": "Комнаты постояльцев",
+                "bounds": (x1, divider_y + 1, x2, y2),
+                "access": (entry[0], divider_y + 1),
+            },
+        ]
+    elif building["door_side"] in ("north", "south"):
+        divider_x = x + width // 2
+        paint_partition("vertical", divider_x, y1, y2, entry[1])
+        left_access = (divider_x - 1, entry[1])
+        right_access = (divider_x + 1, entry[1])
+        if make_three:
+            divider_y = y + height // 2
+            paint_partition(
+                "horizontal", divider_y, divider_x + 1, x2,
+                divider_x + 1,
+            )
+            rooms = [
+                {
+                    "id": 0,
+                    "name": (
+                        "Спальня" if kind == "residential" else
+                        "Рабочий зал" if kind == "workshop" else
+                        "Казарма" if kind == "barracks" else
+                        "Основной зал"
+                    ),
+                    "bounds": (x1, y1, divider_x - 1, y2),
+                    "access": left_access,
+                },
+                {
+                    "id": 1,
+                    "name": (
+                        "Кухня" if kind == "residential" else
+                        "Склад" if kind == "workshop" else
+                        "Оружейная" if kind == "barracks" else
+                        "Подсобное помещение"
+                    ),
+                    "bounds": (divider_x + 1, y1, x2, divider_y - 1),
+                    "access": (divider_x + 1, divider_y - 1),
+                },
+                {
+                    "id": 2,
+                    "name": (
+                        "Гостиная" if kind == "residential" else
+                        "Отделка и сборка" if kind == "workshop" else
+                        "Комната отдыха" if kind == "barracks" else
+                        "Внутреннее помещение"
+                    ),
+                    "bounds": (divider_x + 1, divider_y + 1, x2, y2),
+                    "access": (divider_x + 1, divider_y + 1),
+                },
+            ]
         else:
-            partition = {
-                "axis": "horizontal",
-                "line": y + height // 2,
-                "opening": entry[0],
-            }
-        building["partition"] = partition
-
-    if partition is None:
-        building["room_count"] = 1
-        building["internal_doors"] = ()
-        return
-
-    axis = partition["axis"]
-    line = partition["line"]
-    opening = partition["opening"]
-    door = (line, opening) if axis == "vertical" else (opening, line)
-    if axis == "vertical":
-        for py in range(y + 1, y + height - 1):
-            grid[py][line] = DOOR if py == opening else HOUSE
+            rooms = [
+                {
+                    "id": 0, "name": "Торговый зал",
+                    "bounds": (x1, y1, divider_x - 1, y2),
+                    "access": left_access,
+                },
+                {
+                    "id": 1, "name": "Подсобка",
+                    "bounds": (divider_x + 1, y1, x2, y2),
+                    "access": right_access,
+                },
+            ]
     else:
-        for px in range(x + 1, x + width - 1):
-            grid[line][px] = DOOR if px == opening else HOUSE
+        divider_y = y + height // 2
+        paint_partition("horizontal", divider_y, x1, x2, entry[0])
+        top_access = (entry[0], divider_y - 1)
+        if make_three:
+            divider_x = x + width // 2
+            paint_partition(
+                "vertical", divider_x, divider_y + 1, y2,
+                divider_y + 1,
+            )
+            rooms = [
+                {
+                    "id": 0,
+                    "name": (
+                        "Главный зал" if kind != "workshop" else "Кузница"
+                    ),
+                    "bounds": (x1, y1, x2, divider_y - 1),
+                    "access": top_access,
+                },
+                {
+                    "id": 1,
+                    "name": (
+                        "Кабинет" if kind == "civic" else
+                        "Мастерская" if kind == "workshop" else
+                        "Помещение персонала"
+                    ),
+                    "bounds": (x1, divider_y + 1, divider_x - 1, y2),
+                    "access": (divider_x - 1, divider_y + 1),
+                },
+                {
+                    "id": 2,
+                    "name": (
+                        "Хранилище" if kind in {"civic", "workshop"} else
+                        "Запасная комната"
+                    ),
+                    "bounds": (divider_x + 1, divider_y + 1, x2, y2),
+                    "access": (divider_x + 1, divider_y + 1),
+                },
+            ]
+        else:
+            rooms = [
+                {
+                    "id": 0, "name": "Торговый зал",
+                    "bounds": (x1, y1, x2, divider_y - 1),
+                    "access": top_access,
+                },
+                {
+                    "id": 1, "name": "Склад",
+                    "bounds": (x1, divider_y + 1, x2, y2),
+                    "access": (entry[0], divider_y + 1),
+                },
+            ]
 
-    building["room_count"] = 2
-    building["internal_doors"] = (door,)
+    building["rooms"] = rooms
+    building["room_count"] = len(rooms)
+    building["internal_doors"] = tuple(doors)
+    building["walkable_room_access"] = tuple(
+        room["access"] for room in rooms
+    )
+
+    # Reserve shortest floor corridors from the outer entrance to every room
+    # so furnishing never seals a doorway or strands an NPC.
+    walkways = set()
+    for room in rooms:
+        goal = room["access"]
+        queue = [entry]
+        parents = {entry: None}
+        index = 0
+        while index < len(queue) and goal not in parents:
+            cx, cy = queue[index]
+            index += 1
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                nxt = (cx + dx, cy + dy)
+                nx, ny = nxt
+                if nxt in parents:
+                    continue
+                if not (x < nx < x + width - 1 and y < ny < y + height - 1):
+                    continue
+                if grid[ny][nx] not in (FLOOR, DOOR):
+                    continue
+                parents[nxt] = (cx, cy)
+                queue.append(nxt)
+        if goal not in parents:
+            raise ValueError(
+                f"Unreachable room {room['name']} in city building {building['id']}"
+            )
+        cell = goal
+        while cell is not None:
+            walkways.add(cell)
+            cell = parents[cell]
+    building["walkway_cells"] = tuple(walkways)
 
 
 def _furnish_city_building(grid, building):
-    """Place blocking furniture while preserving a clear path from the door."""
+    """Furnish each room by purpose; keep doorways and a walking lane clear."""
     x, y = building["x"], building["y"]
     width, height = building["width"], building["height"]
     door_x, door_y = building["door"]
@@ -210,103 +383,110 @@ def _furnish_city_building(grid, building):
     }[side]
     _add_interior_rooms(grid, building, entry)
 
-    if building["kind"] == "residential":
-        if side in ("north", "south"):
-            layout = [
-                ("bed", x + 1, y + 1),
-                ("shelf", x + 1, y + 3),
-                ("bed", x + 1, y + height - 2),
-                ("hearth", x + width - 2, y + 1),
-                ("table", x + width - 2, y + height - 2),
-                ("chair", x + width - 3, y + height - 2),
-                ("plant", x + width - 2, y + 3),
-            ]
-        else:
-            layout = [
-                ("bed", x + 1, y + 1),
-                ("bed", x + width - 2, y + 1),
-                ("shelf", x + 1, y + 2),
-                ("plant", x + width - 2, y + 2),
-                ("hearth", x + 1, y + height - 2),
-                ("table", x + width - 2, y + height - 2),
-                ("chair", x + width - 3, y + height - 2),
-            ]
-    elif building["kind"] == "shop":
-        layout = [
-            ("shelf", x + 1, y + 1),
-            ("counter", x + width // 2, y + 1),
-            ("shelf", x + width - 2, y + 1),
-            ("table", x + width // 2, y + height // 2),
-            ("chair", x + width // 2 - 1, y + height // 2 + 1),
-            ("plant", x + 1, y + height - 2),
-        ]
-    elif building["kind"] == "barracks":
-        layout = [
-            ("bed", x + 1, y + 1),
-            ("bed", x + 1, y + height - 2),
-            ("shelf", x + 3, y + 2),
-            ("shelf", x + width - 2, y + 2),
-            ("table", x + width - 2, y + height - 2),
-            ("chair", x + width - 3, y + height - 2),
-        ]
-    elif building["kind"] == "tavern":
-        layout = [
-            ("hearth", x + 2, y + 2),
-            ("counter", x + width - 2, y + 2),
-            ("table", x + width // 2 - 2, y + 3),
-            ("chair", x + width // 2 - 3, y + 3),
-            ("chair", x + width // 2 - 1, y + 3),
-            ("bed", x + 2, y + height - 2),
-            ("bed", x + 4, y + height - 2),
-            ("shelf", x + width - 2, y + height - 2),
-            ("plant", x + width - 3, y + height - 3),
-        ]
-    elif building["kind"] == "workshop":
-        layout = [
-            ("workbench", x + 1, y + 1),
-            ("forge", x + width - 2, y + 1),
-            ("shelf", x + width - 2, y + height - 2),
-            ("counter", x + 1, y + height - 2),
-            ("chair", x + width // 2 + 1, y + height // 2),
-            ("table", x + width // 2 + 2, y + height // 2),
-        ]
-    elif building["kind"] == "civic":
-        layout = [
-            ("table", x + 3, y + 3),
-            ("chair", x + 4, y + 3),
-            ("chair", x + 5, y + 3),
-            ("shelf", x + width - 2, y + 2),
-            ("table", x + 3, y + height - 3),
-            ("chair", x + 4, y + height - 3),
-            ("shelf", x + width - 2, y + height - 3),
-            ("counter", x + width - 3, y + height - 5),
-            ("plant", x + 2, y + height - 3),
-        ]
-    else:
-        layout = [
-            ("table", x + width // 2, y + height // 2),
-            ("chair", x + width // 2 - 1, y + height // 2),
-            ("chair", x + width // 2 + 1, y + height // 2),
-            ("shelf", x + 1, y + 1),
-            ("shelf", x + width - 2, y + 1),
-            ("counter", x + width - 2, y + height - 2),
-            ("plant", x + 1, y + height - 2),
-        ]
-
+    layouts = {
+        "residential": (
+            (("bed", True), ("bed", True), ("wardrobe", True),
+             ("bookcase", True), ("rug", False)),
+            (("hearth", True), ("counter", True), ("barrel", True),
+             ("mat", False)),
+            (("table", True), ("chair", True), ("plant", True),
+             ("rug", False)),
+        ),
+        "shop": (
+            (("counter", True), ("shelf", True), ("table", True),
+             ("chair", True), ("rug", False)),
+            (("bookcase", True), ("crate", True), ("barrel", True),
+             ("shelf", True)),
+        ),
+        "workshop": (
+            (("workbench", True), ("forge", True), ("bench", True),
+             ("shelf", True), ("mat", False)),
+            (("crate", True), ("barrel", True), ("bookcase", True),
+             ("shelf", True)),
+            (("table", True), ("chair", True), ("plant", True),
+             ("rug", False)),
+        ),
+        "barracks": (
+            (("bed", True), ("bed", True), ("bed", True),
+             ("wardrobe", True), ("rug", False)),
+            (("table", True), ("bench", True), ("chair", True),
+             ("hearth", True), ("mat", False)),
+            (("bookcase", True), ("shelf", True), ("crate", True),
+             ("wardrobe", True)),
+        ),
+        "tavern": (
+            (("table", True), ("chair", True), ("table", True),
+             ("chair", True), ("rug", False)),
+            (("hearth", True), ("counter", True), ("barrel", True),
+             ("shelf", True), ("mat", False)),
+            (("bed", True), ("bed", True), ("wardrobe", True),
+             ("bookcase", True), ("rug", False)),
+        ),
+        "civic": (
+            (("table", True), ("chair", True), ("bench", True),
+             ("table", True), ("rug", False)),
+            (("bookcase", True), ("bookcase", True), ("table", True),
+             ("wardrobe", True), ("mat", False)),
+            (("counter", True), ("table", True), ("chair", True),
+             ("plant", True), ("rug", False)),
+        ),
+    }
+    room_layouts = layouts.get(building["kind"], layouts["shop"])
     furniture = []
-    for furniture_type, fx, fy in layout:
-        if (fx, fy) == entry or (fx, fy) in building.get("protected_cells", ()):
-            continue
-        if not (x < fx < x + width - 1 and y < fy < y + height - 1):
-            continue
-        if grid[fy][fx] != FLOOR:
-            continue
-        grid[fy][fx] = FURNITURE
-        furniture.append({
-            "type": furniture_type, "x": fx, "y": fy,
-            "building_id": building["id"],
-        })
+    protected = set(building.get("protected_cells", ()))
 
+    for room in building.get("rooms", ()):
+        room_id = room["id"]
+        x1, y1, x2, y2 = room["bounds"]
+        ax, ay = room["access"]
+        candidates = [
+            (fx, fy)
+            for fy in range(y1, y2 + 1)
+            for fx in range(x1, x2 + 1)
+            if (fx, fy) not in protected
+            and (fx, fy) != entry
+            and (fx, fy) not in building.get("walkway_cells", ())
+            and grid[fy][fx] == FLOOR
+        ]
+        # Put large furniture against the far wall, away from the room entrance.
+        candidates.sort(
+            key=lambda cell: (
+                -abs(cell[0] - ax) - abs(cell[1] - ay),
+                cell[1], cell[0],
+            )
+        )
+        room_items = room_layouts[min(room_id, len(room_layouts) - 1)]
+        blocking_limit = max(1, len(candidates) - 1)
+        blocking_placed = 0
+
+        for furniture_type, blocks_tile in room_items:
+            if blocks_tile and blocking_placed >= blocking_limit:
+                continue
+            cell = next(
+                (
+                    candidate for candidate in candidates
+                    if grid[candidate[1]][candidate[0]] == FLOOR
+                    and not any(
+                        item["x"] == candidate[0] and item["y"] == candidate[1]
+                        for item in furniture
+                    )
+                ),
+                None,
+            )
+            if cell is None:
+                continue
+            fx, fy = cell
+            if blocks_tile:
+                grid[fy][fx] = FURNITURE
+                blocking_placed += 1
+            furniture.append({
+                "type": furniture_type, "x": fx, "y": fy,
+                "building_id": building["id"],
+                "room_id": room_id,
+                "blocking": blocks_tile,
+            })
+
+    # Home cells are assigned only where the resident can actually walk.
     start_x, start_y = entry
     distances = {(start_x, start_y): 0}
     queue = [(start_x, start_y)]
@@ -333,8 +513,10 @@ def _furnish_city_building(grid, building):
     building["home_cells"] = sorted(
         floor_cells, key=lambda cell: (-distances[cell], cell[1], cell[0]),
     )
+    building["walkable_room_access"] = tuple(
+        room["access"] for room in building.get("rooms", ())
+    )
     return furniture
-
 
 def _make_city_terrain(building_records=None):
     """Build a dense 240×240 capital with avenues, blocks and a central square."""
@@ -707,6 +889,118 @@ def _populate_city(level):
         pet.home_building_id = building["id"]
         pet.household_id = building["id"]
         pet.city_district = "residential"
+        level.entities.append(pet)
+
+    # Put a visible group of city animals around the starting square.
+    # Household pets elsewhere in town are not enough: a new arrival must
+    # encounter cats and dogs without having to search distant districts.
+    visible_cells = compute_visible(
+        level.grid, level.player_start[0], level.player_start[1], SIGHT,
+    )
+    px, py = level.player_start
+    plaza_pet_candidates = [
+        (x, y) for x, y in visible_cells
+        if level.grid[y][x] == ROAD
+        and (x, y) not in occupied
+        and 2 <= max(abs(x - px), abs(y - py)) <= 7
+    ]
+    plaza_pet_candidates.sort(
+        key=lambda cell: (
+            abs(cell[0] - px) + abs(cell[1] - py),
+            cell[1], cell[0],
+        )
+    )
+    plaza_pet_positions = []
+    while plaza_pet_candidates and len(plaza_pet_positions) < 4:
+        if not plaza_pet_positions:
+            chosen = plaza_pet_candidates[0]
+        else:
+            spaced = [
+                cell for cell in plaza_pet_candidates
+                if min(
+                    max(abs(cell[0] - other[0]), abs(cell[1] - other[1]))
+                    for other in plaza_pet_positions
+                ) >= 3
+            ]
+            if not spaced:
+                spaced = [
+                    cell for cell in plaza_pet_candidates
+                    if min(
+                        max(abs(cell[0] - other[0]), abs(cell[1] - other[1]))
+                        for other in plaza_pet_positions
+                    ) >= 2
+                ]
+            pool = spaced or plaza_pet_candidates
+            chosen = max(
+                pool,
+                key=lambda cell: (
+                    min(
+                        max(abs(cell[0] - other[0]), abs(cell[1] - other[1]))
+                        for other in plaza_pet_positions
+                    ),
+                    -(abs(cell[0] - px) + abs(cell[1] - py)),
+                    -cell[1], -cell[0],
+                ),
+            )
+        plaza_pet_positions.append(chosen)
+        plaza_pet_candidates.remove(chosen)
+    if len(plaza_pet_positions) < 4:
+        raise ValueError(
+            "Esterholm's starting square has too few free visible cells for city pets"
+        )
+
+    # Reserve every spawn cell before building patrol routes so one pet
+    # never chooses another pet's starting tile as a waypoint.
+    occupied.update(plaza_pet_positions)
+    plaza_roads = sorted(
+        (
+            (x, y) for x, y in visible_cells
+            if level.grid[y][x] == ROAD and (x, y) not in occupied
+        ),
+        key=lambda cell: (cell[1], cell[0]),
+    )
+    for index, position in enumerate(plaza_pet_positions):
+        is_cat = index % 2 == 0
+        pet_char = "m" if is_cat else "j"
+        route = [position]
+        for _ in range(2):
+            choices = [
+                cell for cell in plaza_roads
+                if cell not in occupied
+                and 2 <= abs(cell[0] - position[0]) + abs(cell[1] - position[1]) <= 5
+                and all(
+                    max(abs(cell[0] - used[0]), abs(cell[1] - used[1])) >= 2
+                    for used in route
+                )
+            ]
+            if not choices:
+                break
+            waypoint = min(
+                choices,
+                key=lambda cell: (
+                    abs(cell[0] - position[0]) + abs(cell[1] - position[1]),
+                    cell[1], cell[0],
+                ),
+            )
+            route.append(waypoint)
+            occupied.add(waypoint)
+        if len(route) < 2:
+            raise ValueError("Unable to create a short visible plaza-pet route")
+
+        pet = spawn(position[0], position[1], pet_char)
+        pet.name = (
+            ("Мурка", "Рыжик", "Плюша", "Барсик")[index // 2]
+            if is_cat else ("Бим", "Дружок", "Рекс", "Лада")[index // 2]
+        )
+        pet.profession = "city_pet"
+        pet.profession_name = "Кошка города" if is_cat else "Городская собака"
+        pet.village = 2
+        pet.home_pos = route[-1]
+        pet.work_pos = position
+        pet.patrol_route = route
+        pet.schedule_target = position
+        pet.current_task = "гуляет по площади"
+        pet.city_district = "plaza_pet"
         level.entities.append(pet)
 
 

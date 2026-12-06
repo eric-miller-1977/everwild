@@ -180,7 +180,9 @@ def test_capital_is_a_dense_city_with_specialist_npcs():
     assert len(city.entities) >= 160
     assert len(city.city_buildings) >= 90
     assert len(city.city_furniture) >= 450
-    assert sum(tile == FURNITURE for row in city.grid for tile in row) == len(city.city_furniture)
+    assert sum(tile == FURNITURE for row in city.grid for tile in row) == sum(
+        1 for item in city.city_furniture if item.get("blocking", True)
+    )
     assert all(city.grid[entity.y][entity.x] in WALKABLE for entity in city.entities)
     household_members = [
         entity for entity in city.entities
@@ -197,31 +199,78 @@ def test_capital_is_a_dense_city_with_specialist_npcs():
         if building["kind"] == "residential"
     ]
     assert homes
-    assert all(building["room_count"] == 2 for building in homes)
+    assert all(building["room_count"] == 3 for building in homes)
     assert all(
-        building["internal_doors"]
-        and city.grid[building["internal_doors"][0][1]][
-            building["internal_doors"][0][0]
-        ] == DOOR
+        len(building["internal_doors"]) == 2
+        and all(
+            city.grid[y][x] == DOOR
+            for x, y in building["internal_doors"]
+        )
+        and all(
+            access in building["home_cells"]
+            for access in building["walkable_room_access"]
+        )
         for building in homes
     )
+    for building in homes:
+        room_items = [
+            item for item in city.city_furniture
+            if item["building_id"] == building["id"]
+        ]
+        assert {0, 1, 2} <= {item["room_id"] for item in room_items}
+        assert any(item["type"] == "bed" and item["room_id"] == 0
+                   for item in room_items)
+        assert any(item["type"] == "hearth" and item["room_id"] == 1
+                   for item in room_items)
+        assert any(item["type"] == "table" and item["room_id"] == 2
+                   for item in room_items)
     core_buildings = {
         building.get("object_id"): building for building in city.city_buildings
         if building.get("object_id")
     }
     assert {"town_hall", "barracks", "tavern", "forge"} <= set(core_buildings)
-    assert all(core_buildings[name]["room_count"] == 2 for name in (
+    assert all(core_buildings[name]["room_count"] == 3 for name in (
         "town_hall", "barracks", "tavern", "forge",
     ))
     assert all(
-        building["room_count"] == 2
+        city.grid[y][x] == FLOOR
+        for building in core_buildings.values()
+        for x, y in building.get("protected_cells", ())
+    )
+    for building in core_buildings.values():
+        assert {0, 1, 2} <= {
+            item["room_id"] for item in city.city_furniture
+            if item["building_id"] == building["id"]
+        }
+    assert all(
+        building["room_count"] == 3
         for building in city.city_buildings
         if building["kind"] == "civic"
         and building["width"] >= 14 and building["height"] >= 14
     )
 
     pets = [entity for entity in city.entities if entity.profession == "city_pet"]
+    plaza_pets = [
+        pet for pet in pets if getattr(pet, "city_district", None) == "plaza_pet"
+    ]
+    household_pets = [
+        pet for pet in pets if getattr(pet, "city_district", None) == "residential"
+    ]
     assert {pet.char for pet in pets} >= {"m", "j"}
+    assert len(plaza_pets) == 4
+    visible_cells = compute_visible(city.grid, *city.player_start, SIGHT)
+    assert all((pet.x, pet.y) in visible_cells for pet in plaza_pets)
+    assert {pet.char for pet in plaza_pets} == {"m", "j"}
+    assert all(
+        pet.kind == "animal" and not pet.angry
+        and pet.home_pos != pet.work_pos
+        and city.grid[pet.home_pos[1]][pet.home_pos[0]] == ROAD
+        and city.grid[pet.work_pos[1]][pet.work_pos[0]] == ROAD
+        and len(pet.patrol_route) >= 2
+        and all(city.grid[y][x] == ROAD for x, y in pet.patrol_route)
+        for pet in plaza_pets
+    )
+    assert household_pets
     assert all(
         pet.kind == "animal" and not pet.angry
         and pet.home_building_id is not None
@@ -229,7 +278,7 @@ def test_capital_is_a_dense_city_with_specialist_npcs():
         and city.grid[pet.work_pos[1]][pet.work_pos[0]] == ROAD
         and len(pet.patrol_route) >= 2
         and all(city.grid[y][x] == ROAD for x, y in pet.patrol_route)
-        for pet in pets
+        for pet in household_pets
     )
 
 

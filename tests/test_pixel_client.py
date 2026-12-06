@@ -2257,10 +2257,17 @@ def test_low_object_sprite_can_be_created():
 def test_city_furniture_sprites_can_be_created():
     from pixel_assets import make_sprite
 
-    for kind in ("bed", "table", "chair", "hearth", "shelf", "counter", "plant"):
-        sprite = make_sprite(kind)
-        assert sprite.get_size() == (16, 16)
-        assert sprite.get_flags() & pygame.SRCALPHA
+    kinds = (
+        "bed", "table", "chair", "hearth", "shelf", "counter", "plant",
+        "wardrobe", "bookcase", "barrel", "crate", "bench", "rug", "mat",
+    )
+    sprites = [make_sprite(kind) for kind in kinds]
+    assert all(sprite.get_size() == (16, 16) for sprite in sprites)
+    assert all(sprite.get_flags() & pygame.SRCALPHA for sprite in sprites)
+    assert all(sprite.get_bounding_rect().width > 0 for sprite in sprites)
+    assert len({
+        pygame.image.tostring(sprite, "RGBA") for sprite in sprites
+    }) == len(kinds)
 
 
 def test_map_decoder_accepts_extended_region_tile_ids():
