@@ -6,7 +6,7 @@ GAME_DIR = Path(__file__).resolve().parents[1] / "server" / "game"
 sys.path.insert(0, str(GAME_DIR))
 
 from config import (  # noqa: E402
-    DOOR, FLOOR, GRASS, HOUSE, RNG, ROAD, REGION_GATE, WALKABLE,
+    DOOR, FLOOR, FURNITURE, GRASS, HOUSE, RNG, ROAD, REGION_GATE, WALKABLE,
     WORLD_W, WORLD_H, DUNGEON_W, DUNGEON_H, DUNGEON_DEPTH,
 )
 from dungeon import generate_dungeon  # noqa: E402
@@ -158,10 +158,19 @@ def test_capital_is_a_dense_city_with_specialist_npcs():
     assert shop_categories == {
         "weapons", "armor", "food", "materials", "tools", "general",
     }
-    assert len(city.entities) >= 60
+    assert len(city.entities) >= 160
+    assert len(city.city_buildings) >= 90
+    assert len(city.city_furniture) >= 450
+    assert sum(tile == FURNITURE for row in city.grid for tile in row) == len(city.city_furniture)
+    assert all(city.grid[entity.y][entity.x] in WALKABLE for entity in city.entities)
+    household_members = [
+        entity for entity in city.entities
+        if getattr(entity, "home_building_id", None) is not None
+    ]
+    assert len(household_members) >= 80
     assert all(
-        city.grid[entity.y][entity.x] == ROAD
-        for entity in city.entities
+        city.grid[entity.home_pos[1]][entity.home_pos[0]] == FLOOR
+        for entity in household_members
     )
 
 
@@ -193,6 +202,16 @@ def test_capital_population_assigns_daily_destinations_and_guard_routes():
     assert all(
         entity.home_pos != entity.work_pos
         for entity in merchants + residents_and_workers
+    )
+    assert all(
+        city.grid[y][x] in (FLOOR, ROAD)
+        for entity in merchants + residents_and_workers
+        for x, y in (entity.home_pos,)
+    )
+    assert all(
+        city.grid[y][x] == ROAD
+        for entity in merchants + residents_and_workers
+        for x, y in (entity.work_pos,)
     )
     assert all(
         city.grid[y][x] == ROAD
