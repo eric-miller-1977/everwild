@@ -1562,11 +1562,6 @@ class PixelGame:
 
     def run(self):
         pygame.init()
-        pygame.mouse.set_visible(False)
-        pygame.event.set_blocked((
-            pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN,
-            pygame.MOUSEBUTTONUP, pygame.MOUSEWHEEL,
-        ))
         self.font = pygame.font.Font(None, 28)
         self.small_font = pygame.font.Font(None, 21)
         self.tiny_font = pygame.font.Font(None, 17)
@@ -1574,6 +1569,11 @@ class PixelGame:
         self.bold_tiny_font.set_bold(True)
         self._setup_audio()
         self._set_display_mode()
+        pygame.mouse.set_visible(False)
+        pygame.event.set_blocked((
+            pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN,
+            pygame.MOUSEBUTTONUP, pygame.MOUSEWHEEL,
+        ))
         pygame.display.set_caption("Everwild — Pixel Client")
         clock = pygame.time.Clock()
         self.resize_viewport(*self.screen.get_size())
