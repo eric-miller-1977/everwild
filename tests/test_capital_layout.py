@@ -115,6 +115,7 @@ def test_generate_region_integrates_core_and_preserves_regional_exit():
     }
     for stall in MARKET_STALLS:
         merchant = merchants[stall.category]
+        assert stall.vendor_profession == merchant.profession
         assert (merchant.x, merchant.y) == (
             CORE_ORIGIN.x + stall.vendor_cell.x,
             CORE_ORIGIN.y + stall.vendor_cell.y,

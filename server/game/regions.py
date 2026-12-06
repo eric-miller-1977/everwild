@@ -222,6 +222,10 @@ def _populate_city(level):
         )),
     )
     for (job, role, category, names), stall in zip(merchants, MARKET_STALLS):
+        if stall.vendor_profession != job:
+            raise ValueError(
+                f"{stall.object_id} expects {stall.vendor_profession}, got {job}"
+            )
         vendor_pos = (
             CORE_ORIGIN.x + stall.vendor_cell.x,
             CORE_ORIGIN.y + stall.vendor_cell.y,

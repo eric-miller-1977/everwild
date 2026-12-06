@@ -75,7 +75,7 @@ class MarketStallSpec:
     sprite_key: str
     sign_key: str
     bounds: Rect
-    vendor_id: str
+    vendor_profession: str
     vendor_cell: Cell
     front_access_cell: Cell
 
@@ -115,18 +115,21 @@ BUILDINGS = (
 )
 
 _CATEGORIES = (
-    ("weapons", "sign_weapons"), ("armor", "sign_armor"),
-    ("food", "sign_food"), ("materials", "sign_materials"),
-    ("tools", "sign_tools"), ("general", "sign_general"),
+    ("weapons", "sign_weapons", "city_weapon_merchant"),
+    ("armor", "sign_armor", "city_armor_merchant"),
+    ("food", "sign_food", "city_food_merchant"),
+    ("materials", "sign_materials", "city_material_merchant"),
+    ("tools", "sign_tools", "city_tool_merchant"),
+    ("general", "sign_general", "city_general_merchant"),
 )
 MARKET_STALLS = tuple(
     MarketStallSpec(
         f"stall_{category}", category, f"stall_{category}", sign,
-        Rect(x, y, x + 2, y + 1), f"capital_{category}_merchant",
+        Rect(x, y, x + 2, y + 1), vendor_profession,
         # Vendor is behind the counter; service is through its open side.
         Cell(x + 1, y), Cell(x + 2, y + 1),
     )
-    for (category, sign), (x, y) in zip(
+    for (category, sign, vendor_profession), (x, y) in zip(
         _CATEGORIES,
         ((40, 20), (46, 20), (52, 20), (40, 33), (46, 33), (52, 33)),
     )
