@@ -133,7 +133,7 @@ class PixelGame:
         self.aim_angle: float | None = None
         self.last_angle = 0.0
         self.auto_attack = None
-        self.show_range = True
+        self.auto_attack_retry_at = 0.0
         self.chat: str | None = None
         self.request_seq = 0
         self.font = None
@@ -790,10 +790,11 @@ class PixelGame:
                 kind=entity.get("kind", "peaceful"),
                 attitude=entity.get("att", "neutral"),
                 owner=entity.get("owner"),
-                hp=int(entity.get("hp", 0)),
+                hp=int(entity.get("hp", 1)),
                 target_id=self._entity_target_id(entity),
             )
             for entity in state.get("entities", [])
+            if int(entity.get("hp", 1)) > 0
         ]
         visible = {
             (x, y) for x, y, _tile, status in cells if status == "visible"
@@ -1003,11 +1004,9 @@ class PixelGame:
         px, py = int(me.get("x", 0)), int(me.get("y", 0))
         targeting_state = self._build_targeting_state(state)
         player = targeting_state["player"]
-        ranged = game_is_ranged(player)
-
-        # Use the same perimeter cells as client_ui/logic.py. The original
-        # client does not paint every tile in the radius as a filled square.
-        if self.show_range and (self.aim_angle is None or ranged):
+        # Keep the weapon radius hidden during ordinary movement/combat.
+        # It is useful only while the player is manually aiming with Shift+F.
+        if self.aim_angle is not None:
             for tx, ty in game_reach_ring(targeting_state):
                 if not (x0 <= tx < x0 + view_w and y0 <= ty < y0 + view_h):
                     continue
@@ -1287,28 +1286,46 @@ class PixelGame:
             attack["next_attack_at"] = time.monotonic() + retry_after + 0.05
             return True
         self.auto_attack = None
+        # Avoid retrying a server-rejected target on every render frame.
+        self.auto_attack_retry_at = time.monotonic() + AUTO_ATTACK_INTERVAL
         return False
 
     def update_auto_attack(self, now=None):
-        """Repeat on the locked target while it remains alive, visible and hittable."""
-        attack = getattr(self, "auto_attack", None)
-        if attack is None:
-            return
+        """Automatically attack the nearest reachable hostile while combat is allowed."""
         now = time.monotonic() if now is None else float(now)
-        if (self.closed or self.ui.modal or self.chat is not None
+        state = self.state or {}
+        me = state.get("me", {})
+
+        # Automatic combat pauses for interfaces and explicit manual aiming.
+        if (self.closed or getattr(self.ui, "modal", None)
+                or self.chat is not None or self.aim_angle is not None
                 or self.pending_action is not None):
             self.auto_attack = None
             return
-        state = self.state or {}
-        me = state.get("me", {})
-        if (int(me.get("hp", 1)) <= 0
-                or me.get("weapon") != attack.get("weapon_id")):
+        if not me or int(me.get("hp", 1)) <= 0:
             self.auto_attack = None
+            return
+
+        attack = getattr(self, "auto_attack", None)
+        if attack is not None and me.get("weapon") != attack.get("weapon_id"):
+            self.auto_attack = None
+            attack = None
+
+        # No keypress is required: acquire a target as soon as a hostile is
+        # visible, in weapon reach and reachable by the weapon's attack path.
+        if attack is None:
+            if now < getattr(self, "auto_attack_retry_at", 0.0):
+                return
+            self._start_auto_attack(now=now)
             return
 
         angle = self._locked_target_angle(attack["target_id"])
         if angle is None:
+            # The current target died, moved out of reach, or became blocked.
+            # Immediately look for another eligible hostile instead of stopping
+            # automatic combat entirely.
             self.auto_attack = None
+            self._start_auto_attack(now=now)
             return
         if attack.get("pending_req_id") is not None or now < attack["next_attack_at"]:
             return
@@ -1437,7 +1454,6 @@ class PixelGame:
             # Ignore OS-generated repeated KEYDOWN events for an already-held key.
             return
 
-        self.cancel_auto_attack()
         previous_direction = self._held_move_direction()
         self.facing_angle = math.degrees(math.atan2(direction[1], direction[0])) % 360
         self.held_move_keys[key] = direction
@@ -1497,10 +1513,6 @@ class PixelGame:
         lower = char.lower()
         direction = self._direction(event)
 
-        if getattr(self, "auto_attack", None) is not None and key == pygame.K_ESCAPE:
-            self.cancel_auto_attack()
-            return
-
         if self.aim_angle is not None:
             if key in (pygame.K_ESCAPE, pygame.K_q, pygame.K_x) or lower == "x":
                 self.aim_angle = None
@@ -1549,21 +1561,14 @@ class PixelGame:
             self.ui.open_skills()
         elif lower == "m":
             self.ui.open_livestock()
-        elif key == pygame.K_f or lower in ("f", "а"):
-            if getattr(event, "mod", 0) & pygame.KMOD_SHIFT:
-                self.cancel_auto_attack()
-                self.aim_angle = self._nearest_target_angle()
-                if self.aim_angle is None:
-                    self.aim_angle = float(getattr(self, "last_angle", 0.0)) % 360
-            elif self.auto_attack is not None:
-                self.cancel_auto_attack()
-            else:
-                self._start_auto_attack()
+        elif ((key == pygame.K_f or lower in ("f", "а"))
+              and getattr(event, "mod", 0) & pygame.KMOD_SHIFT):
+            self.cancel_auto_attack()
+            self.aim_angle = self._nearest_target_angle()
+            if self.aim_angle is None:
+                self.aim_angle = float(getattr(self, "last_angle", 0.0)) % 360
         elif lower == "o":
             self.ui.open_journal()
-        elif lower == "v":
-            self.show_range = not self.show_range
-            self.ui.notify("Радиус атаки: " + ("включён" if self.show_range else "выключен"))
         elif lower == "g":
             self.pending_action = "tool"
         elif lower == "z":
