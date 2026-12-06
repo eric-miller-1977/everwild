@@ -1,22 +1,26 @@
 #!/usr/bin/env python3
-"""Experimental Pygame client for Everwild's v3 network protocol.
+"""Full-featured experimental Pygame client for Everwild's v3 protocol.
 
-This is an optional graphical client. The existing curses client remains the
-default and continues to use the same authoritative server and game rules.
+The original curses client remains available and unchanged. This client owns
+only input and presentation; movement, combat, crafting, AI and world state
+remain authoritative on the existing server.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import queue
 import socket
 import sys
 import threading
 import time
+from pathlib import Path
 
 import pygame
 
-from pixel_assets import make_sprite, TILE_COLORS
+from pixel_assets import make_sprite
+from pixel_ui import ITEMS, PixelUI
 
 PROTOCOL_VERSION = 3
 TILE_SIZE = 28
@@ -24,16 +28,23 @@ MAP_BG = (20, 25, 31)
 HUD_BG = (27, 31, 39)
 TEXT = (235, 231, 215)
 MUTED = (157, 166, 174)
+ACCENT = (232, 190, 104)
 TILE_NAMES = {
     0: "grass", 1: "tree", 2: "rock", 3: "cave", 4: "water",
     5: "house", 6: "door", 7: "road", 8: "floor",
     9: "stairs_down", 10: "stairs_up", 11: "dirt",
     12: "farmland", 13: "fence", 14: "fence_gate",
 }
+DIRECTION_KEYS = {
+    pygame.K_UP: (0, -1), pygame.K_DOWN: (0, 1),
+    pygame.K_LEFT: (-1, 0), pygame.K_RIGHT: (1, 0),
+    pygame.K_HOME: (-1, -1), pygame.K_PAGEUP: (1, -1),
+    pygame.K_END: (-1, 1), pygame.K_PAGEDOWN: (1, 1),
+}
 
 
 class Network:
-    """Small JSON-lines transport, independent from the curses UI."""
+    """Thread-safe JSON-lines socket with a single reader thread."""
 
     def __init__(self, host: str, port: int, name: str):
         self.sock = socket.create_connection((host, port), timeout=10)
@@ -47,19 +58,21 @@ class Network:
 
     def _reader(self):
         try:
-            stream = self.sock.makefile("r", encoding="utf-8")
-            for line in stream:
-                try:
-                    self.inbox.put(json.loads(line))
-                except json.JSONDecodeError:
-                    continue
-        except (OSError, UnicodeError):
+            with self.sock.makefile("r", encoding="utf-8") as stream:
+                for line in stream:
+                    try:
+                        packet = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if isinstance(packet, dict):
+                        self.inbox.put(packet)
+        except (OSError, UnicodeError, ValueError):
             pass
         finally:
             self.inbox.put({"t": "_closed"})
 
     def send(self, **message):
-        payload = (json.dumps(message, ensure_ascii=False) + "\n").encode()
+        payload = (json.dumps(message, ensure_ascii=False) + "\n").encode("utf-8")
         try:
             with self.lock:
                 if not self.closed:
@@ -76,7 +89,10 @@ class Network:
                 self.sock.shutdown(socket.SHUT_RDWR)
             except OSError:
                 pass
-            self.sock.close()
+            try:
+                self.sock.close()
+            except OSError:
+                pass
 
 
 class PixelGame:
@@ -85,13 +101,32 @@ class PixelGame:
         self.net = Network(host, port, name)
         self.welcome = None
         self.state = None
-        self.logs: list[str] = []
+        self.logs: list[str] = ["Добро пожаловать в Everwild!"]
         self.closed = False
+        self.protocol_error = None
         self.pending_action = None
+        self.aim_angle: float | None = None
+        self.last_angle = 0.0
+        self.show_range = True
+        self.chat: str | None = None
+        self.request_seq = 0
         self.font = None
         self.small_font = None
+        self.tiny_font = None
         self.sprites = {}
         self.screen = None
+        self.ui = PixelUI(self)
+
+    def send_action(self, kind: str, **payload):
+        """Send a server action with the same request/ack correlation as client.py."""
+        self.request_seq += 1
+        request_id = f"{self.name}:{self.request_seq}"
+        self.net.send(t=kind, req_id=request_id, **payload)
+        return request_id
+
+    def add_log(self, value):
+        self.logs.append(str(value))
+        self.logs = self.logs[-8:]
 
     def pump(self):
         while True:
@@ -102,25 +137,40 @@ class PixelGame:
             kind = packet.get("t")
             if kind == "welcome":
                 self.welcome = packet
-                if packet.get("version") != PROTOCOL_VERSION:
-                    self.logs.append(
-                        f"Protocol mismatch: server v{packet.get('version')}, "
-                        f"client v{PROTOCOL_VERSION}"
+                version = packet.get("version")
+                if version != PROTOCOL_VERSION:
+                    self.protocol_error = (
+                        f"Несовместимая версия протокола: сервер v{version}, "
+                        f"клиент поддерживает v{PROTOCOL_VERSION}."
                     )
+                    self.add_log(self.protocol_error)
                     self.closed = True
             elif kind == "state":
                 self.state = packet
-            elif kind in ("log", "info", "error", "result"):
-                lines = packet.get("lines") or [packet.get("text", "")]
-                self.logs.extend(str(line) for line in lines if line)
+                if packet.get("ack") is not None:
+                    pass
+            elif kind == "log":
+                for line in packet.get("lines") or []:
+                    self.add_log(line)
+                    self.ui.notify(line)
+            elif kind in ("info", "error", "result"):
+                message = packet.get("text", "")
+                if message:
+                    self.add_log(message)
+                    self.ui.notify(message)
             elif kind == "chat":
-                self.logs.append(f"<{packet.get('from', '?')}> {packet.get('text', '')}")
+                self.add_log(f'<{packet.get("from", "?")}> {packet.get("text", "")}')
+            elif kind == "entity":
+                self.ui.on_message(packet)
+            elif kind in ("livestock", "village", "dialog", "dialog_end", "shop"):
+                self.ui.on_message(packet)
             elif kind == "_closed":
                 self.closed = True
-        if time.monotonic() - self.net.last_ping >= 30:
+        now = time.monotonic()
+        if now - self.net.last_ping >= 30.0:
             self.net.send(t="ping")
-            self.net.last_ping = time.monotonic()
-        self.logs = self.logs[-5:]
+            self.net.last_ping = now
+        self.ui.update_entity_index()
 
     @staticmethod
     def _map_data(state):
@@ -129,22 +179,30 @@ class PixelGame:
         x0, y0 = int(view.get("x0", 0)), int(view.get("y0", 0))
         cells = []
         for row_index, row in enumerate(view.get("rows", [])):
+            wy = y0 + row_index
             for col_index, char in enumerate(row):
                 if char == " ":
                     continue
+                wx = x0 + col_index
                 visible = char.islower()
                 tile_id = ord(char.lower()) - ord("a")
                 if 0 <= tile_id <= 14:
-                    cells.append((x0 + col_index, y0 + row_index,
-                                  tile_id, visible))
+                    cells.append((wx, wy, tile_id, visible))
         return level, cells
 
     def _sprite(self, key):
         if key not in self.sprites:
+            sprite = make_sprite(key)
             self.sprites[key] = pygame.transform.scale(
-                make_sprite(key), (TILE_SIZE, TILE_SIZE)
+                sprite, (TILE_SIZE, TILE_SIZE)
             )
         return self.sprites[key]
+
+    def _cell_screen_pos(self, x, y, x0, y0, offset_x, offset_y):
+        return (
+            offset_x + (x - x0) * TILE_SIZE,
+            offset_y + (y - y0) * TILE_SIZE,
+        )
 
     def draw_map(self, surface, state):
         level, cells = self._map_data(state)
@@ -155,17 +213,14 @@ class PixelGame:
         view_w = max((len(row) for row in rows), default=1)
         view_h = max(1, len(rows))
         x0, y0 = int(view.get("x0", 0)), int(view.get("y0", 0))
-        map_w = view_w * TILE_SIZE
-        map_h = view_h * TILE_SIZE
+        map_w, map_h = view_w * TILE_SIZE, view_h * TILE_SIZE
         offset_x = max(0, (surface.get_width() - map_w) // 2)
         offset_y = 12
 
         surface.fill(MAP_BG)
         for wx, wy, tile_id, visible in cells:
-            px = offset_x + (wx - x0) * TILE_SIZE
-            py = offset_y + (wy - y0) * TILE_SIZE
-            sprite_key = TILE_NAMES.get(tile_id, "grass")
-            surface.blit(self._sprite(sprite_key), (px, py))
+            px, py = self._cell_screen_pos(wx, wy, x0, y0, offset_x, offset_y)
+            surface.blit(self._sprite(TILE_NAMES.get(tile_id, "grass")), (px, py))
             if not visible:
                 shade = pygame.Surface((TILE_SIZE, TILE_SIZE), pygame.SRCALPHA)
                 shade.fill((8, 12, 20, 145))
@@ -173,94 +228,327 @@ class PixelGame:
 
         for crop in state.get("crops", []):
             cx, cy = int(crop["x"]), int(crop["y"])
-            px = offset_x + (cx - x0) * TILE_SIZE
-            py = offset_y + (cy - y0) * TILE_SIZE
-            crop_key = "crop_mature" if crop.get("ready") else "crop_growing"
-            surface.blit(self._sprite(crop_key), (px, py))
+            px, py = self._cell_screen_pos(cx, cy, x0, y0, offset_x, offset_y)
+            key = "crop_mature" if crop.get("ready") else "crop_growing"
+            surface.blit(self._sprite(key), (px, py))
 
         for structure in level.get("structures", []):
             sx, sy = int(structure["x"]), int(structure["y"])
-            px = offset_x + (sx - x0) * TILE_SIZE
-            py = offset_y + (sy - y0) * TILE_SIZE
+            px, py = self._cell_screen_pos(sx, sy, x0, y0, offset_x, offset_y)
             surface.blit(self._sprite(str(structure.get("type", "workbench"))), (px, py))
 
         for entity in state.get("entities", []):
             ex, ey = int(entity["x"]), int(entity["y"])
-            px = offset_x + (ex - x0) * TILE_SIZE
-            py = offset_y + (ey - y0) * TILE_SIZE
-            key = "elder" if entity.get("elder") else f"entity_{entity.get('ch', '?')}"
+            px, py = self._cell_screen_pos(ex, ey, x0, y0, offset_x, offset_y)
+            char = str(entity.get("ch", "?"))
+            key = "elder" if entity.get("elder") else f"entity_{char}"
             surface.blit(self._sprite(key), (px, py))
 
         for other in state.get("players", []):
             ox, oy = int(other["x"]), int(other["y"])
-            px = offset_x + (ox - x0) * TILE_SIZE
-            py = offset_y + (oy - y0) * TILE_SIZE
+            px, py = self._cell_screen_pos(ox, oy, x0, y0, offset_x, offset_y)
             surface.blit(self._sprite("player"), (px, py))
 
         if x0 <= player_x < x0 + view_w and y0 <= player_y < y0 + view_h:
-            px = offset_x + (player_x - x0) * TILE_SIZE
-            py = offset_y + (player_y - y0) * TILE_SIZE
+            px, py = self._cell_screen_pos(player_x, player_y, x0, y0, offset_x, offset_y)
             surface.blit(self._sprite("player"), (px, py))
 
+        self._draw_world_overlays(
+            surface, state, x0, y0, offset_x, offset_y, view_w, view_h,
+        )
+        phase = (state.get("day") or {}).get("phase", "day")
+        if phase in ("dusk", "night", "dawn"):
+            alpha = {"dusk": 28, "night": 72, "dawn": 42}[phase]
+            shade = pygame.Surface((map_w, map_h), pygame.SRCALPHA)
+            shade.fill((13, 20, 42, alpha))
+            surface.blit(shade, (offset_x, offset_y))
         return offset_y + map_h
 
-    def draw_hud(self, surface, map_bottom, state):
-        h = surface.get_height()
-        pygame.draw.rect(surface, HUD_BG, (0, map_bottom + 10, surface.get_width(), h - map_bottom))
-        me = state.get("me", {})
-        hp, maxhp = int(me.get("hp", 0)), max(1, int(me.get("maxhp", 1)))
-        title = f"{me.get('name', self.name)}   HP {hp}/{maxhp}   Lv {me.get('level', 1)}   Gold {me.get('gold', 0)}"
-        surface.blit(self.font.render(title, True, TEXT), (18, map_bottom + 18))
-        controls = "WASD/Arrows: move   Shift+direction: attack   T: interact   G: tool   Z: farm   P: potion   R: respawn   Q: quit"
-        surface.blit(self.small_font.render(controls, True, MUTED), (18, map_bottom + 48))
-        for i, line in enumerate(self.logs[-2:]):
-            surface.blit(self.small_font.render(line[:150], True, TEXT),
-                         (18, map_bottom + 68 + i * 18))
+    def _weapon_range(self, me):
+        item = ITEMS.get(me.get("weapon"), {})
+        return max(1, int(item.get("range", 1)))
 
-    def handle_key(self, key, mods):
-        directions = {
-            pygame.K_UP: (0, -1), pygame.K_w: (0, -1),
-            pygame.K_DOWN: (0, 1), pygame.K_s: (0, 1),
-            pygame.K_LEFT: (-1, 0), pygame.K_a: (-1, 0),
-            pygame.K_RIGHT: (1, 0), pygame.K_d: (1, 0),
-            pygame.K_HOME: (-1, -1), pygame.K_PAGEUP: (1, -1),
-            pygame.K_END: (-1, 1), pygame.K_PAGEDOWN: (1, 1),
+    def _draw_world_overlays(self, surface, state, x0, y0, offset_x, offset_y, view_w, view_h):
+        me = state.get("me", {})
+        px, py = int(me.get("x", 0)), int(me.get("y", 0))
+        reach = self._weapon_range(me)
+        player_center = (
+            offset_x + (px - x0) * TILE_SIZE + TILE_SIZE // 2,
+            offset_y + (py - y0) * TILE_SIZE + TILE_SIZE // 2,
+        )
+        if self.show_range and self.aim_angle is None:
+            for dy in range(-reach, reach + 1):
+                for dx in range(-reach, reach + 1):
+                    if max(abs(dx), abs(dy)) > reach or (dx == 0 and dy == 0):
+                        continue
+                    tx, ty = px + dx, py + dy
+                    if not (x0 <= tx < x0 + view_w and y0 <= ty < y0 + view_h):
+                        continue
+                    rect = pygame.Rect(
+                        offset_x + (tx - x0) * TILE_SIZE + 3,
+                        offset_y + (ty - y0) * TILE_SIZE + 3,
+                        TILE_SIZE - 6, TILE_SIZE - 6,
+                    )
+                    pygame.draw.rect(surface, (106, 156, 205), rect, 1, border_radius=4)
+
+        if self.aim_angle is not None:
+            radians = math.radians(self.aim_angle)
+            end = (
+                player_center[0] + math.cos(radians) * reach * TILE_SIZE,
+                player_center[1] + math.sin(radians) * reach * TILE_SIZE,
+            )
+            pygame.draw.line(surface, (255, 213, 103), player_center, end, 3)
+            pygame.draw.circle(surface, (255, 213, 103), player_center, 6, 2)
+            pygame.draw.circle(surface, (255, 213, 103),
+                               (int(end[0]), int(end[1])), 5, 2)
+
+        if self.pending_action:
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    if dx == 0 and dy == 0:
+                        continue
+                    tx, ty = px + dx, py + dy
+                    if x0 <= tx < x0 + view_w and y0 <= ty < y0 + view_h:
+                        rect = pygame.Rect(
+                            offset_x + (tx - x0) * TILE_SIZE + 2,
+                            offset_y + (ty - y0) * TILE_SIZE + 2,
+                            TILE_SIZE - 4, TILE_SIZE - 4,
+                        )
+                        pygame.draw.rect(surface, ACCENT, rect, 2, border_radius=4)
+
+    def draw_hud(self, surface, map_bottom, state):
+        h, w = surface.get_height(), surface.get_width()
+        hud_y = min(map_bottom + 10, h - 132)
+        hud_h = max(132, h - hud_y)
+        pygame.draw.rect(surface, HUD_BG, (0, hud_y, w, hud_h))
+        pygame.draw.line(surface, (74, 87, 101), (0, hud_y), (w, hud_y), 2)
+
+        me = state.get("me", {})
+        hp, maxhp = max(0, int(me.get("hp", 0))), max(1, int(me.get("maxhp", 1)))
+        level = int(me.get("level", 1))
+        xp, xp_next = int(me.get("xp", 0)), max(1, int(me.get("xp_next", 20)))
+        day = state.get("day") or {}
+        phase = day.get("phase", "day")
+        phase_names = {"day": "День", "dusk": "Сумерки", "night": "Ночь", "dawn": "Рассвет"}
+        title = (
+            f"{me.get('name', self.name)}   HP {hp}/{maxhp}   "
+            f"Уровень {level}   Опыт {xp}/{xp_next}   "
+            f"Золото {me.get('gold', 0)}   День {day.get('number', 1)} · {phase_names.get(phase, phase)}"
+        )
+        surface.blit(self.font.render(title, True, TEXT), (18, hud_y + 10))
+        bar_rect = pygame.Rect(18, hud_y + 42, min(260, w // 3), 13)
+        pygame.draw.rect(surface, (58, 65, 73), bar_rect, border_radius=6)
+        hp_rect = bar_rect.copy()
+        hp_rect.width = int(bar_rect.width * hp / maxhp)
+        pygame.draw.rect(surface, (181, 78, 74), hp_rect, border_radius=6)
+
+        quest = me.get("quest") or {}
+        story = me.get("story_quest") or {}
+        quest_text = ""
+        if quest:
+            quest_text = f"Задание: {quest.get('text', quest.get('id', ''))} · {quest.get('progress', 0)}/{quest.get('target', 0)}"
+        elif story:
+            quest_text = f"Сюжет: {story.get('text', story.get('stage', ''))}"
+        surface.blit(self.small_font.render(quest_text or "Нет активного задания", True, MUTED),
+                     (300, hud_y + 40))
+        controls = (
+            "WASD/HJKL: ход · Shift+направление: атака · T: взаимодействие · "
+            "F: прицел · V: радиус · I: рюкзак · C: ремесло · B: навыки · M: ферма"
+        )
+        surface.blit(self.tiny_font.render(controls, True, MUTED), (18, hud_y + 68))
+        controls2 = (
+            "G/Z/N + направление: инструмент/посев/удобрение · P/E: зелье/мясо · "
+            "Enter: чат · .: ждать · Space: пауза недоступна на сервере · Q: выход"
+        )
+        surface.blit(self.tiny_font.render(controls2, True, MUTED), (18, hud_y + 88))
+        for i, line in enumerate(self.logs[-2:]):
+            surface.blit(self.tiny_font.render(line[:180], True, TEXT),
+                         (18, hud_y + 108 + i * 16))
+
+    def _direction(self, event):
+        if event.key in DIRECTION_KEYS:
+            return DIRECTION_KEYS[event.key]
+        char = (event.unicode or "").lower()
+        mapping = {
+            "w": (0, -1), "k": (0, -1), "ц": (0, -1),
+            "s": (0, 1), "j": (0, 1), "ы": (0, 1),
+            "a": (-1, 0), "h": (-1, 0), "ф": (-1, 0),
+            "d": (1, 0), "l": (1, 0), "в": (1, 0),
+            "y": (-1, -1), "й": (-1, -1),
+            "u": (1, -1), "у": (1, -1),
+            "b": (-1, 1), "я": (-1, 1),
+            "n": (1, 1), "с": (1, 1),
         }
-        if key in directions:
-            dx, dy = directions[key]
-            if self.pending_action:
-                self.net.send(t=self.pending_action, dx=dx, dy=dy)
+        return mapping.get(char)
+
+    def _nearest_target_angle(self):
+        state = self.state or {}
+        me = state.get("me", {})
+        px, py = int(me.get("x", 0)), int(me.get("y", 0))
+        reach = self._weapon_range(me)
+        candidates = []
+        for entity in state.get("entities", []):
+            if entity.get("att") != "hostile" and entity.get("kind") != "enemy":
+                continue
+            dx, dy = int(entity.get("x", 0)) - px, int(entity.get("y", 0)) - py
+            distance = max(abs(dx), abs(dy))
+            if distance == 0 or distance > reach:
+                continue
+            angle = math.degrees(math.atan2(dy, dx)) % 360
+            candidates.append((distance, angle))
+        if not candidates:
+            return self.last_angle
+        _, angle = min(candidates, key=lambda item: item[0])
+        weapon = ITEMS.get(me.get("weapon"), {})
+        if not weapon.get("ammo"):
+            angle = round(angle / 45.0) * 45.0 % 360
+        return angle
+
+    def _fire(self):
+        if self.aim_angle is None:
+            return
+        self.last_angle = self.aim_angle
+        self.net.send(t="attack", angle=round(self.aim_angle, 2))
+        self.aim_angle = None
+
+    def _open_chat(self):
+        self.chat = ""
+        try:
+            pygame.key.start_text_input()
+        except pygame.error:
+            pass
+
+    def _close_chat(self):
+        self.chat = None
+        try:
+            pygame.key.stop_text_input()
+        except pygame.error:
+            pass
+
+    def handle_key(self, event):
+        if self.ui.modal:
+            self.ui.handle_key(event)
+            return
+        if self.chat is not None:
+            if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                if self.chat.strip():
+                    self.net.send(t="chat", text=self.chat[:200])
+                self._close_chat()
+            elif event.key == pygame.K_ESCAPE:
+                self._close_chat()
+            elif event.key == pygame.K_BACKSPACE:
+                self.chat = self.chat[:-1]
+            return
+
+        key, char = event.key, event.unicode or ""
+        lower = char.lower()
+        direction = self._direction(event)
+
+        if self.aim_angle is not None:
+            if key in (pygame.K_ESCAPE, pygame.K_q, pygame.K_x) or lower == "x":
+                self.aim_angle = None
+            elif key in (pygame.K_LEFT, pygame.K_a) or lower in ("a", "ф"):
+                self.aim_angle = (self.aim_angle - 15) % 360
+            elif key in (pygame.K_RIGHT, pygame.K_d) or lower in ("d", "в"):
+                self.aim_angle = (self.aim_angle + 15) % 360
+            elif key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE, pygame.K_f) or lower == "f":
+                self._fire()
+            return
+
+        if self.pending_action:
+            if key == pygame.K_ESCAPE:
                 self.pending_action = None
-            elif mods & pygame.KMOD_SHIFT:
+            elif direction:
+                action, self.pending_action = self.pending_action, None
+                dx, dy = direction
+                self.net.send(t=action, dx=dx, dy=dy)
+            return
+
+        if direction:
+            dx, dy = direction
+            if event.mod & pygame.KMOD_SHIFT:
                 self.net.send(t="attack", dx=dx, dy=dy)
             else:
                 self.net.send(t="move", dx=dx, dy=dy)
-        elif key == pygame.K_PERIOD:
+        elif key == pygame.K_PERIOD or char == ".":
             self.net.send(t="wait")
-        elif key == pygame.K_t:
-            self.net.send(t="interact", index=0)
-        elif key == pygame.K_g:
-            self.pending_action = "tool"
-        elif key == pygame.K_z:
-            self.pending_action = "farm"
-        elif key == pygame.K_n:
-            self.pending_action = "fertilize"
-        elif key == pygame.K_p:
+        elif lower == "t":
+            self.ui.open_interaction()
+        elif lower == "p":
             self.net.send(t="use", item="potion")
-        elif key == pygame.K_e:
+        elif lower == "e":
             self.net.send(t="use", item="meat")
-        elif key == pygame.K_r:
+        elif lower == "r":
             self.net.send(t="respawn")
-        elif key == pygame.K_ESCAPE:
-            self.pending_action = None
+        elif lower == "i":
+            self.ui.open_inventory()
+        elif lower == "c":
+            self.ui.open_crafting()
+        elif lower == "b":
+            self.ui.open_skills()
+        elif lower == "m":
+            self.ui.open_livestock()
+        elif lower == "f":
+            self.aim_angle = self._nearest_target_angle()
+        elif lower == "v":
+            self.show_range = not self.show_range
+            self.ui.notify("Радиус атаки: " + ("включён" if self.show_range else "выключен"))
+        elif lower == "g":
+            self.pending_action = "tool"
+        elif lower == "z":
+            self.pending_action = "farm"
+        elif lower == "n":
+            self.pending_action = "fertilize"
+        elif key == pygame.K_SPACE:
+            self.ui.notify("В сетевой игре паузу может устанавливать только сервер.")
+        elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            self._open_chat()
+        elif key == pygame.K_q:
+            self.closed = True
+
+    def resize_viewport(self, width: int, height: int):
+        """Keep the server's transmitted tile window sized to the Pygame viewport."""
+        visible_w = max(1, width // TILE_SIZE)
+        visible_h = max(1, (height - 155) // TILE_SIZE)
+        half_w = max(5, min(40, (visible_w - 1) // 2))
+        half_h = max(5, min(40, (visible_h - 1) // 2))
+        self.net.send(t="resize", half_w=half_w, half_h=half_h)
+
+    def draw(self):
+        if not self.state or not self.welcome:
+            self.screen.fill(MAP_BG)
+            message = self.font.render("Подключение к игровому серверу…", True, TEXT)
+            self.screen.blit(message, (30, 30))
+            for i, line in enumerate(self.logs[-6:]):
+                self.screen.blit(self.small_font.render(line, True, MUTED),
+                                 (30, 76 + i * 24))
+        else:
+            map_bottom = self.draw_map(self.screen, self.state)
+            self.draw_hud(self.screen, map_bottom, self.state)
+        if self.chat is not None:
+            h = self.screen.get_height()
+            pygame.draw.rect(self.screen, HUD_BG, (0, h - 40, self.screen.get_width(), 40))
+            prompt = self.font.render("> " + self.chat + "▏", True, TEXT)
+            self.screen.blit(prompt, (16, h - 34))
+        if self.pending_action:
+            hint = f"Выбери направление для {self.pending_action.upper()} · Esc отмена"
+            rendered = self.small_font.render(hint, True, ACCENT)
+            self.screen.blit(rendered, (18, 8))
+        if self.aim_angle is not None:
+            hint = "Прицел · ←/→ повернуть · Enter/F выстрелить · Esc отмена"
+            rendered = self.small_font.render(hint, True, ACCENT)
+            self.screen.blit(rendered, (18, 8))
+        self.ui.draw(self.screen)
 
     def run(self):
         pygame.init()
         self.font = pygame.font.Font(None, 28)
-        self.small_font = pygame.font.Font(None, 20)
+        self.small_font = pygame.font.Font(None, 21)
+        self.tiny_font = pygame.font.Font(None, 17)
         self.screen = pygame.display.set_mode((1280, 820), pygame.RESIZABLE)
-        pygame.display.set_caption("Everwild — Pixel Client (experimental)")
+        pygame.display.set_caption("Everwild — Pixel Client")
         clock = pygame.time.Clock()
+        self.resize_viewport(*self.screen.get_size())
         try:
             while not self.closed:
                 self.pump()
@@ -269,32 +557,24 @@ class PixelGame:
                         self.closed = True
                     elif event.type == pygame.VIDEORESIZE:
                         self.screen = pygame.display.set_mode(event.size, pygame.RESIZABLE)
+                        self.resize_viewport(*event.size)
+                    elif event.type == pygame.MOUSEBUTTONDOWN or event.type == pygame.MOUSEWHEEL:
+                        self.ui.handle_mouse(event)
+                    elif event.type == pygame.TEXTINPUT and self.chat is not None:
+                        remaining = max(0, 200 - len(self.chat))
+                        self.chat += event.text[:remaining]
                     elif event.type == pygame.KEYDOWN:
-                        if event.key == pygame.K_q:
-                            self.closed = True
-                        else:
-                            self.handle_key(event.key, event.mod)
-                if self.state:
-                    bottom = self.draw_map(self.screen, self.state)
-                    self.draw_hud(self.screen, bottom, self.state)
-                else:
-                    self.screen.fill(MAP_BG)
-                    message = "Connecting to Everwild server..."
-                    self.screen.blit(self.font.render(message, True, TEXT), (30, 30))
-                    for i, line in enumerate(self.logs[-5:]):
-                        self.screen.blit(self.small_font.render(line, True, MUTED), (30, 70 + i * 22))
-                if self.pending_action:
-                    hint = f"Choose direction for {self.pending_action.upper()} (Esc to cancel)"
-                    self.screen.blit(self.small_font.render(hint, True, (255, 220, 120)), (18, 8))
+                        self.handle_key(event)
+                self.draw()
                 pygame.display.flip()
-                clock.tick(30)
+                clock.tick(60)
         finally:
             self.net.close()
             pygame.quit()
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Experimental Pygame client for Everwild")
+    parser = argparse.ArgumentParser(description="Everwild Pygame pixel client")
     parser.add_argument("host", nargs="?", default="127.0.0.1")
     parser.add_argument("port", nargs="?", type=int, default=7777)
     parser.add_argument("--name", default=None)
