@@ -929,6 +929,7 @@ class GameServer:
                     't': 'dialog', 'kind': 'trader', 'name': target.name,
                     'specialty': getattr(target, 'profession_name', None),
                     'shop_category': getattr(target, 'shop_category', None) or 'general',
+                    'npc_id': self.entity_target_id(s.level, target),
                 })
             else:
                 task = getattr(target, 'current_task', None) or 'отдыхает'
