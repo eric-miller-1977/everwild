@@ -852,9 +852,8 @@ class PixelUI:
             surface, "Статистика" if tab == "stats" else "Задания",
             rect.x + 16, rect.y + 12, color=ACCENT, font=self.game.font,
         )
-        self._text(surface, "Tab: панель · 1/2: вкладка · Esc: закрыть",
-                   rect.x + 16, rect.y + 14, color=MUTED,
-                   max_width=rect.width - 32)
+        self._text(surface, "Tab/Esc",
+                   rect.right - 76, rect.y + 18, color=MUTED)
         tab_y = rect.y + 44
         tab_w = (rect.width - 42) // 2
         self._draw_control(
