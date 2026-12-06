@@ -63,6 +63,25 @@ def test_new_player_receives_only_the_normal_starting_inventory():
     assert player.inventory.count("bow") == 0
     assert player.inventory.count("hatchet") == 0
 
+def test_creative_mode_grants_all_catalog_items_and_refills_on_reconnect():
+    game = server_module.GameServer(tick=0.01, creative=True)
+    player_session = game.join("CreativeTester", FakeWriter(), 10, 8)
+    player = player_session.player
+
+    for item_id in server_module.ITEMS:
+        assert player.inventory.count(item_id) == server_module.CREATIVE_ITEM_COUNT
+
+    player.inventory.remove("wood", 100)
+    player.inventory.set("gold", server_module.CREATIVE_ITEM_COUNT + 1)
+    game.leave(player_session)
+
+    restored = game.join("CreativeTester", FakeWriter(), 10, 8)
+    for item_id in server_module.ITEMS:
+        expected = (server_module.CREATIVE_ITEM_COUNT + 1
+                    if item_id == "gold" else server_module.CREATIVE_ITEM_COUNT)
+        assert restored.player.inventory.count(item_id) == expected
+
+
 def test_player_view_keeps_personal_state_separate(game):
     shared_log = game.shared["log"]
     view_a = server_module.PlayerView(game.shared, player="A", log=[])

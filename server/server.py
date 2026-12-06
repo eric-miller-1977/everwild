@@ -2,7 +2,7 @@
 """Сетевой сервер игры.
 
 Запуск: python3 server.py [--game-dir ПАПКА] [--host 0.0.0.0] [--port 7777]
-                          [--seed N] [--tick 0.6]
+                          [--seed N] [--tick 0.6] [--creative]
 
 Сервер хранит единый мир и всю игровую логику; клиенты только отправляют
 команды и рисуют присланное состояние. Протокол — JSON, одно сообщение на строку
@@ -83,6 +83,9 @@ MAX_LINE = 64 * 1024
 MAX_NAME = 20
 MAX_HALF_W, MAX_HALF_H = 40, 40
 RESPAWN_SECONDS = 5.0
+
+# Тестовый инвентарь творческого режима: количество каждого предмета.
+CREATIVE_ITEM_COUNT = 999
 
 # Минимальная пауза между действиями одного игрока (сек).
 COOLDOWN = {'move': 0.12, 'attack': 0.45, 'tool': 0.3, 'farm': 0.3,
@@ -275,9 +278,11 @@ class Session:
 
 
 class GameServer:
-    def __init__(self, tick=0.6, profile=False, profile_interval=60.0):
+    def __init__(self, tick=0.6, profile=False, profile_interval=60.0,
+                 creative=False):
         self.tick_seconds = tick
         self.profiler = (ServerProfiler(profile_interval) if profile else None)
+        self.creative = bool(creative)
         self.shared = new_game()
         # В общем состоянии «игрок» нужен только как заглушка для старых функций
         # (village_sim и др.). Убираем его за пределы карты.
@@ -325,6 +330,14 @@ class GameServer:
         return vis
 
     # ---------- Подключение ----------
+    @staticmethod
+    def _grant_creative_inventory(player):
+        """Ensure the player has every catalog item for crafting tests."""
+        inventory = player.inventory
+        for item_id in ITEMS:
+            if inventory.count(item_id) < CREATIVE_ITEM_COUNT:
+                inventory.set(item_id, CREATIVE_ITEM_COUNT)
+
     def join(self, name, writer, half_w, half_h):
         sid = self.next_id
         self.next_id += 1
@@ -335,6 +348,8 @@ class GameServer:
         else:
             player, lvl, ret = Player(*self.world.player_start), self.world, None
             seen = {}
+        if self.creative:
+            self._grant_creative_inventory(player)
         view = PlayerView(self.shared, player=player, current=lvl,
                           overworld_return=ret, mode=MODE_EXPLORE,
                           combat_turn=0, calm_turns=0, log=[])
@@ -1398,6 +1413,8 @@ def main():
                     help='периодически выводить метрики производительности')
     ap.add_argument('--profile-interval', type=float, default=60.0,
                     help='интервал сводки профилирования в секундах')
+    ap.add_argument('--creative', action='store_true',
+                    help='выдать каждому игроку все предметы по 999 шт. для тестирования')
     ap.add_argument('--game-dir', default=GAME_DIR, help='папка с файлами игры')
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(message)s')
@@ -1411,7 +1428,10 @@ def main():
     RNG.seed(seed)
     log.info('Seed мира: %s', seed)
     game = GameServer(tick=args.tick, profile=args.profile,
-                      profile_interval=args.profile_interval)
+                      profile_interval=args.profile_interval,
+                      creative=args.creative)
+    if args.creative:
+        log.info('Творческий режим включён: каждому игроку выдан полный набор предметов.')
     if args.profile:
         log.info('Профилирование включено (интервал %.1f с).', args.profile_interval)
     try:
