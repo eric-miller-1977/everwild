@@ -124,6 +124,8 @@ class PixelGame:
         self.tiny_font = None
         self.sprites = {}
         self.screen = None
+        self._targeting_source = None
+        self._targeting_cache = None
         self.ui = PixelUI(self)
 
     def send_action(self, kind: str, **payload):
@@ -268,17 +270,22 @@ class PixelGame:
             surface, state, x0, y0, offset_x, offset_y,
         )
 
-        tile_lookup = {(wx, wy): tile_id for wx, wy, tile_id, _visible in cells}
-        self._draw_world_overlays(
-            surface, state, x0, y0, offset_x, offset_y, view_w, view_h,
-            tile_lookup,
-        )
         phase = (state.get("day") or {}).get("phase", "day")
         if phase in ("dusk", "night", "dawn"):
             alpha = {"dusk": 28, "night": 72, "dawn": 42}[phase]
             shade = pygame.Surface((map_w, map_h), pygame.SRCALPHA)
             shade.fill((13, 20, 42, alpha))
             surface.blit(shade, (offset_x, offset_y))
+
+        # Keep gameplay overlays crisp at night, as the original renderer does.
+        self._draw_entity_health_bars(
+            surface, state, x0, y0, offset_x, offset_y,
+        )
+        tile_lookup = {(wx, wy): tile_id for wx, wy, tile_id, _visible in cells}
+        self._draw_world_overlays(
+            surface, state, x0, y0, offset_x, offset_y, view_w, view_h,
+            tile_lookup,
+        )
         return offset_y + map_h
 
     def _weapon_range(self, me):
@@ -286,8 +293,11 @@ class PixelGame:
         return max(1, int(item.get("range", 1)))
 
     def _build_targeting_state(self, state=None):
-        """Adapt the network snapshot to the original client's targeting API."""
+        """Adapt and cache a network snapshot for the original targeting API."""
         state = state or self.state or {}
+        if getattr(self, "_targeting_source", None) is state:
+            return self._targeting_cache
+
         level_data = state.get("level", {})
         width = max(1, int(level_data.get("w", 1)))
         height = max(1, int(level_data.get("h", 1)))
@@ -316,8 +326,15 @@ class PixelGame:
             )
             for entity in state.get("entities", [])
         ]
-        level = SimpleNamespace(grid=grid, entities=entities)
-        return {"player": player, "current": level}
+        visible = {
+            (x, y) for x, y, _tile, is_visible in cells if is_visible
+        }
+        level = SimpleNamespace(
+            grid=grid, entities=entities, visible=visible,
+        )
+        self._targeting_cache = {"player": player, "current": level}
+        self._targeting_source = state
+        return self._targeting_cache
 
     def _aim_preview(self, state=None):
         """Return the original client's affected cells, target and weapon mode."""
@@ -359,10 +376,7 @@ class PixelGame:
         }
         player = state.get("me", {})
         player_pos = (int(player.get("x", -1)), int(player.get("y", -1)))
-        visible = {
-            (x, y) for x, y, _tile, is_visible in self._map_data(state)[1]
-            if is_visible
-        }
+        visible = self._build_targeting_state(state)["current"].visible
 
         for entity in entities:
             if not self._should_draw_entity_hp(entity, target):
