@@ -14,8 +14,8 @@ from config import (  # noqa: E402
 from regions import REGIONS, _make_city_terrain, generate_region  # noqa: E402
 import capital_layout  # noqa: E402
 from capital_layout import (  # noqa: E402
-    CORE_BUILDING_CLEARANCE, CORE_ORIGIN, CORE_SIZE, MARKET_STALLS,
-    build_capital_core, validate_capital_layout,
+    CAPITAL_START, CORE_BUILDING_CLEARANCE, CORE_ORIGIN, CORE_SIZE,
+    MARKET_STALLS, build_capital_core, validate_capital_layout,
 )
 
 
@@ -138,7 +138,10 @@ def test_generate_region_integrates_core_and_preserves_regional_exit():
     assert capital.grid[gate_y][gate_x - 9] == ROAD
     assert capital.grid[118][118] == ROAD
     assert capital.grid[gate_y][gate_x] == REGION_GATE
-    assert capital.player_start == REGIONS["capital"]["entry"]
+    assert capital.player_start == (
+        CORE_ORIGIN.x + CAPITAL_START.x,
+        CORE_ORIGIN.y + CAPITAL_START.y,
+    )
     assert capital.exits == {
         REGIONS["capital"]["gate"]: (
             "heartlands", REGIONS["capital"]["home_entry"],
