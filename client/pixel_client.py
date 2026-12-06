@@ -1508,7 +1508,7 @@ class PixelGame:
             self.ui.side_panel = None
             return
 
-        key, char = normalize_pygame_event(event, pygame.key.key_code)
+        key, char = normalize_pygame_event(event)
         lower = char.lower()
         direction = self._direction(
             event, include_diagonals=self.pending_action is not None,

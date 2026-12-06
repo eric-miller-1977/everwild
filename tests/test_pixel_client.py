@@ -16,7 +16,26 @@ if str(CLIENT_DIR) not in sys.path:
 
 from pixel_client import PixelGame, TILE_SIZE
 from pixel_ui import PixelUI
-from keymap import pygame_hud_controls
+from keymap import normalize_pygame_event, pygame_hud_controls
+
+
+@pytest.mark.parametrize(
+    ("raw_char", "expected_char"),
+    [
+        ("н", "y"), ("Н", "Y"),
+        ("г", "u"), ("А", "F"), ("Ф", "A"),
+        ("ё", "`"),
+    ],
+)
+def test_pygame_key_normalization_uses_sdl_ascii_codes_without_init(
+    raw_char, expected_char,
+):
+    event = SimpleNamespace(unicode=raw_char, key=pygame.K_UNKNOWN)
+
+    key, char = normalize_pygame_event(event)
+
+    assert key == ord(expected_char.lower())
+    assert char == expected_char
 
 
 def test_pixel_map_decoder_preserves_coordinates_and_fog_state():
