@@ -1507,6 +1507,9 @@ class PixelGame:
                 self.aim_angle = float(getattr(self, "last_angle", 0.0)) % 360
         elif lower == HOTKEYS["journal"].lower():
             self.ui.open_journal()
+        elif (key == pygame.K_F3
+              and (getattr(self, "welcome", None) or {}).get("creative")):
+            self.ui.open_teleport()
         elif lower == "g":
             self.pending_action = "tool"
         elif lower == "z":
