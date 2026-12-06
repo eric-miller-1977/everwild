@@ -157,3 +157,12 @@ def test_dialogue_reload_environment_flag_bypasses_cache(tmp_path, monkeypatch):
     path.write_text(json.dumps(payload), encoding="utf-8")
     assert dialogue_engine.load_dialogue("live")["nodes"]["greeting"]["text"] == "second"
     dialogue_engine.load_dialogue.cache_clear()
+
+
+
+def test_city_dialogues_are_available_for_guards_officials_and_craftsmen():
+    for dialogue_id in ("city_guard", "city_official", "city_craftsman"):
+        node = start(dialogue_id)
+        assert node["node"] == "greeting"
+        assert node["text"]
+        assert node["choices"]
