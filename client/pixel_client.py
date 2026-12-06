@@ -429,9 +429,10 @@ class PixelGame:
                 )
 
         if self.aim_angle is not None:
-            aim_cells, target, ranged = game_aim_preview(
+            aim_cells, target = game_aim_preview(
                 targeting_state, self.aim_angle,
             )
+            ranged = game_is_ranged(player)
             # The original preview highlights the actual affected cells:
             # a ray that ends at its first hit for ranged weapons, or the
             # melee sector for close combat. No full-range line is drawn.
