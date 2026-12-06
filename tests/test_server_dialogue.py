@@ -91,13 +91,42 @@ def test_server_ends_dialogue_and_clears_session_state():
     assert session.dialogue_node is None
 
 
-def test_server_closes_dialogue_if_npc_is_no_longer_nearby():
+def test_server_continues_dialogue_if_npc_moves_after_conversation_starts():
+    game, session, guard = make_dialogue_session()
+    guard.profession = "guard"
+    game.start_npc_dialogue(session, guard, "guard")
+
+    # Village NPCs keep following their schedules while the dialogue is open.
+    # Moving out of interaction range must not discard the first response.
+    guard.x += 3
+    game.act_dialogue(session, {"choice": "duty"})
+
+    packet = session.writer.messages[-1]
+    assert packet["t"] == "dialog"
+    assert packet["dialogue_id"] == "guard"
+    assert packet["node"] == "duty"
+    assert session.dialogue_npc is guard
+    assert session.dialogue_node == "duty"
+
+
+@pytest.mark.parametrize("failure", ["dead", "removed"])
+def test_server_ends_dialogue_if_npc_dies_or_leaves_level(failure):
     game, session, elder = make_dialogue_session()
     game.start_npc_dialogue(session, elder, "elder")
-    elder.x += 3
+
+    if failure == "dead":
+        elder.hp = 0
+    else:
+        session.level.entities.remove(elder)
+
     game.act_dialogue(session, {"choice": "village"})
-    assert session.writer.messages[-1]["t"] == "dialog_end"
+
+    assert session.writer.messages[-1] == {
+        "t": "dialog_end", "reason": "conversation_unavailable",
+    }
     assert session.dialogue_npc is None
+    assert session.dialogue_id is None
+    assert session.dialogue_node is None
 
 def test_elder_offers_and_accepts_caravan_story_quest():
     game, session, elder = make_dialogue_session()
