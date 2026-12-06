@@ -82,6 +82,63 @@ def test_creative_mode_grants_all_catalog_items_and_refills_on_reconnect():
         assert restored.player.inventory.count(item_id) == expected
 
 
+def test_teleport_is_rejected_outside_creative_mode(game, session):
+    original_level = session.level
+    original_position = (session.player.x, session.player.y)
+
+    game.act_teleport(session, {"region": "capital"})
+
+    assert session.level is original_level
+    assert (session.player.x, session.player.y) == original_position
+    assert "creative" in session.view["log"][-1].lower()
+
+
+def test_creative_teleport_visits_and_reuses_surface_regions():
+    game = server_module.GameServer(tick=0.01, creative=True)
+    writer = FakeWriter()
+    session = game.join("CreativeTeleporter", writer, 10, 8)
+
+    game.welcome(session)
+    welcome = next(message for message in writer.messages
+                   if message.get("t") == "welcome")
+    assert welcome["creative"] is True
+
+    game.act_teleport(session, {"region": "capital"})
+    city = session.level
+    assert city.region_id == "capital"
+    assert server_module.walkable(city.grid, session.player.x, session.player.y)
+    assert session.vis_cache is None
+    assert "Эстерхольм" in session.view["log"][-1]
+
+    original_entity = city.entities[0]
+    original_entity.hp -= 1
+    saved_hp = original_entity.hp
+
+    game.act_teleport(session, {"region": "heartlands"})
+    assert session.level is game.world
+    assert server_module.walkable(
+        game.world.grid, session.player.x, session.player.y,
+    )
+
+    game.act_teleport(session, {"region": "capital"})
+    assert session.level is city
+    assert city.entities[0] is original_entity
+    assert city.entities[0].hp == saved_hp
+
+
+def test_creative_teleport_rejects_unknown_region_without_moving():
+    game = server_module.GameServer(tick=0.01, creative=True)
+    session = game.join("CreativeTeleporterInvalid", FakeWriter(), 10, 8)
+    original_level = session.level
+    original_position = (session.player.x, session.player.y)
+
+    game.act_teleport(session, {"region": "../unknown"})
+
+    assert session.level is original_level
+    assert (session.player.x, session.player.y) == original_position
+    assert "Неизвестная локация" in session.view["log"][-1]
+
+
 def test_player_view_keeps_personal_state_separate(game):
     shared_log = game.shared["log"]
     view_a = server_module.PlayerView(game.shared, player="A", log=[])
