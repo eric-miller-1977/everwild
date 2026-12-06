@@ -169,6 +169,43 @@ def test_move_automatically_uses_matching_tool_and_enters_cleared_tile(
     assert any(expected_message in line for line in session.view["log"])
 
 
+def test_move_automatically_opens_chest_and_enters_its_cell(
+    game, session, monkeypatch,
+):
+    level = server_module.entities.Level(
+        "Automatic chest looting",
+        [[server_module.config.GRASS for _ in range(7)] for _ in range(7)],
+    )
+    session.view["current"] = level
+    session.player.x, session.player.y = 3, 3
+    chest = server_module.entities.spawn(4, 3, "C")
+    chest.tier = 1
+    level.entities.append(chest)
+    session.vis_cache = (level, 3, 3, {(3, 3)})
+    before_potions = session.player.inventory.count("potion")
+    before_gold = session.player.gold
+    session.player.quest = "chests"
+    session.player.quest_progress = 0
+
+    # Make the chest yield deterministic: one potion and the minimum gold.
+    monkeypatch.setattr(server_module.RNG, "randint", lambda low, _high: low)
+    monkeypatch.setattr(
+        server_module.RNG,
+        "choices",
+        lambda population, weights=None: [population[0]],
+    )
+
+    game.act_move(session, {"dx": 1, "dy": 0})
+
+    assert chest not in level.entities
+    assert (session.player.x, session.player.y) == (4, 3)
+    assert session.player.inventory.count("potion") == before_potions + 1
+    assert session.player.gold == before_gold + 8
+    assert session.player.quest_progress == 1
+    assert session.vis_cache is None
+    assert any("Ты открываешь сундук:" in line for line in session.view["log"])
+
+
 @pytest.mark.parametrize(
     ("resource_tile", "wrong_tool"),
     [

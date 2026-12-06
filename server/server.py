@@ -666,7 +666,10 @@ class GameServer:
         target = entity_at(lvl.entities, nx, ny)
         if target:
             if target.kind == 'chest':
-                s.say('Клетка занята сундуком. Используй interact, чтобы открыть.')
+                if open_chest(s.view, target):
+                    self.invalidate_visibility(lvl)
+                    if walkable(lvl.grid, nx, ny):
+                        p.x, p.y = nx, ny
             elif target.kind == 'peaceful' and target.attitude == 'friendly':
                 # Столкновение с дружественным жителем — обычное взаимодействие
                 # именно с этой целью, не с произвольным ближайшим NPC.
