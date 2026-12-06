@@ -730,9 +730,10 @@ class PixelUI:
             for _rid, recipe in self._recipes():
                 status, _allowed = self._recipe_status(recipe)
                 ingredients = ", ".join(f"{_name(k)} ×{v}" for k, v in recipe.get("ingredients", {}).items())
-                station = CRAFTING_STATIONS.get(recipe.get("station"), {}).get("name", "не нужна")
+                station = CRAFTING_STATIONS.get(recipe.get("station"), {}).get("name", "Не требуется")
+                category = RECIPE_CATEGORIES.get(recipe.get("category"), "Разное")
                 label = f"{recipe['name']} → {_name(recipe['result'])} ×{recipe.get('amount', 1)}"
-                rows.append((label, f"{ingredients} · Станция: {station}", status))
+                rows.append((label, f"{ingredients} · Станция: {station} · Категория: {category}", status))
         else:
             rows = []
             structures = (self.game.state or {}).get("level", {}).get("structures", [])
@@ -872,10 +873,15 @@ class PixelUI:
 
     def _draw_entity(self, surface, modal, left, top, width, height):
         entity, info = modal.get("entity", {}), modal.get("info", {})
+        relation = info.get("att", entity.get("att", "neutral"))
+        relation_name = {
+            "hostile": "Враждебное", "friendly": "Дружественное",
+            "neutral": "Нейтральное", "owned": "Твоё",
+        }.get(relation, relation)
         lines = [
             f"{info.get('name', entity.get('name', 'Существо'))}",
             f"Здоровье: {info.get('hp', entity.get('hp', 0))}/{info.get('maxhp', entity.get('maxhp', 1))}",
-            f"Отношение: {info.get('att', entity.get('att', 'neutral'))}",
+            f"Отношение: {relation_name}",
         ]
         if info.get("job") or entity.get("job"):
             lines.append(f"Профессия: {info.get('job') or entity.get('job')}")
