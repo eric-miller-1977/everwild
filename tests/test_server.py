@@ -1169,6 +1169,7 @@ def test_trade_action_requires_the_exact_adjacent_city_merchant(game, session):
     city = game.get_region("capital")
     session.view["current"] = city
     game.shared["day_phase"] = "day"
+    session.player.gold = 100
     merchants = [
         entity for entity in city.entities
         if entity.shop_category in {"weapons", "food"}
