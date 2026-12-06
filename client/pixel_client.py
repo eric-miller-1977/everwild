@@ -374,12 +374,22 @@ class PixelGame:
             "s": (0, 1), "j": (0, 1), "ы": (0, 1),
             "a": (-1, 0), "h": (-1, 0), "ф": (-1, 0),
             "d": (1, 0), "l": (1, 0), "в": (1, 0),
+        }
+        return mapping.get(char)
+
+    @staticmethod
+    def _diagonal_attack_direction(event):
+        char = (event.unicode or "").lower()
+        return {
             "y": (-1, -1), "й": (-1, -1),
             "u": (1, -1), "у": (1, -1),
             "b": (-1, 1), "я": (-1, 1),
             "n": (1, 1), "с": (1, 1),
-        }
-        return mapping.get(char)
+        }.get(char)
+
+    def _aim_rotation_step(self):
+        weapon = ITEMS.get((self.state or {}).get("me", {}).get("weapon"), {})
+        return 15 if weapon.get("ammo") else 45
 
     def _nearest_target_angle(self):
         state = self.state or {}
@@ -443,14 +453,18 @@ class PixelGame:
         key, char = event.key, event.unicode or ""
         lower = char.lower()
         direction = self._direction(event)
+        if event.mod & pygame.KMOD_SHIFT and direction is None:
+            direction = self._diagonal_attack_direction(event)
 
         if self.aim_angle is not None:
             if key in (pygame.K_ESCAPE, pygame.K_q, pygame.K_x) or lower == "x":
                 self.aim_angle = None
-            elif key in (pygame.K_LEFT, pygame.K_a) or lower in ("a", "ф"):
-                self.aim_angle = (self.aim_angle - 15) % 360
-            elif key in (pygame.K_RIGHT, pygame.K_d) or lower in ("d", "в"):
-                self.aim_angle = (self.aim_angle + 15) % 360
+            elif key in (pygame.K_LEFT, pygame.K_a) or lower in ("a", "h", "ф"):
+                step = self._aim_rotation_step()
+                self.aim_angle = (self.aim_angle - step) % 360
+            elif key in (pygame.K_RIGHT, pygame.K_d) or lower in ("d", "l", "в"):
+                step = self._aim_rotation_step()
+                self.aim_angle = (self.aim_angle + step) % 360
             elif key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE, pygame.K_f) or lower == "f":
                 self._fire()
             return
