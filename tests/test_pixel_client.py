@@ -579,3 +579,41 @@ def test_draw_map_keeps_bottom_anchor_fixed_when_server_view_shrinks_at_edges():
     expected_bottom = 12 + 19 * 28
     assert full_view_bottom == expected_bottom
     assert clipped_view_bottom == expected_bottom
+
+
+
+def test_terrain_tiles_have_coherent_variants_and_animated_water():
+    from pixel_assets import make_sprite
+
+    grass = [
+        pygame.image.tostring(make_sprite("grass", variant=index), "RGBA")
+        for index in range(4)
+    ]
+    assert len(set(grass)) == 4
+
+    water_still = make_sprite("water", frame=0, variant=0)
+    water_ripple = make_sprite("water", frame=1, variant=0)
+    assert pygame.image.tostring(water_still, "RGBA") != pygame.image.tostring(
+        water_ripple, "RGBA"
+    )
+    assert all(sprite.get_size() == (16, 16) for sprite in (
+        make_sprite("grass", variant=0),
+        make_sprite("tree", variant=1),
+        make_sprite("rock", variant=2),
+        water_still,
+        water_ripple,
+    ))
+
+
+def test_pixel_game_sprite_cache_keeps_terrain_variants_separate():
+    game = object.__new__(PixelGame)
+    game.sprites = {}
+
+    meadow_a = game._sprite("grass", variant=0)
+    meadow_b = game._sprite("grass", variant=1)
+
+    assert meadow_a is not meadow_b
+    assert pygame.image.tostring(meadow_a, "RGBA") != pygame.image.tostring(
+        meadow_b, "RGBA"
+    )
+    assert len(game.sprites) == 2
