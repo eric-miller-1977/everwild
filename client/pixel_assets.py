@@ -746,6 +746,17 @@ def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surfac
             "entity_G": "goblin_king",
         }[kind]
         _draw_person(image, role)
+    elif kind == "player_dead":
+        _draw_person(image, "player")
+        # Pale skull silhouette and crossed bones make a downed player
+        # immediately distinguishable from a living blue-clad adventurer.
+        pygame.draw.rect(image, (211, 215, 194), (5, 2, 6, 6))
+        pygame.draw.rect(image, (36, 42, 39), (6, 4, 1, 2))
+        pygame.draw.rect(image, (36, 42, 39), (9, 4, 1, 2))
+        pygame.draw.rect(image, (36, 42, 39), (7, 7, 2, 1))
+        pygame.draw.rect(image, (188, 196, 181), (4, 8, 8, 2))
+        pygame.draw.line(image, (211, 215, 194), (5, 9), (11, 13), 2)
+        pygame.draw.line(image, (211, 215, 194), (11, 9), (5, 13), 2)
     elif kind.startswith("held_"):
         _draw_held_item(image, kind[5:])
     elif kind == "elder":
