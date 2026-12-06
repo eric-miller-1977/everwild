@@ -38,6 +38,10 @@ def entity_sprite_key(entity: dict) -> str:
     if profession in NPC_SPRITES:
         return NPC_SPRITES[profession]
     char = str(entity.get("ch", "?"))
+    if char == "v":
+        return NPC_SPRITES["resident"]
+    if char == "f":
+        return NPC_SPRITES["crop_farmer"]
     return f"entity_{char}"
 
 
