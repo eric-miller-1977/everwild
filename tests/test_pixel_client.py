@@ -262,8 +262,8 @@ def test_f_enters_aim_mode_only_when_hostile_is_inside_attack_range():
 
     _press_f(game)
 
-    assert game.aim_angle == 315.0
-    assert game.net.commands == []
+    assert game.aim_angle is None
+    assert game.net.commands == [{"t": "attack", "angle": 315.0}]
 
 
 @pytest.mark.parametrize(
