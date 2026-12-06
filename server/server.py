@@ -990,6 +990,15 @@ class GameServer:
                 'Наконец-то кто-то из людей понял правила приличия.',
             ))
             s.say(f'{target.name} неожиданно говорит: «{quote}»')
+            s.dialogue_id = 'city_cat_easter_egg'
+            s.dialogue_node = 'speech'
+            s.dialogue_npc = target
+            s.send({
+                't': 'dialog', 'kind': 'npc',
+                'dialogue_id': 'city_cat_easter_egg',
+                'name': target.name, 'node': 'speech',
+                'text': quote, 'choices': [],
+            })
 
     def act_interact(self, s, msg):
         """Interact with nearby entities; stairs activate when entered."""
