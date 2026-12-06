@@ -35,14 +35,14 @@ def test_pixel_map_decoder_preserves_coordinates_and_fog_state():
 def test_main_keyboard_direction_mapping_does_not_steal_ui_shortcuts():
     game = object.__new__(PixelGame)
     up = SimpleNamespace(key=pygame.K_UP, unicode="")
+    left = SimpleNamespace(key=pygame.K_h, unicode="h")
     b_key = SimpleNamespace(key=pygame.K_b, unicode="b")
     n_key = SimpleNamespace(key=pygame.K_n, unicode="n")
-    diagonal = SimpleNamespace(key=pygame.K_b, unicode="B")
 
     assert game._direction(up) == (0, -1)
+    assert game._direction(left) == (-1, 0)
     assert game._direction(b_key) is None
     assert game._direction(n_key) is None
-    assert game._diagonal_attack_direction(diagonal) == (-1, 1)
 
 
 def test_crafting_status_checks_server_snapshot_inventory_and_station_range():
@@ -229,6 +229,80 @@ def test_auto_aim_uses_original_game_geometry_and_weapon_snapping():
     assert game._nearest_target_angle() == 315.0
 
 
+def _aim_input_game(state):
+    class DummyNetwork:
+        def __init__(self):
+            self.commands = []
+
+        def send(self, **message):
+            self.commands.append(message)
+
+    game = object.__new__(PixelGame)
+    game.state = state
+    game.last_angle = 0.0
+    game.aim_angle = None
+    game.pending_action = None
+    game.chat = None
+    game.ui = SimpleNamespace(modal=None)
+    game.net = DummyNetwork()
+    return game
+
+
+def _press_f(game):
+    game.handle_key(SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_f, unicode="f", mod=0,
+    ))
+
+
+def test_f_enters_aim_mode_only_when_hostile_is_inside_attack_range():
+    game = _aim_input_game(_aim_test_state("sword", [
+        {"x": 2, "y": 1, "ch": "g", "kind": "enemy",
+         "att": "hostile", "hp": 8},
+    ]))
+
+    _press_f(game)
+
+    assert game.aim_angle == 315.0
+    assert game.net.commands == []
+
+
+@pytest.mark.parametrize(
+    "entities",
+    [
+        [],
+        [{"x": 5, "y": 2, "ch": "g", "kind": "enemy",
+          "att": "hostile", "hp": 8}],  # outside sword reach
+        [{"x": 2, "y": 1, "ch": "g", "kind": "enemy",
+          "att": "neutral", "hp": 8}],  # nearby, but not hostile
+    ],
+)
+def test_f_does_nothing_when_there_is_no_attackable_enemy(entities):
+    game = _aim_input_game(_aim_test_state("sword", entities))
+
+    _press_f(game)
+
+    assert game.aim_angle is None
+    assert game.net.commands == []
+
+
+def test_f_does_nothing_when_target_is_in_range_but_blocked_by_terrain():
+    state = _aim_test_state("bow", [
+        {"x": 4, "y": 2, "ch": "g", "kind": "enemy",
+         "att": "hostile", "hp": 8},
+    ])
+    rows = list(state["view"]["rows"])
+    row = list(rows[2])
+    row[3] = "b"  # Tree blocks line of sight to the enemy.
+    rows[2] = "".join(row)
+    state["view"]["rows"] = rows
+    game = _aim_input_game(state)
+
+    _press_f(game)
+
+    assert game.aim_angle is None
+    assert game.net.commands == []
+
+
 def test_enemy_health_bar_visibility_matches_original_and_selected_target():
     healthy = {"x": 4, "y": 2, "ch": "g", "kind": "enemy",
                "hp": 8, "maxhp": 8}
@@ -336,6 +410,27 @@ def _held_movement_game():
     game.pending_action = None
     game.closed = False
     return game
+
+
+@pytest.mark.parametrize(
+    ("key", "char", "direction"),
+    [
+        (pygame.K_h, "h", (-1, 0)),
+        (pygame.K_j, "j", (0, 1)),
+        (pygame.K_k, "k", (0, -1)),
+        (pygame.K_l, "l", (1, 0)),
+    ],
+)
+def test_shift_hjkl_no_longer_sends_directional_attack(key, char, direction):
+    game = _held_movement_game()
+
+    game.handle_key(SimpleNamespace(
+        key=key, unicode=char.upper(), mod=pygame.KMOD_SHIFT,
+    ))
+
+    dx, dy = direction
+    assert game.net.commands == [{"t": "move", "dx": dx, "dy": dy}]
+    assert all(command["t"] != "attack" for command in game.net.commands)
 
 
 def test_hjk_movement_repeats_while_key_is_held_and_stops_on_release():
