@@ -794,6 +794,11 @@ class PixelUI:
 
     def _draw_inventory(self, surface, modal, left, top, width, height, row_h, me, counts):
         tabs = self._inventory_tabs()
+        available_categories = {category for category, _label, _count in tabs}
+        if modal.get("inventory_category", "all") not in available_categories:
+            modal["inventory_category"] = "all"
+            modal["cursor"] = 0
+            modal["scroll"] = 0
         gap = 6
         tab_y = top - 2
         tab_h = 32
