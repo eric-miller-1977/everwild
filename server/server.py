@@ -445,6 +445,10 @@ class GameServer:
             rows.append(''.join(row))
 
         def in_window(e):
+            if getattr(e, 'concealed', False):
+                distance = max(abs(e.x - p.x), abs(e.y - p.y))
+                if distance > 2:
+                    return False
             return x0 <= e.x <= x1 and y0 <= e.y <= y1 and (e.x, e.y) in vis
 
         ents = [{
