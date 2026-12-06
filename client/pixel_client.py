@@ -139,6 +139,7 @@ class PixelGame:
         self.font = None
         self.small_font = None
         self.tiny_font = None
+        self.bold_tiny_font = None
         self.sprites = {}
         # Visual-only movement history; server snapshots remain authoritative.
         self._movement_tracks = {}
@@ -207,6 +208,16 @@ class PixelGame:
         if "ты бьёшь" in line or "оглушён" in line:
             return (241, 190, 91)
         return TEXT
+
+    @staticmethod
+    def _log_bold(value):
+        """Match the curses journal's bold treatment for work/production events."""
+        line = str(value).lower()
+        return any(word in line for word in (
+            "киркой", "срубаешь дерево", "перекапываешь", "посадил",
+            "урожай собран", "созрела", "поливаешь", "удобрил",
+            "накормлено", "продукция готова", "получено:",
+        ))
 
     @staticmethod
     def _crop_sprite_key(crop):
@@ -1146,7 +1157,12 @@ class PixelGame:
         surface.blit(ping_text, ping_text.get_rect(topright=(w - 20, hud_y + 12)))
 
         for i, line in enumerate(self.logs[-3:]):
-            surface.blit(self.tiny_font.render(line[:180], True, self._log_color(line)),
+            log_font = (
+                self.bold_tiny_font
+                if self._log_bold(line) and self.bold_tiny_font
+                else self.tiny_font
+            )
+            surface.blit(log_font.render(line[:180], True, self._log_color(line)),
                          (18, hud_y + 108 + i * 16))
 
     def _direction(self, event):
@@ -1640,6 +1656,8 @@ class PixelGame:
         self.font = pygame.font.Font(None, 28)
         self.small_font = pygame.font.Font(None, 21)
         self.tiny_font = pygame.font.Font(None, 17)
+        self.bold_tiny_font = pygame.font.Font(None, 17)
+        self.bold_tiny_font.set_bold(True)
         self._setup_audio()
         self._set_display_mode()
         pygame.display.set_caption("Everwild — Pixel Client")
