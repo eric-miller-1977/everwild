@@ -913,7 +913,9 @@ class GameServer:
         elif (job == 'elder' or getattr(target, 'elder', False)) \
                 and target.attitude != 'hostile':
             self.start_npc_dialogue(s, target, 'elder')
-        elif target.kind == 'peaceful' and not target.angry and job == 'trader':
+        elif target.kind == 'peaceful' and not target.angry and job in (
+                'trader', 'north_trader', 'desert_trader',
+        ):
             if self.trader_open(target) and self.shared['day_phase'] == 'day':
                 quest = s.player.story_quest
                 if quest and quest.get('id') == 'lost_caravan' and quest.get('stage') == 'find_trader':
@@ -1180,11 +1182,12 @@ class GameServer:
             return None
         for e in self.adjacent_entities(s):
             job = getattr(e, 'profession', None)
-            if e.kind != 'peaceful' or e.angry or job not in ('trader', 'elder'):
+            if e.kind != 'peaceful' or e.angry or job not in (
+                    'trader', 'north_trader', 'desert_trader', 'elder'):
                 continue
             if need_elder and job != 'elder':
                 continue
-            if job == 'trader' and not self.trader_open(e):
+            if job in ('trader', 'north_trader', 'desert_trader') and not self.trader_open(e):
                 continue
             return e
         s.say('Рядом нет торговца' + (' или Старейшины.' if not need_elder else '-Старейшины.'))
