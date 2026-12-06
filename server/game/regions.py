@@ -143,6 +143,10 @@ def _populate(level, region_id):
             if profession:
                 entity.profession = profession
                 entity.profession_name = profession_name
+            if profession in {'north_trader', 'desert_trader'}:
+                entity.village = 2
+                entity.current_task = 'торгует на рынке'
+                entity.schedule_target = (x, y)
             if region_id == 'swamp' and char in {'K', 'T', 'V', 'X'}:
                 entity.concealed = RNG.random() < 0.72
             level.entities.append(entity)
