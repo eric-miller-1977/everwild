@@ -973,5 +973,4 @@ def world_tick(state):
             m.y += step[1]
             occupied.add((m.x, m.y))
 
-
     check_threats(state)
