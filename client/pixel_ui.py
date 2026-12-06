@@ -73,7 +73,7 @@ def _stack_map(me: dict) -> dict[str, int]:
 
 
 class PixelUI:
-    """Mouse/keyboard modal UI for the Pygame client."""
+    """Keyboard-only modal UI for the Pygame client."""
 
     def __init__(self, game):
         self.game = game
@@ -85,7 +85,6 @@ class PixelUI:
         self.village_data = None
         self.toast = ""
         self.toast_until = 0.0
-        self.hitboxes: list[tuple[pygame.Rect, str, object]] = []
         self.side_panel: str | None = None
 
     @property
@@ -107,7 +106,6 @@ class PixelUI:
     def close(self):
         if self.stack:
             self.stack.pop()
-        self.hitboxes.clear()
 
     def send(self, command: str, **payload):
         self.game.send_action(command, **payload)
@@ -403,48 +401,6 @@ class PixelUI:
         px, py = int(me.get("x", 0)), int(me.get("y", 0))
         return selected
 
-    def handle_mouse(self, event):
-        if event.type == pygame.MOUSEWHEEL and self.modal:
-            if self.modal["kind"] == "village":
-                self.modal["scroll"] = max(0, self.modal.get("scroll", 0) - event.y)
-            elif self.modal["kind"] == "journal":
-                self.modal["scroll"] = max(
-                    0, self.modal.get("scroll", 0) + event.y,
-                )
-            else:
-                self.modal["cursor"] = max(0, self.modal.get("cursor", 0) - event.y)
-            return True
-        if event.type != pygame.MOUSEBUTTONDOWN or event.button != 1:
-            return False
-        for rect, action, payload in reversed(self.hitboxes):
-            if rect.collidepoint(event.pos):
-                if action == "side_tab":
-                    self.side_panel = str(payload)
-                elif action == "side_close":
-                    self.side_panel = None
-                elif action == "pause_action":
-                    self._pause_action(str(payload))
-                elif action == "row":
-                    if self.modal:
-                        self.modal["cursor"] = int(payload)
-                elif action == "tab":
-                    self.modal["tab"] = payload
-                    self.modal["placing"] = False
-                elif action == "inventory_category":
-                    self._set_inventory_category(str(payload))
-                elif action == "close":
-                    self.close()
-                elif action == "open_modal":
-                    self.push(str(payload))
-                elif action == "trade_action":
-                    self._trade_action(str(payload))
-                elif action == "primary":
-                    self._activate()
-                elif action == "secondary":
-                    self._secondary()
-                return True
-        return bool(self.modal)
-
     def _secondary(self):
         if not self.modal:
             return
@@ -519,7 +475,12 @@ class PixelUI:
                 if type(index) is int:
                     self.send("livestock", action="collect", index=index)
         elif kind == "trade":
-            self._trade_action("buy_potion")
+            actions = (
+                "buy_potion", "upgrade_weapon", "upgrade_armor", "sell_meat",
+            )
+            selected = self._selected(actions)
+            if selected:
+                self._trade_action(selected)
         elif kind == "village":
             self.close()
 
@@ -721,8 +682,8 @@ class PixelUI:
         )
         self._text(surface, title, rect.x + 24, rect.y + 18,
                    color=ACCENT, font=self.game.font)
-        self.hitboxes = [(pygame.Rect(rect.right - 42, rect.y + 12, 28, 28), "close", None)]
-        self._text(surface, "×", rect.right - 36, rect.y + 13, color=TEXT)
+        self._text(surface, "Esc: назад", rect.right - 112, rect.y + 18,
+                   color=MUTED)
         return rect
 
     def _text(self, surface, value, x, y, color=TEXT, font=None, max_width=None):
@@ -737,7 +698,8 @@ class PixelUI:
             rendered = font.render(line, True, color)
             surface.blit(rendered, (x, y + i * (font.get_linesize() + 2)))
 
-    def _button(self, surface, label, rect, action, payload=None, color=PANEL_ALT):
+    def _draw_control(self, surface, label, rect, color=PANEL_ALT):
+        """Draw a visual control; activation is always through the keyboard."""
         pygame.draw.rect(surface, (45, 39, 31), rect.move(0, 2), border_radius=7)
         pygame.draw.rect(surface, color, rect, border_radius=7)
         pygame.draw.line(
@@ -747,11 +709,9 @@ class PixelUI:
         pygame.draw.rect(surface, BORDER, rect, 1, border_radius=7)
         rendered = self.game.small_font.render(label, True, TEXT)
         surface.blit(rendered, rendered.get_rect(center=rect.center))
-        self.hitboxes.append((rect, action, payload))
 
     def draw(self, surface):
         if not self.modal:
-            self.hitboxes = []
             if self.side_panel:
                 self._draw_side_panel(surface)
             if self.toast and pygame.time.get_ticks() / 1000.0 < self.toast_until:
@@ -809,9 +769,9 @@ class PixelUI:
         elif kind == "village":
             self._draw_village(surface, modal, left, top, width, height)
         footer = (
-            "J/K или колесо: прокрутка · Esc: назад"
-            if kind == "journal" else
-            "Сетевой мир продолжает обновляться · Esc: вернуться"
+            "J/K: прокрутка · Esc: назад"
+            if kind in ("journal", "village") else
+            "J/K: выбор · Enter: действие · Esc: назад"
             if kind == "pause" else
             "Enter: действие    H/L: категория    J/K: выбор    Esc: назад"
             if kind == "inventory" else
@@ -866,8 +826,8 @@ class PixelUI:
         modal["cursor"] = cursor
         for index, (label, action) in enumerate(items):
             rect = pygame.Rect(left, top + index * row_h, width, row_h - 7)
-            self._button(
-                surface, label, rect, "pause_action", action,
+            self._draw_control(
+                surface, label, rect,
                 color=(119, 83, 43) if index == cursor else PANEL_ALT,
             )
         self._text(
@@ -892,22 +852,18 @@ class PixelUI:
             surface, "Статистика" if tab == "stats" else "Задания",
             rect.x + 16, rect.y + 12, color=ACCENT, font=self.game.font,
         )
-        self._button(
-            surface, "×", pygame.Rect(rect.right - 34, rect.y + 9, 24, 24),
-            "side_close",
-        )
+        self._text(surface, "Tab/Esc",
+                   rect.right - 76, rect.y + 18, color=MUTED)
         tab_y = rect.y + 44
         tab_w = (rect.width - 42) // 2
-        self._button(
-            surface, "Статистика",
+        self._draw_control(
+            surface, "1 · Статистика",
             pygame.Rect(rect.x + 14, tab_y, tab_w, 30),
-            "side_tab", "stats",
             color=(119, 83, 43) if tab == "stats" else PANEL_ALT,
         )
-        self._button(
-            surface, "Задания",
+        self._draw_control(
+            surface, "2 · Задания",
             pygame.Rect(rect.x + 20 + tab_w, tab_y, tab_w, 30),
-            "side_tab", "quests",
             color=(119, 83, 43) if tab == "quests" else PANEL_ALT,
         )
         x, y = rect.x + 16, tab_y + 46
@@ -958,7 +914,8 @@ class PixelUI:
 
     def _draw_rows(self, surface, rows, left, top, width, height, row_h, modal):
         max_rows = max(1, height // row_h)
-        cursor = modal.get("cursor", 0)
+        cursor = max(0, min(modal.get("cursor", 0), max(0, len(rows) - 1)))
+        modal["cursor"] = cursor
         first = max(0, min(cursor - max_rows // 2, len(rows) - max_rows))
         modal["scroll"] = first
         for i, row in enumerate(rows[first:first + max_rows]):
@@ -979,7 +936,6 @@ class PixelUI:
                 self._text(surface, status, left + width - min(240, width // 2),
                            y + 4, color=GOOD if status in ("Можно изготовить", "Готово")
                            else WARN, max_width=min(220, width // 2))
-            self.hitboxes.append((row_rect, "row", index))
 
     def _draw_inventory(self, surface, modal, left, top, width, height, row_h, me, counts):
         tabs = self._inventory_tabs()
@@ -1017,10 +973,9 @@ class PixelUI:
         active_category = modal.get("inventory_category", "all")
         for (category, _label, _count, text), tab_width in zip(labels, tab_widths):
             selected = category == active_category
-            self._button(
+            self._draw_control(
                 surface, text,
                 pygame.Rect(tab_x, tab_y, tab_width, tab_h),
-                "inventory_category", category,
                 color=(119, 83, 43) if selected else PANEL_ALT,
             )
             tab_x += tab_width + gap
@@ -1068,16 +1023,24 @@ class PixelUI:
                 surface, f"Воды: {me.get('water', 0)}/5",
                 left, detail_y + 24, color=ACCENT,
             )
-        self._button(
-            surface, "Действие / экипировать",
-            pygame.Rect(left, detail_y + 48, 230, 32), "primary",
+        self._draw_control(
+            surface, "Enter: действие / экипировать",
+            pygame.Rect(left, detail_y + 48, 260, 32),
         )
 
     def _draw_crafting(self, surface, modal, left, top, width, height, row_h, counts):
         tab = modal.get("tab", "recipes")
         tab_y = top - 2
-        self._button(surface, "Рецепты", pygame.Rect(left, tab_y, 120, 30), "tab", "recipes")
-        self._button(surface, "Станции", pygame.Rect(left + 132, tab_y, 120, 30), "tab", "stations")
+        self._draw_control(
+            surface, "Рецепты [Tab]",
+            pygame.Rect(left, tab_y, 150, 30),
+            color=(119, 83, 43) if tab == "recipes" else PANEL_ALT,
+        )
+        self._draw_control(
+            surface, "Станции [Tab]",
+            pygame.Rect(left + 162, tab_y, 150, 30),
+            color=(119, 83, 43) if tab == "stations" else PANEL_ALT,
+        )
         if tab == "recipes":
             rows = []
             for _rid, recipe in self._recipes():
@@ -1163,9 +1126,8 @@ class PixelUI:
                         height - (190 if event.get("dialogue_id") == "elder" else 140),
                         row_h, modal)
         if event.get("dialogue_id") == "elder":
-            self._button(surface, "Состояние деревни",
-                         pygame.Rect(left, top + height - 48, 220, 32),
-                         "open_modal", "village")
+            self._draw_control(surface, "V: состояние деревни",
+                               pygame.Rect(left, top + height - 48, 230, 32))
 
     def _draw_trade(self, surface, modal, left, top, width, height, row_h, me):
         self._text(surface, f"Торговец: {modal.get('name', 'Житель')}", left, top,
@@ -1173,23 +1135,27 @@ class PixelUI:
         self._text(surface,
                    f"Золото: {me.get('gold', 0)} · Оружие +{me.get('weapon_bonus', 0)} · Доспех +{me.get('armor_bonus', 0)}",
                    left, top + 38, color=MUTED)
-        actions = [
-            ("Зелье лечения (+12 HP) · 15 золота", "buy_potion"),
-            ("Улучшить оружие · +1 к урону", "upgrade_weapon"),
-            ("Улучшить доспех · +1 к защите", "upgrade_armor"),
-            ("Продать всё мясо", "sell_meat"),
+        rows = [
+            ("1. Зелье лечения (+12 HP) · 15 золота", "", ""),
+            ("2. Улучшить оружие · +1 к урону", "", ""),
+            ("3. Улучшить доспех · +1 к защите", "", ""),
+            ("4. Продать всё мясо", "", ""),
         ]
-        y = top + 82
-        for label, action in actions:
-            self._button(surface, label, pygame.Rect(left, y, min(width - 8, 430), 34),
-                         "trade_action", action)
-            y += 42
-        self._button(surface, "Продать предметы из рюкзака",
-                     pygame.Rect(left, y, 250, 34), "open_modal", "sell")
-        self._button(surface, "Магазин оружия и инструментов",
-                     pygame.Rect(left + 265, y, 280, 34), "open_modal", "shop")
-        self._text(surface, "X: продажа · B: магазин · V: обзор деревни у Старейшины",
-                   left, y + 48, color=MUTED, max_width=width)
+        self._draw_rows(
+            surface, rows, left, top + 82, width, height - 150, row_h, modal,
+        )
+        self._text(
+            surface,
+            "J/K: выбор · Enter: выполнить · 1–4: быстрый выбор · X: продажа · B: магазин",
+            left, top + height - 48, color=MUTED, max_width=width,
+        )
+        if self.active_npc and (
+            self.active_npc.get("elder") or self.active_npc.get("job") == "elder"
+        ):
+            self._text(
+                surface, "V: обзор деревни · 5: задание",
+                left, top + height - 24, color=MUTED, max_width=width,
+            )
 
     def _draw_sell(self, surface, modal, left, top, width, height, row_h, counts):
         stacks = [(item, amount) for item, amount in counts.items()
@@ -1201,10 +1167,14 @@ class PixelUI:
                          f"{unit} зол./шт. · всего {unit * amount} зол.", ""))
         self._draw_rows(surface, rows, left, top, width, height - 105, row_h, modal)
         button_y = top + height - 74
-        self._button(surface, "Продать одну",
-                     pygame.Rect(left, button_y, 150, 32), "primary")
-        self._button(surface, "Продать всю стопку",
-                     pygame.Rect(left + 164, button_y, 190, 32), "secondary")
+        self._draw_control(
+            surface, "Enter: продать одну",
+            pygame.Rect(left, button_y, 165, 32),
+        )
+        self._draw_control(
+            surface, "X: продать всю стопку",
+            pygame.Rect(left + 176, button_y, 205, 32),
+        )
 
     def _draw_shop(self, surface, modal, left, top, width, height, row_h, counts):
         offers = modal.get("offers")
@@ -1221,8 +1191,10 @@ class PixelUI:
                  f"Уже есть: {counts.get(item.get('id'), 0)}", "")
                 for item in offers]
         self._draw_rows(surface, rows, left, top, width, height - 92, row_h, modal)
-        self._button(surface, "Купить выбранный предмет",
-                     pygame.Rect(left, top + height - 62, 250, 32), "primary")
+        self._draw_control(
+            surface, "Enter: купить выбранный предмет",
+            pygame.Rect(left, top + height - 62, 300, 32),
+        )
 
     def _draw_entity(self, surface, modal, left, top, width, height):
         entity, info = modal.get("entity", {}), modal.get("info", {})
