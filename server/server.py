@@ -20,18 +20,11 @@ import time
 from collections.abc import MutableMapping
 
 
-def _find_game_dir():
-    """Find game modules in server/game, falling back to the server directory."""
-    beside = os.path.dirname(__file__)
-    nested_game = os.path.join(beside, 'game')
-    path = nested_game if os.path.isfile(os.path.join(nested_game, 'config.py')) else beside
-    path = os.path.abspath(path)
-    if not os.path.isfile(os.path.join(path, 'config.py')):
-        sys.exit(f'В папке {path} не найдена игра (нет config.py).')
-    return path
-
-
-GAME_MODULES_DIR = _find_game_dir()
+# Структура проекта фиксирована: игровые модули лежат в server/game/.
+SERVER_DIR = os.path.dirname(os.path.abspath(__file__))
+GAME_MODULES_DIR = os.path.join(SERVER_DIR, 'game')
+if not os.path.isfile(os.path.join(GAME_MODULES_DIR, 'config.py')):
+    sys.exit(f'Не найдены игровые модули: {GAME_MODULES_DIR}')
 sys.path.insert(0, GAME_MODULES_DIR)
 
 import config
