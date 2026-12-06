@@ -413,6 +413,9 @@ class GameServer:
             return x0 <= e.x <= x1 and y0 <= e.y <= y1 and (e.x, e.y) in vis
 
         ents = [{
+            'id': f"{e.kind}:{e.char}:{e.name}:"
+                  f"{getattr(e, 'home', (e.x, e.y))[0]}:"
+                  f"{getattr(e, 'home', (e.x, e.y))[1]}",
             'x': e.x, 'y': e.y, 'ch': e.char, 'name': e.name,
             'hp': e.hp, 'maxhp': e.maxhp, 'kind': e.kind,
             'att': ('owned' if e.kind == 'livestock' and getattr(e, 'owner_account', None) == s.name
