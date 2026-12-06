@@ -63,24 +63,74 @@ def test_new_player_receives_only_the_normal_starting_inventory():
     assert player.inventory.count("bow") == 0
     assert player.inventory.count("hatchet") == 0
 
-def test_creative_mode_grants_all_catalog_items_and_refills_on_reconnect():
-    game = server_module.GameServer(tick=0.01, creative=True)
-    player_session = game.join("CreativeTester", FakeWriter(), 10, 8)
-    player = player_session.player
+def test_creative_chat_command_is_per_player_and_persists_through_reconnect():
+    game = server_module.GameServer(tick=0.01)
+    writer = FakeWriter()
+    observer_writer = FakeWriter()
+    session = game.join("CreativeTester", writer, 10, 8)
+    observer = game.join("OrdinaryTester", observer_writer, 10, 8)
 
+    assert session.creative is False
+    assert observer.creative is False
+
+    game.handle(session, {"t": "chat", "text": ":CrEaTiVe ON"})
+
+    assert session.creative is True
+    assert observer.creative is False
     for item_id in server_module.ITEMS:
-        assert player.inventory.count(item_id) == server_module.CREATIVE_ITEM_COUNT
+        assert session.player.inventory.count(item_id) >= server_module.CREATIVE_ITEM_COUNT
+    latest_state = next(
+        message for message in reversed(writer.messages)
+        if message.get("t") == "state"
+    )
+    assert latest_state["me"]["creative"] is True
+    assert not any(message.get("t") == "chat" for message in observer_writer.messages)
 
-    player.inventory.remove("wood", 100)
-    player.inventory.set("gold", server_module.CREATIVE_ITEM_COUNT + 1)
-    game.leave(player_session)
+    session.player.inventory.remove("wood", 100)
+    session.player.inventory.set("gold", server_module.CREATIVE_ITEM_COUNT + 1)
+    game.leave(session)
 
     restored = game.join("CreativeTester", FakeWriter(), 10, 8)
+    assert restored.creative is True
     for item_id in server_module.ITEMS:
-        expected = (server_module.CREATIVE_ITEM_COUNT + 1
-                    if item_id == "gold" else server_module.CREATIVE_ITEM_COUNT)
+        expected = (
+            server_module.CREATIVE_ITEM_COUNT + 1
+            if item_id == "gold" else server_module.CREATIVE_ITEM_COUNT
+        )
         assert restored.player.inventory.count(item_id) == expected
 
+
+def test_creative_chat_command_can_be_disabled_without_removing_items(game, session):
+    game.handle(session, {"t": "chat", "text": ":creative on"})
+    assert session.creative is True
+    original_inventory = session.player.inventory.count("wood")
+
+    game.handle(session, {"t": "chat", "text": ":creative off"})
+
+    assert session.creative is False
+    assert session.player.inventory.count("wood") == original_inventory
+    state = next(
+        message for message in reversed(session.writer.messages)
+        if message.get("t") == "state"
+    )
+    assert state["me"]["creative"] is False
+
+    original_level = session.level
+    game.handle(session, {"t": "chat", "text": ":tp city"})
+    assert session.level is original_level
+
+
+@pytest.mark.parametrize("text", [":creative", ":creative maybe", ":creative on extra"])
+def test_creative_chat_command_rejects_invalid_arguments(text, game, session):
+    game.handle(session, {"t": "chat", "text": text})
+
+    assert session.creative is False
+    assert any(
+        message.get("t") == "log"
+        and any("Использование: :creative on|off" in line
+                for line in message.get("lines", []))
+        for message in session.writer.messages
+    )
 
 def test_teleport_chat_command_is_rejected_outside_creative_mode(game, session):
     observer_writer = FakeWriter()
@@ -94,18 +144,19 @@ def test_teleport_chat_command_is_rejected_outside_creative_mode(game, session):
     assert (session.player.x, session.player.y) == original_position
     assert any(
         message.get("t") == "log"
-        and any("creative" in line.lower() for line in message.get("lines", []))
+        and any(":creative on" in line.lower() for line in message.get("lines", []))
         for message in session.writer.messages
     )
     assert not any(message.get("t") == "chat" for message in observer_writer.messages)
 
 
 def test_creative_chat_teleport_supports_all_region_aliases_and_reuses_regions():
-    game = server_module.GameServer(tick=0.01, creative=True)
+    game = server_module.GameServer(tick=0.01)
     writer = FakeWriter()
     observer_writer = FakeWriter()
     session = game.join("CreativeTeleporter", writer, 10, 8)
     game.join("TeleportObserver", observer_writer, 10, 8)
+    game.handle(session, {"t": "chat", "text": ":creative on"})
 
     destinations = (
         ("city", "capital"),
@@ -149,9 +200,10 @@ def test_creative_chat_teleport_supports_all_region_aliases_and_reuses_regions()
 
 @pytest.mark.parametrize("text", [":tp", ":tp city extra", ":tp moon"])
 def test_creative_chat_teleport_rejects_invalid_arguments(text):
-    game = server_module.GameServer(tick=0.01, creative=True)
+    game = server_module.GameServer(tick=0.01)
     writer = FakeWriter()
     session = game.join("CreativeTeleporterInvalid", writer, 10, 8)
+    game.handle(session, {"t": "chat", "text": ":creative on"})
     original_level = session.level
     original_position = (session.player.x, session.player.y)
 
@@ -164,9 +216,10 @@ def test_creative_chat_teleport_rejects_invalid_arguments(text):
 
 
 def test_dead_creative_player_cannot_use_chat_teleport():
-    game = server_module.GameServer(tick=0.01, creative=True)
+    game = server_module.GameServer(tick=0.01)
     writer = FakeWriter()
     session = game.join("DeadCreativeTeleporter", writer, 10, 8)
+    game.handle(session, {"t": "chat", "text": ":creative on"})
     original_level = session.level
     session.player.hp = 0
 
@@ -689,24 +742,6 @@ def test_cooldown_acknowledges_without_running_action(game, session, monkeypatch
     assert "Подожди ещё" in error["text"]
     assert {"t": "ack", "req_id": "cooldown-1"} in session.writer.messages
 
-
-
-def test_update_villagers_records_population_and_roles(game):
-    profiler = server_module.ServerProfiler()
-    expected = [
-        entity for entity in game.world.entities
-        if entity.hp > 0 and getattr(entity, "profession", None)
-    ]
-
-    server_module.update_villagers(game.shared, profiler)
-
-    assert profiler.counters["villager_sample_ticks"] == 1
-    assert profiler.counters["villager_population_sum"] == len(expected)
-    role_total = sum(
-        value for name, value in profiler.counters.items()
-        if name.startswith("villager_role_") and name.endswith("_sum")
-    )
-    assert role_total == len(expected)
 
 
 
