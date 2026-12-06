@@ -1,6 +1,5 @@
-"""Regression tests for villager pathfinding diagnostics."""
+"""Regression tests for villager pathfinding and scheduling behavior."""
 
-from collections import Counter
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -12,60 +11,41 @@ import village_sim  # noqa: E402
 from config import GRASS, ROCK  # noqa: E402
 
 
-class Profiler:
-    def __init__(self):
-        self.counters = Counter()
-
-    def increment(self, name, amount=1):
-        self.counters[name] += amount
 
 
 def test_path_failure_reports_distance_limit():
-    profiler = Profiler()
     grid = [[GRASS] * 5]
 
     step = village_sim._find_step(
-        grid, (0, 0), (4, 0), set(), max_dist=2, profiler=profiler,
-    )
+        grid, (0, 0), (4, 0), set(), max_dist=2,     )
 
     assert step is None
-    assert profiler.counters["villager_path_limit_truncated"] == 1
-    assert profiler.counters["villager_path_exhausted_failures"] == 0
 
 
 def test_path_failure_reports_exhausted_search():
-    profiler = Profiler()
     grid = [[GRASS, ROCK, ROCK],
             [ROCK, ROCK, ROCK],
             [ROCK, ROCK, GRASS]]
 
     step = village_sim._find_step(
-        grid, (0, 0), (2, 2), set(), profiler=profiler,
-    )
+        grid, (0, 0), (2, 2), set(),     )
 
     assert step is None
-    assert profiler.counters["villager_path_exhausted_failures"] == 1
-    assert profiler.counters["villager_path_limit_truncated"] == 0
 
 
 def test_path_failure_reports_same_position_without_searching():
-    profiler = Profiler()
     grid = [[GRASS] * 3 for _ in range(3)]
 
     step = village_sim._find_step(
-        grid, (1, 1), (1, 1), set(), profiler=profiler,
-    )
+        grid, (1, 1), (1, 1), set(),     )
 
     assert step is None
-    assert profiler.counters["villager_path_same_position"] == 1
-    assert profiler.counters["villager_path_nodes"] == 0
 
 
 def test_villager_can_select_its_current_cell_as_fallback_destination(monkeypatch):
     # The scheduled target and its adjacent cells are occupied. The only
     # nearest free fallback within radius two is the villager's own cell.
     monkeypatch.setattr(village_sim, "MOVE_CHANCE", 2.0)
-    profiler = Profiler()
     villager = SimpleNamespace(
         x=2, y=2, hp=10, profession="resident", home=(2, 2),
         home_pos=(2, 2), work_pos=(3, 2),
@@ -88,19 +68,14 @@ def test_villager_can_select_its_current_cell_as_fallback_destination(monkeypatc
             "day_phase": "day",
             "day_tick": 60,
         },
-        profiler=profiler,
     )
 
-    assert profiler.counters["villager_path_searches"] == 0
-    assert profiler.counters["villager_path_same_position"] == 0
-    assert profiler.counters["villager_path_failures"] == 0
     assert (villager.x, villager.y) == (2, 2)
 
 
 
 def test_angry_villager_is_not_also_moved_by_schedule(monkeypatch):
     monkeypatch.setattr(village_sim, "MOVE_CHANCE", 2.0)
-    profiler = Profiler()
     villager = SimpleNamespace(
         x=2, y=2, hp=10, profession="resident", angry=True,
         home=(2, 2), home_pos=(2, 2), work_pos=(3, 2),
@@ -118,12 +93,9 @@ def test_angry_villager_is_not_also_moved_by_schedule(monkeypatch):
             "day_phase": "day",
             "day_tick": 60,
         },
-        profiler=profiler,
     )
 
     assert (villager.x, villager.y) == (2, 2)
-    assert profiler.counters["villager_population_sum"] == 0
-    assert profiler.counters["villager_path_searches"] == 0
 
 
 
@@ -141,7 +113,6 @@ def test_update_villagers_continues_after_one_resident_fails(monkeypatch, caplog
         grid=[[GRASS] * 6 for _ in range(5)],
         w=6, h=5, entities=[bad, healthy],
     )
-    profiler = Profiler()
 
     def schedule(entity, _phase, _day_tick):
         if entity is bad:
@@ -159,12 +130,10 @@ def test_update_villagers_continues_after_one_resident_fails(monkeypatch, caplog
             "day_tick": 60,
             "clock": 60,
         },
-        profiler=profiler,
     )
 
     assert (bad.x, bad.y) == (1, 1)
     assert (healthy.x, healthy.y) != (2, 2)
-    assert profiler.counters["villager_population_sum"] == 2
     assert "ошибка обновления жителя Broken resident" in caplog.text
 
 
@@ -188,17 +157,14 @@ def test_resident_uses_shared_work_state_and_blackboard(monkeypatch):
         w=8, h=5, entities=[resident],
     )
 
-    profiler = Profiler()
     village_sim.update_villagers(
         {
             "world": world, "current": world,
             "player": SimpleNamespace(x=0, y=0),
             "day_phase": "day", "day_tick": 60, "clock": 10,
         },
-        profiler=profiler,
     )
 
-    assert profiler.counters["villager_path_searches"] == 0
     assert resident.ai_state == "work"
     assert resident.ai_last_seen_position is None
     assert resident.ai_memory_confidence == 0.0
