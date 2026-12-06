@@ -36,6 +36,8 @@ TILE_SIZE = 28
 # The server enforces a 120 ms movement cooldown; a slightly longer client
 # repeat interval avoids sending commands that are guaranteed to be rejected.
 MOVE_REPEAT_INTERVAL = 0.15
+# Server attack cooldown is 0.45s; the small margin absorbs network jitter.
+AUTO_ATTACK_INTERVAL = 0.50
 WALK_ANIMATION_DURATION = 0.36
 WALK_ANIMATION_FRAME_INTERVAL = 0.12
 CAMERA_SMOOTHING = 12.0
@@ -128,6 +130,7 @@ class PixelGame:
         self.next_move_at = 0.0
         self.aim_angle: float | None = None
         self.last_angle = 0.0
+        self.auto_attack = None
         self.show_range = True
         self.chat: str | None = None
         self.request_seq = 0
@@ -175,15 +178,26 @@ class PixelGame:
                     self.closed = True
             elif kind == "state":
                 self.state = packet
-                if packet.get("ack") is not None:
-                    pass
+                attack = getattr(self, "auto_attack", None)
+                if (attack is not None
+                        and packet.get("ack") == attack.get("pending_req_id")):
+                    attack["pending_req_id"] = None
             elif kind == "log":
                 for line in packet.get("lines") or []:
                     self.add_log(line)
                     self.ui.notify(line)
+            elif kind == "ack":
+                attack = getattr(self, "auto_attack", None)
+                if (attack is not None
+                        and packet.get("req_id") == attack.get("pending_req_id")):
+                    attack["pending_req_id"] = None
             elif kind in ("info", "error", "result"):
                 message = packet.get("text", "")
-                if message:
+                suppress = (
+                    self._handle_auto_attack_error(packet)
+                    if kind == "error" else False
+                )
+                if message and not suppress:
                     self.add_log(message)
                     self.ui.notify(message)
             elif kind == "chat":
@@ -502,6 +516,17 @@ class PixelGame:
         surface.set_clip(previous_clip)
         return base_offset_y + map_h
 
+    @staticmethod
+    def _entity_target_id(entity):
+        """Return the stable target key sent by the server, with a test fallback."""
+        if entity.get("id") is not None:
+            return str(entity["id"])
+        return (
+            f"{entity.get('kind', '')}:{entity.get('ch', '?')}:"
+            f"{entity.get('name', '')}:{int(entity.get('x', 0))}:"
+            f"{int(entity.get('y', 0))}"
+        )
+
     def _build_targeting_state(self, state=None):
         """Adapt and cache a network snapshot for the original targeting API."""
         if state is None:
@@ -534,6 +559,7 @@ class PixelGame:
                 attitude=entity.get("att", "neutral"),
                 owner=entity.get("owner"),
                 hp=int(entity.get("hp", 0)),
+                target_id=self._entity_target_id(entity),
             )
             for entity in state.get("entities", [])
         ]
@@ -578,7 +604,17 @@ class PixelGame:
             return
 
         target = None
-        if self.aim_angle is not None:
+        attack = getattr(self, "auto_attack", None)
+        if attack is not None:
+            locked = next((
+                entity for entity in entities
+                if self._entity_target_id(entity) == attack.get("target_id")
+            ), None)
+            if locked is not None:
+                target = SimpleNamespace(
+                    x=int(locked.get("x", -1)), y=int(locked.get("y", -1)),
+                )
+        elif self.aim_angle is not None:
             _cells, target, _ranged = self._aim_preview(state)
 
         occupied = {
@@ -806,18 +842,136 @@ class PixelGame:
             angle = round(angle / 45.0) * 45.0 % 360
         return angle
 
-    def _fire(self):
-        if self.aim_angle is None:
-            return
-        angle = float(self.aim_angle)
+    def _send_attack_angle(self, angle, *, tracked=False, target_id=None):
+        """Send one attack and play the matching local animation."""
+        angle = float(angle) % 360
         self.last_angle = angle
         me = (self.state or {}).get("me", {})
         weapon_id = me.get("weapon")
         weapon = ITEMS.get(weapon_id, {})
         animation = "shoot" if weapon.get("ammo") else "melee"
         self._start_action_animation(angle, animation, item_id=weapon_id)
-        self.net.send(t="attack", angle=round(angle, 2))
+        payload = {"angle": round(angle, 2)}
+        if tracked:
+            if target_id is not None:
+                payload["target_id"] = target_id
+            return self.send_action("attack", **payload)
+        self.net.send(t="attack", **payload)
+        return None
+
+    def _fire(self):
+        if self.aim_angle is None:
+            return
+        self._send_attack_angle(self.aim_angle)
         self.aim_angle = None
+
+    def _start_auto_attack(self, now=None):
+        """Lock the hostile actually selected by the server-compatible hit preview."""
+        now = time.monotonic() if now is None else float(now)
+        angle = self._nearest_target_angle()
+        if angle is None:
+            return False
+        targeting_state = self._build_targeting_state(self.state or {})
+        target = game_aim_preview(targeting_state, angle)[1]
+        if (target is None or getattr(target, "attitude", "neutral") != "hostile"
+                or getattr(target, "kind", None) == "livestock"
+                or getattr(target, "owner", None) == "player"):
+            return False
+
+        target_id = getattr(target, "target_id", None)
+        if target_id is None:
+            return False
+        me = (self.state or {}).get("me", {})
+        self.auto_attack = {
+            "target_id": target_id,
+            "weapon_id": me.get("weapon"),
+            "pending_req_id": None,
+            "next_attack_at": now + AUTO_ATTACK_INTERVAL,
+        }
+        self.auto_attack["pending_req_id"] = self._send_attack_angle(
+            angle, tracked=True, target_id=target_id,
+        )
+        return True
+
+    def _locked_target_angle(self, target_id):
+        """Aim only at the locked entity; never substitute another enemy."""
+        state = self.state or {}
+        me = state.get("me", {})
+        raw_target = next((
+            entity for entity in state.get("entities", [])
+            if self._entity_target_id(entity) == target_id
+        ), None)
+        if raw_target is None or int(raw_target.get("hp", 0)) <= 0:
+            return None
+        if (raw_target.get("att") != "hostile"
+                or raw_target.get("kind") == "livestock"
+                or raw_target.get("owner") == "player"):
+            return None
+
+        dx = int(raw_target.get("x", 0)) - int(me.get("x", 0))
+        dy = int(raw_target.get("y", 0)) - int(me.get("y", 0))
+        if not (dx or dy):
+            return None
+        angle = math.degrees(math.atan2(dy, dx)) % 360
+        targeting_state = self._build_targeting_state(state)
+        if not game_is_ranged(targeting_state["player"]):
+            angle = round(angle / 45.0) * 45.0 % 360
+
+        # The preview mirrors server hit resolution. Stop rather than hit a
+        # different creature if the target moved behind a blocker or another foe.
+        hit_target = game_aim_preview(targeting_state, angle)[1]
+        if hit_target is None or getattr(hit_target, "target_id", None) != target_id:
+            return None
+        return angle
+
+    def _handle_auto_attack_error(self, packet):
+        """Handle a correlated server rejection without creating cooldown spam."""
+        attack = getattr(self, "auto_attack", None)
+        if (attack is None
+                or packet.get("req_id") != attack.get("pending_req_id")):
+            return False
+        attack["pending_req_id"] = None
+        if packet.get("code") == "cooldown":
+            try:
+                retry_after = max(0.0, float(packet.get("retry_after", 0.0)))
+            except (TypeError, ValueError):
+                retry_after = 0.0
+            attack["next_attack_at"] = time.monotonic() + retry_after + 0.05
+            return True
+        self.auto_attack = None
+        return False
+
+    def update_auto_attack(self, now=None):
+        """Repeat on the locked target while it remains alive, visible and hittable."""
+        attack = getattr(self, "auto_attack", None)
+        if attack is None:
+            return
+        now = time.monotonic() if now is None else float(now)
+        if (self.closed or self.ui.modal or self.chat is not None
+                or self.pending_action is not None):
+            self.auto_attack = None
+            return
+        state = self.state or {}
+        me = state.get("me", {})
+        if (int(me.get("hp", 1)) <= 0
+                or me.get("weapon") != attack.get("weapon_id")):
+            self.auto_attack = None
+            return
+
+        angle = self._locked_target_angle(attack["target_id"])
+        if angle is None:
+            self.auto_attack = None
+            return
+        if attack.get("pending_req_id") is not None or now < attack["next_attack_at"]:
+            return
+
+        attack["pending_req_id"] = self._send_attack_angle(
+            angle, tracked=True, target_id=attack["target_id"],
+        )
+        attack["next_attack_at"] = now + AUTO_ATTACK_INTERVAL
+
+    def cancel_auto_attack(self):
+        self.auto_attack = None
 
     def _start_action_animation(self, angle, kind, *, item_id=None, now=None):
         """Start a brief visual-only swing, shot or tool-use animation."""
@@ -934,6 +1088,7 @@ class PixelGame:
             # Ignore OS-generated repeated KEYDOWN events for an already-held key.
             return
 
+        self.cancel_auto_attack()
         previous_direction = self._held_move_direction()
         self.facing_angle = math.degrees(math.atan2(direction[1], direction[0])) % 360
         self.held_move_keys[key] = direction
@@ -989,6 +1144,10 @@ class PixelGame:
         lower = char.lower()
         direction = self._direction(event)
 
+        if getattr(self, "auto_attack", None) is not None and key == pygame.K_ESCAPE:
+            self.cancel_auto_attack()
+            return
+
         if self.aim_angle is not None:
             if key in (pygame.K_ESCAPE, pygame.K_q, pygame.K_x) or lower == "x":
                 self.aim_angle = None
@@ -1038,11 +1197,10 @@ class PixelGame:
         elif lower == "m":
             self.ui.open_livestock()
         elif key == pygame.K_f or lower in ("f", "а"):
-            target_angle = self._nearest_target_angle()
-            if target_angle is not None:
-                # Auto-aim and attack in one keypress; no second confirmation.
-                self.aim_angle = target_angle
-                self._fire()
+            if self.auto_attack is not None:
+                self.cancel_auto_attack()
+            else:
+                self._start_auto_attack()
         elif lower == "v":
             self.show_range = not self.show_range
             self.ui.notify("Радиус атаки: " + ("включён" if self.show_range else "выключен"))
@@ -1139,7 +1297,9 @@ class PixelGame:
                         self.handle_key_up(event)
                     elif event.type == pygame.WINDOWFOCUSLOST:
                         self.clear_held_movement()
+                        self.cancel_auto_attack()
                 self.update_held_movement()
+                self.update_auto_attack()
                 self.draw()
                 pygame.display.flip()
                 clock.tick(60)
