@@ -770,8 +770,8 @@ class PixelUI:
             self._draw_village(surface, modal, left, top, width, height)
         footer = (
             "J/K: прокрутка · Esc: назад"
-            if kind == "journal" else
-            "Сетевой мир продолжает обновляться · Esc: вернуться"
+            if kind in ("journal", "village") else
+            "J/K: выбор · Enter: действие · Esc: назад"
             if kind == "pause" else
             "Enter: действие    H/L: категория    J/K: выбор    Esc: назад"
             if kind == "inventory" else
@@ -1136,10 +1136,10 @@ class PixelUI:
                    f"Золото: {me.get('gold', 0)} · Оружие +{me.get('weapon_bonus', 0)} · Доспех +{me.get('armor_bonus', 0)}",
                    left, top + 38, color=MUTED)
         rows = [
-            ("Зелье лечения (+12 HP) · 15 золота", "", ""),
-            ("Улучшить оружие · +1 к урону", "", ""),
-            ("Улучшить доспех · +1 к защите", "", ""),
-            ("Продать всё мясо", "", ""),
+            ("1. Зелье лечения (+12 HP) · 15 золота", "", ""),
+            ("2. Улучшить оружие · +1 к урону", "", ""),
+            ("3. Улучшить доспех · +1 к защите", "", ""),
+            ("4. Продать всё мясо", "", ""),
         ]
         self._draw_rows(
             surface, rows, left, top + 82, width, height - 150, row_h, modal,
