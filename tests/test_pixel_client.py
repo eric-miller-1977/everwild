@@ -248,6 +248,8 @@ def _aim_input_game(state):
     game.name = "TestPlayer"
     game.request_seq = 0
     game.closed = False
+    game.held_move_keys = {}
+    game.next_move_at = 0.0
     game.ui = SimpleNamespace(modal=None)
     game.net = DummyNetwork()
     return game
