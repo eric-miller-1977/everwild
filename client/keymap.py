@@ -71,16 +71,15 @@ def normalize_curses_key(key, key_max=511):
     return key
 
 
-def normalize_pygame_event(event, key_code):
-    """Return (physical keycode, physical character) for a Pygame key event."""
+def normalize_pygame_event(event):
+    """Return physical keycode/character without requiring Pygame initialization."""
     raw_char = getattr(event, "unicode", "") or ""
     char = normalize_char(raw_char)
     key = getattr(event, "key", None)
     if len(raw_char) == 1 and char != raw_char:
-        try:
-            key = key_code(char.lower())
-        except (TypeError, ValueError):
-            pass
+        # SDL printable keycodes use ASCII values, so a translated physical
+        # character can be mapped without calling pygame.key.key_code().
+        key = ord(char.lower())
     return key, char
 
 
