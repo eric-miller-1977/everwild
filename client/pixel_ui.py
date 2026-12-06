@@ -145,6 +145,10 @@ class PixelUI:
         self.open("skills", message="")
 
     def open_livestock(self):
+        level = (self.game.state or {}).get("level", {})
+        if level.get("dungeon"):
+            self.notify("Животными можно управлять только на поверхности.")
+            return
         self.farm_data = None
         self.open("livestock", message="")
         self.send("livestock", action="list")
@@ -471,6 +475,13 @@ class PixelUI:
 
         # W/S are the original list-navigation aliases, but in the trade
         # menu they remain shortcuts for weapon shop and selling.
+        if kind == "village":
+            if key in (pygame.K_UP, pygame.K_w, pygame.K_k):
+                modal["scroll"] = max(0, modal.get("scroll", 0) - 1)
+            elif key in (pygame.K_DOWN, pygame.K_s, pygame.K_j):
+                modal["scroll"] = modal.get("scroll", 0) + 1
+            return True
+
         nav_up = (pygame.K_UP, pygame.K_k) if kind == "trade" else (
             pygame.K_UP, pygame.K_w, pygame.K_k)
         nav_down = (pygame.K_DOWN, pygame.K_j) if kind == "trade" else (
