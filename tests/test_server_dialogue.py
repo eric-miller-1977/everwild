@@ -8,6 +8,7 @@ SERVER_DIR = Path(__file__).resolve().parents[1] / "server"
 sys.path.insert(0, str(SERVER_DIR))
 
 import server as server_module  # noqa: E402
+import village_sim as village_sim_module  # noqa: E402
 
 
 class FakeTransport:
@@ -91,22 +92,47 @@ def test_server_ends_dialogue_and_clears_session_state():
     assert session.dialogue_node is None
 
 
-def test_server_continues_dialogue_if_npc_moves_after_conversation_starts():
+def test_server_pauses_villager_until_every_player_finishes_dialogue(monkeypatch):
     game, session, guard = make_dialogue_session()
     guard.profession = "guard"
+    game.world.entities[:] = [guard]
+    guard.x = session.player.x + 2
+    guard.y = session.player.y
+
+    other = game.join("SecondDialogueTester", FakeWriter(), 10, 8)
     game.start_npc_dialogue(session, guard, "guard")
+    game.start_npc_dialogue(other, guard, "guard")
 
-    # Village NPCs keep following their schedules while the dialogue is open.
-    # Moving out of interaction range must not discard the first response.
-    guard.x += 3
+    decisions = []
+    original_decide = village_sim_module.decide_npc_action
+
+    def track_decision(entity, *args, **kwargs):
+        decisions.append(entity)
+        return original_decide(entity, *args, **kwargs)
+
+    monkeypatch.setattr(village_sim_module, "decide_npc_action", track_decision)
+    original_position = (guard.x, guard.y)
+
+    game.tick()
+    assert (guard.x, guard.y) == original_position
+    assert guard.current_task == "разговаривает с игроком"
+    assert guard not in decisions
+
+    # The NPC remains paused while the second player still has an open dialogue.
     game.act_dialogue(session, {"choice": "duty"})
+    assert session.writer.messages[-1]["node"] == "duty"
+    game.act_dialogue(session, {"choice": "__close__"})
+    decisions.clear()
+    game.tick()
+    assert guard not in decisions
+    assert guard.current_task == "разговаривает с игроком"
 
-    packet = session.writer.messages[-1]
-    assert packet["t"] == "dialog"
-    assert packet["dialogue_id"] == "guard"
-    assert packet["node"] == "duty"
-    assert session.dialogue_npc is guard
-    assert session.dialogue_node == "duty"
+    # Once the last conversation ends, normal scheduling resumes on the next tick.
+    game.act_dialogue(other, {"choice": "__close__"})
+    decisions.clear()
+    game.tick()
+    assert guard in decisions
+    assert guard.current_task != "разговаривает с игроком"
 
 
 @pytest.mark.parametrize("failure", ["dead", "removed"])
