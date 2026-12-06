@@ -1,8 +1,10 @@
 """Integration tests for server-authoritative NPC dialogue sessions."""
 import json
 import sys
-import pytest
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 SERVER_DIR = Path(__file__).resolve().parents[1] / "server"
 sys.path.insert(0, str(SERVER_DIR))
@@ -37,6 +39,35 @@ def make_dialogue_session():
     elder.profession = "elder"
     session.level.entities.append(elder)
     return game, session, elder
+
+
+def make_mobile_guard(game, sessions):
+    level = sessions[0].level
+    occupied = game.occupied(level)
+    directions = ((1, 0), (-1, 0), (0, 1), (0, -1))
+
+    for y in range(1, level.h - 1):
+        for x in range(1, level.w - 1):
+            position = (x, y)
+            if position in occupied or not server_module.walkable(level.grid, x, y):
+                continue
+            for dx, dy in directions:
+                target = (x + dx, y + dy)
+                if target in occupied or not server_module.walkable(
+                    level.grid, *target,
+                ):
+                    continue
+                guard = server_module.entities.Entity(
+                    x, y, "G", "Стражник", 10, (0, 0), "", "peaceful",
+                )
+                guard.profession = "guard"
+                guard.patrol_route = [target]
+                guard.home_pos = target
+                guard.work_pos = target
+                level.entities.append(guard)
+                return guard, target, (dx, dy)
+
+    raise AssertionError("Could not find two adjacent free walkable cells")
 
 
 def test_server_starts_elder_dialogue_and_tracks_current_node():
@@ -91,13 +122,13 @@ def test_server_ends_dialogue_and_clears_session_state():
     assert session.dialogue_node is None
 
 
-def test_server_continues_dialogue_if_npc_moves_after_conversation_starts():
+def test_server_dialogue_survives_npc_displacement_after_conversation_starts():
     game, session, guard = make_dialogue_session()
     guard.profession = "guard"
     game.start_npc_dialogue(session, guard, "guard")
 
-    # Village NPCs keep following their schedules while the dialogue is open.
-    # Moving out of interaction range must not discard the first response.
+    # A separate world event may still displace an NPC; it must not discard
+    # a response in a conversation that has already started.
     guard.x += 3
     game.act_dialogue(session, {"choice": "duty"})
 
@@ -107,6 +138,57 @@ def test_server_continues_dialogue_if_npc_moves_after_conversation_starts():
     assert packet["node"] == "duty"
     assert session.dialogue_npc is guard
     assert session.dialogue_node == "duty"
+
+
+def test_villager_stays_paused_until_all_players_finish_dialogue(monkeypatch):
+    game, session, elder = make_dialogue_session()
+    session.level.entities.remove(elder)
+    second_session = game.join("DialogueGuest", FakeWriter(), 10, 8)
+    guard, target, step = make_mobile_guard(game, [session, second_session])
+    start = (guard.x, guard.y)
+
+    village_globals = server_module.update_villagers.__globals__
+    original_decide = village_globals["decide_npc_action"]
+
+    def deterministic_decision(entity, *args, **kwargs):
+        if entity is guard:
+            return SimpleNamespace(
+                state=village_globals["PATROL"],
+                target=target,
+                step=step,
+            )
+        return original_decide(entity, *args, **kwargs)
+
+    class AlwaysMove:
+        @staticmethod
+        def random():
+            return 0.0
+
+    monkeypatch.setitem(
+        village_globals, "decide_npc_action", deterministic_decision,
+    )
+    monkeypatch.setitem(village_globals, "RNG", AlwaysMove())
+
+    game.start_npc_dialogue(session, guard, "guard")
+    game.start_npc_dialogue(second_session, guard, "guard")
+
+    # The villager keeps evaluating their AI, but dialogue blocks movement.
+    game.tick()
+    assert (guard.x, guard.y) == start
+    assert guard.current_task == "разговаривает с игроком"
+
+    # Ending one conversation must not release an NPC still talking to
+    # another player.
+    game.act_dialogue(session, {"choice": "__close__"})
+    game.tick()
+    assert (guard.x, guard.y) == start
+    assert guard.current_task == "разговаривает с игроком"
+
+    # Once the final conversation ends, the normal schedule resumes.
+    game.act_dialogue(second_session, {"choice": "__close__"})
+    game.tick()
+    assert (guard.x, guard.y) == target
+    assert guard.current_task == "дежурит и патрулирует"
 
 
 @pytest.mark.parametrize("failure", ["dead", "removed"])
