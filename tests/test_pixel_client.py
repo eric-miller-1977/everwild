@@ -403,3 +403,33 @@ def test_held_movement_clears_when_modal_or_focus_blocks_game_input():
     game.update_held_movement(now=game.next_move_at + 1.0)
     assert len(game.net.commands) == 2
     assert game.held_move_keys == {}
+
+
+
+def test_walk_animation_activates_on_position_change_then_returns_to_idle():
+    game = object.__new__(PixelGame)
+    game._movement_tracks = {}
+
+    # Initial snapshots and unchanged positions do not animate.
+    assert game._movement_frame(("entity", "wolf"), 4, 5, now=1.00) == 0
+    assert game._movement_frame(("entity", "wolf"), 4, 5, now=1.15) == 0
+
+    # A changed server position starts a short two-frame walk cycle.
+    assert game._movement_frame(("entity", "wolf"), 5, 5, now=2.00) == 0
+    assert game._movement_frame(("entity", "wolf"), 5, 5, now=2.13) == 1
+    assert game._movement_frame(("entity", "wolf"), 5, 5, now=2.25) == 0
+
+    # Once the movement window expires, the sprite stays in its idle pose.
+    assert game._movement_frame(("entity", "wolf"), 5, 5, now=2.40) == 0
+
+
+def test_walk_sprite_frames_are_distinct_and_keep_pixel_art_dimensions():
+    from pixel_assets import make_sprite
+
+    idle = make_sprite("player", frame=0)
+    walking = make_sprite("player", frame=1)
+
+    assert idle.get_size() == walking.get_size() == (16, 16)
+    assert pygame.image.tostring(idle, "RGBA") != pygame.image.tostring(
+        walking, "RGBA"
+    )
