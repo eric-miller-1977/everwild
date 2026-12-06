@@ -1,7 +1,7 @@
 """Generation and routing for the arctic, desert, marsh and capital regions."""
 from config import (
     DESERT_ROCK, DOOR, DUNE, FLOOR, GRASS, HOUSE, ICE, MUD, REGION_GATE,
-    REEDS, ROAD, ROCK, SAND, SNOW, SNOW_TREE, SWAMP_TREE, SWAMP_WATER,
+    REEDS, ROAD, ROCK, SAND, SNOW, SNOW_TREE, SWAMP_TREE, SWAMP_WATER, TREE,
     WALKABLE, WATER, WORLD_H, WORLD_W, RNG,
 )
 from entities import Level, spawn
