@@ -150,6 +150,8 @@ class PixelUI:
         self.send("livestock", action="list")
 
     def open_interaction(self):
+        self.active_entity = None
+        self.active_npc = None
         state = self.game.state or {}
         me = state.get("me", {})
         px, py = int(me.get("x", 0)), int(me.get("y", 0))
@@ -414,7 +416,13 @@ class PixelUI:
         kind = modal["kind"]
         key, char = event.key, event.unicode or ""
         lower = char.lower()
-        if key == pygame.K_ESCAPE or lower == "q":
+        close_shortcuts = {
+            "inventory": {"i"},
+            "crafting": {"c"},
+            "skills": {"b"},
+        }
+        if (key == pygame.K_ESCAPE or lower == "q"
+                or lower in close_shortcuts.get(kind, set())):
             if kind == "dialogue":
                 self.send("dialogue", choice="__close__")
             self.close()
@@ -453,10 +461,16 @@ class PixelUI:
                 self._activate()
                 return True
 
-        if key in (pygame.K_UP, pygame.K_w, pygame.K_k):
+        # W/S are the original list-navigation aliases, but in the trade
+        # menu they remain shortcuts for weapon shop and selling.
+        nav_up = (pygame.K_UP, pygame.K_k) if kind == "trade" else (
+            pygame.K_UP, pygame.K_w, pygame.K_k)
+        nav_down = (pygame.K_DOWN, pygame.K_j) if kind == "trade" else (
+            pygame.K_DOWN, pygame.K_s, pygame.K_j)
+        if key in nav_up:
             modal["cursor"] = max(0, modal.get("cursor", 0) - 1)
             return True
-        if key in (pygame.K_DOWN, pygame.K_s, pygame.K_j):
+        if key in nav_down:
             modal["cursor"] = modal.get("cursor", 0) + 1
             return True
         elif kind == "inventory":
