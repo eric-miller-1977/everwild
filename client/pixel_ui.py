@@ -547,7 +547,9 @@ class PixelUI:
         key, char = event.key, event.unicode or ""
         lower = char.lower()
         if kind == "journal":
-            if key in (pygame.K_UP, pygame.K_k, pygame.K_PAGEUP):
+            if key == pygame.K_ESCAPE or lower == "q":
+                self.close()
+            elif key in (pygame.K_UP, pygame.K_k, pygame.K_PAGEUP):
                 modal["scroll"] = min(80, modal.get("scroll", 0) + (
                     10 if key == pygame.K_PAGEUP else 1
                 ))
