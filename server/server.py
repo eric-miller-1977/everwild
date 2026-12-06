@@ -32,8 +32,8 @@ def _find_game_dir():
     return path
 
 
-GAME_DIR = _find_game_dir()
-sys.path.insert(0, GAME_DIR)
+GAME_MODULES_DIR = _find_game_dir()
+sys.path.insert(0, GAME_MODULES_DIR)
 
 import config
 from config import (BIOME_NAME, GLYPH, GRASS, OPAQUE, RNG, SIGHT,
