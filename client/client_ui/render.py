@@ -21,6 +21,15 @@ WATER_ANIM = True
 GRASS_TEXTURE = True
 RING_GLYPH = '•'
 RING_KEEP_GLYPH = (DOOR, STAIRS_DOWN, STAIRS_UP, FENCE_GATE)
+
+# The map uses two terminal columns per tile. Printable ASCII markers avoid
+# ambiguous-width emoji glyphs leaving an unpainted (black) half-cell in curses.
+STRUCTURE_MARKERS = {
+    'campfire': 'CF',
+    'workbench': 'WB',
+    'forge': 'FG',
+}
+
 WIDE_EMOJI = {TREE: '🌲', DOOR: '🚪', STAIRS_DOWN: '⏬', STAIRS_UP: '⏫'}
 EMOJI_ENTITY = {
     'r': '🐀', 'g': '👺', 'b': '🦹', 'w': '🐺', 'v': '🧑',
@@ -112,12 +121,14 @@ def _draw_map(scr, lvl, player, visible, camx, camy, vw, vh, pal, ov, ambient_ti
     for structure in getattr(lvl, 'structures', ()) or ():
         if isinstance(structure, dict):
             sx, sy = structure.get('x'), structure.get('y')
-            glyph = structure.get('glyph')
+            station_id = structure.get('type')
         else:
             sx, sy = getattr(structure, 'x', None), getattr(structure, 'y', None)
-            glyph = getattr(structure, 'glyph', None)
-        if type(sx) is int and type(sy) is int and isinstance(glyph, str) and glyph:
-            structures[(sx, sy)] = glyph
+            station_id = getattr(structure, 'type', None)
+        if type(sx) is int and type(sy) is int:
+            structures[(sx, sy)] = (
+                STRUCTURE_MARKERS.get(station_id, '[]'), station_id,
+            )
     for sy in range(vh):
         wy = camy + sy
         row = grid[wy]
@@ -135,8 +146,9 @@ def _draw_map(scr, lvl, player, visible, camx, camy, vw, vh, pal, ov, ambient_ti
                 base = tile_glyph(pal, t, wx, wy, tick=tick)
                 if pos in lvl.crops:
                     base = crop_glyph(lvl.crops[pos])
-                if pos in structures:
-                    base = structures[pos]
+                structure = structures.get(pos)
+                if structure is not None:
+                    base = structure[0]
                 if pos in ov.aim_cells:
                     glyph = wide('*') if ov.aim_ranged else base
                     put(scr, sy + y_offset, px, glyph, pal.aim_attr(t, light))
@@ -144,14 +156,20 @@ def _draw_map(scr, lvl, player, visible, camx, camy, vw, vh, pal, ov, ambient_ti
                     glyph = base if t in RING_KEEP_GLYPH else wide(RING_GLYPH)
                     put(scr, sy + y_offset, px, glyph, pal.ring_attr(t, light))
                 else:
-                    put(scr, sy + y_offset, px, base, pal.tile_attr(t, light))
+                    attr = (pal.structure_attr(structure[1])
+                            if structure is not None else pal.tile_attr(t, light))
+                    put(scr, sy + y_offset, px, base, attr)
             elif pos in lvl.seen:
                 memory_glyph = tile_glyph(pal, t, wx, wy, tick=tick)
                 if pos in lvl.crops:
                     memory_glyph = crop_glyph(lvl.crops[pos])
-                if pos in structures:
-                    memory_glyph = structures[pos]
-                put(scr, sy + y_offset, px, memory_glyph, pal.tile_attr(t, LIGHT_MEMORY))
+                structure = structures.get(pos)
+                if structure is not None:
+                    memory_glyph = structure[0]
+                    attr = pal.structure_attr(structure[1], memory=True)
+                else:
+                    attr = pal.tile_attr(t, LIGHT_MEMORY)
+                put(scr, sy + y_offset, px, memory_glyph, attr)
 
 
 def _entity_glyph(e):
