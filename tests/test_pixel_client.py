@@ -160,3 +160,36 @@ def test_elder_dialogue_can_open_and_return_from_village_overview():
     assert game.actions == [("village", {})]
     ui.close()
     assert ui.modal["kind"] == "dialogue"
+
+
+
+def test_entity_sprite_key_uses_server_role_and_entity_metadata():
+    from pixel_assets import entity_sprite_key
+
+    assert entity_sprite_key({"ch": "v"}) == "npc_resident"
+    assert entity_sprite_key({"ch": "f"}) == "npc_farmer"
+    assert entity_sprite_key({"ch": "v", "job": "guard"}) == "npc_guard"
+    assert entity_sprite_key({"ch": "v", "job": "crop_farmer"}) == "npc_farmer"
+    assert entity_sprite_key({"ch": "v", "elder": True}) == "npc_elder"
+    assert entity_sprite_key({"ch": "v", "caravan_active": True}) == "entity_caravan"
+    assert entity_sprite_key({"ch": "c"}) == "entity_c"
+    assert entity_sprite_key({"ch": "G"}) == "entity_G"
+
+
+def test_character_and_creature_sprites_have_distinct_pixel_art():
+    from pixel_assets import make_sprite
+
+    variants = [
+        "player", "npc_resident", "npc_farmer", "npc_herder",
+        "npc_trader", "npc_guard", "npc_elder",
+        "entity_r", "entity_g", "entity_b", "entity_w",
+        "entity_c", "entity_o", "entity_h", "entity_k",
+        "entity_d", "entity_e", "entity_p", "entity_z",
+        "entity_s", "entity_G", "entity_C", "entity_caravan",
+    ]
+    rendered = [pygame.image.tostring(make_sprite(key), "RGBA")
+                for key in variants]
+
+    assert len(set(rendered)) == len(variants)
+    assert all(make_sprite(key).get_size() == (16, 16) for key in variants)
+    assert all(make_sprite(key).get_bounding_rect().width > 0 for key in variants)
