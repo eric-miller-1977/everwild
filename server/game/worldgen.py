@@ -120,7 +120,7 @@ def _connect_exit_to_village(grid, portal_inside, villages):
 
 
 def _region_approach_cells():
-    """Cells reserved for unobstructed travel through the three border gates."""
+    """Cells reserved for unobstructed travel through the four border gates."""
     center = WORLD_W // 2
     side = WORLD_H // 2
     return (
@@ -262,7 +262,7 @@ def generate_world():
     for y in range(WORLD_H):
         grid[y][0] = grid[y][WORLD_W - 1] = ROCK
 
-    # Three permanent border passages connect the heartlands to distinct regions.
+    # Four permanent border passages connect the heartlands to neighboring regions.
     center = WORLD_W // 2
     grid[0][center] = REGION_GATE
     for y in range(1, 10):
