@@ -1956,6 +1956,65 @@ def test_pause_menu_supports_keyboard_close_and_sound_toggle(monkeypatch):
     assert ui.modal is None
 
 
+def test_creative_teleport_menu_uses_keyboard_and_sends_selected_region():
+    actions = []
+    game = SimpleNamespace(
+        welcome={"creative": True},
+        state={"level": {"region_id": "heartlands", "dungeon": False}},
+        send_action=lambda kind, **payload: actions.append((kind, payload)),
+    )
+    ui = PixelUI(game)
+
+    assert ui.open_teleport() is True
+    assert ui.modal["kind"] == "teleport"
+    assert [item["id"] for item in ui.modal["destinations"]] == [
+        "heartlands", "frostlands", "desert", "swamp", "capital",
+    ]
+    assert ui.modal["current_region"] == "heartlands"
+
+    ui.handle_key(SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_5, unicode="5", mod=0,
+    ))
+
+    assert actions == [("teleport", {"region": "capital"})]
+    assert ui.modal is None
+
+
+def test_creative_teleport_menu_is_hidden_when_server_is_not_creative():
+    game = SimpleNamespace(
+        welcome={"creative": False},
+        state={"level": {"region_id": "heartlands"}},
+        send_action=lambda *_args, **_kwargs: None,
+    )
+    ui = PixelUI(game)
+
+    assert ui.open_teleport() is False
+    assert ui.modal is None
+
+
+def test_f3_opens_creative_teleport_only_when_server_allows_it():
+    for creative, expected in ((True, 1), (False, 0)):
+        opened = []
+        game = object.__new__(PixelGame)
+        game.ui = SimpleNamespace(
+            modal=None, side_panel=None,
+            open_teleport=lambda: opened.append(True),
+        )
+        game.welcome = {"creative": creative}
+        game.chat = None
+        game.aim_angle = None
+        game.pending_action = None
+        game.state = {"me": {}}
+        game.net = SimpleNamespace(send=lambda **_message: None)
+        game.held_move_keys = {}
+        game.closed = False
+
+        game.handle_key(SimpleNamespace(
+            type=pygame.KEYDOWN, key=pygame.K_F3, unicode="", mod=0,
+        ))
+
+        assert len(opened) == expected
+
 
 def test_shift_f_restores_manual_aim_without_a_target():
     game = _aim_input_game(_aim_test_state("bow", []))
