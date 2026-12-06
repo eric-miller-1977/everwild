@@ -199,6 +199,12 @@ def test_capital_is_a_dense_city_with_specialist_npcs():
         if building["kind"] == "residential"
     ]
     assert homes
+    # A player should never walk through a straight chain of door tiles.
+    for building in city.city_buildings:
+        doorways = [building["door"], *building.get("internal_doors", ())]
+        for index, first in enumerate(doorways):
+            for second in doorways[index + 1:]:
+                assert abs(first[0] - second[0]) + abs(first[1] - second[1]) >= 3
     assert all(building["room_count"] == 3 for building in homes)
     assert all(
         len(building["internal_doors"]) == 2
@@ -257,6 +263,10 @@ def test_capital_is_a_dense_city_with_specialist_npcs():
         pet for pet in pets if getattr(pet, "city_district", None) == "residential"
     ]
     assert {pet.char for pet in pets} >= {"m", "j"}
+    cats = [pet for pet in pets if pet.char == "m"]
+    assert cats
+    assert all(0 <= pet.coat_variant < 8 for pet in cats)
+    assert len({pet.coat_variant for pet in cats}) > 1
     assert len(plaza_pets) == 4
     visible_cells = compute_visible(city.grid, *city.player_start, SIGHT)
     assert all((pet.x, pet.y) in visible_cells for pet in plaza_pets)
