@@ -59,7 +59,7 @@ TILE_NAMES = {
     15: "region_gate", 16: "snow", 17: "snow_tree", 18: "ice",
     19: "sand", 20: "dune", 21: "desert_rock", 22: "mud",
     23: "swamp_water", 24: "reeds", 25: "swamp_tree",
-    26: "low_object",
+    26: "low_object", 27: "furniture",
 }
 
 
@@ -644,7 +644,7 @@ class PixelGame:
                     if level.get("region_id") == "capital"
                     else f"house_door_{door_side}"
                 )
-            elif tile_id == 8 and level.get("region_id") == "capital":
+            elif tile_id in (8, 27) and level.get("region_id") == "capital":
                 tile_key = "city_floor"
             elif tile_id == 7:
                 # Paths merge through their four cardinal neighbours. A road
@@ -703,6 +703,13 @@ class PixelGame:
                 int(time.monotonic() * 4) % 2 if structure_type == "campfire" else 0
             )
             surface.blit(self._sprite(structure_type, structure_frame), (px, py))
+
+        for furnishing in level.get("furniture", []):
+            fx, fy = int(furnishing["x"]), int(furnishing["y"])
+            px, py = self._cell_screen_pos(fx, fy, x0, y0, offset_x, offset_y)
+            furniture_type = str(furnishing.get("type", "table"))
+            frame = int(time.monotonic() * 4) % 2 if furniture_type == "hearth" else 0
+            surface.blit(self._sprite(furniture_type, frame), (px, py))
 
         # Shade terrain, crops and structures together; live entities are only
         # supplied by the server for currently visible cells.
