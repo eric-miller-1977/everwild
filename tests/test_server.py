@@ -198,6 +198,134 @@ def test_move_does_not_gather_resource_with_wrong_tool(
     assert session.player.inventory.count("wood") == 0
 
 
+@pytest.mark.parametrize(
+    ("profession", "dialogue_id"),
+    [
+        ("elder", "elder"),
+        ("guard", "guard"),
+        ("crop_farmer", "crop_farmer"),
+        ("herder", "herder"),
+        ("resident", "resident"),
+        (None, "resident"),
+    ],
+)
+def test_moving_into_friendly_villager_opens_their_dialogue(
+    game, session, monkeypatch, profession, dialogue_id,
+):
+    level = server_module.entities.Level(
+        "Friendly villager approach",
+        [[server_module.config.GRASS for _ in range(8)] for _ in range(8)],
+    )
+    session.view["current"] = level
+    session.player.x, session.player.y = 3, 3
+    npc = server_module.entities.Entity(
+        4, 3, "v", "Дружественный житель", 10, (1, 2), kind="peaceful",
+    )
+    npc.profession = profession
+    level.entities.append(npc)
+    started = []
+    monkeypatch.setattr(
+        game, "start_npc_dialogue",
+        lambda current, target, dialogue: started.append((current, target, dialogue)),
+    )
+
+    game.act_move(session, {"dx": 1, "dy": 0})
+
+    assert (session.player.x, session.player.y) == (3, 3)
+    assert started == [(session, npc, dialogue_id)]
+
+
+def test_moving_into_friendly_villager_talks_to_that_exact_npc(
+    game, session, monkeypatch,
+):
+    level = server_module.entities.Level(
+        "Choose contacted villager",
+        [[server_module.config.GRASS for _ in range(8)] for _ in range(8)],
+    )
+    session.view["current"] = level
+    session.player.x, session.player.y = 3, 3
+    contacted = server_module.entities.Entity(
+        4, 3, "v", "Житель впереди", 10, (1, 2), kind="peaceful",
+    )
+    contacted.profession = "resident"
+    nearby = server_module.entities.Entity(
+        3, 4, "v", "Другой житель", 10, (1, 2), kind="peaceful",
+    )
+    nearby.profession = "guard"
+    level.entities.extend((nearby, contacted))
+    started = []
+    monkeypatch.setattr(
+        game, "start_npc_dialogue",
+        lambda _current, target, dialogue: started.append((target, dialogue)),
+    )
+
+    game.act_move(session, {"dx": 1, "dy": 0})
+
+    assert started == [(contacted, "resident")]
+    assert (session.player.x, session.player.y) == (3, 3)
+
+
+def test_moving_into_open_trader_opens_trade_dialogue(game, session):
+    level = server_module.entities.Level(
+        "Approach trader",
+        [[server_module.config.GRASS for _ in range(8)] for _ in range(8)],
+    )
+    session.view["current"] = level
+    session.player.x, session.player.y = 3, 3
+    trader = server_module.entities.Entity(
+        4, 3, "v", "Торговец", 10, (1, 2), kind="peaceful",
+    )
+    trader.profession = "trader"
+    trader.current_task = "торгует на рынке"
+    trader.schedule_target = (4, 3)
+    level.entities.append(trader)
+    game.shared["day_phase"] = "day"
+
+    game.act_move(session, {"dx": 1, "dy": 0})
+
+    assert (session.player.x, session.player.y) == (3, 3)
+    assert {
+        "t": "dialog", "kind": "trader", "name": "Торговец",
+    } in session.writer.messages
+
+
+@pytest.mark.parametrize(
+    ("kind", "owner"),
+    [
+        ("livestock", "player"),
+        ("animal", "player"),
+        ("peaceful", None),
+    ],
+)
+def test_moving_into_owned_animal_or_hostile_npc_does_not_start_dialogue(
+    game, session, monkeypatch, kind, owner,
+):
+    level = server_module.entities.Level(
+        "Non-friendly contact",
+        [[server_module.config.GRASS for _ in range(8)] for _ in range(8)],
+    )
+    session.view["current"] = level
+    session.player.x, session.player.y = 3, 3
+    target = server_module.entities.Entity(
+        4, 3, "c" if kind != "peaceful" else "v",
+        "Животное или враждебный житель", 10, (1, 2), kind=kind,
+    )
+    target.owner = owner
+    if kind == "peaceful":
+        target.angry = True
+    level.entities.append(target)
+    started = []
+    monkeypatch.setattr(
+        game, "start_npc_dialogue",
+        lambda *_args: started.append(True),
+    )
+
+    game.act_move(session, {"dx": 1, "dy": 0})
+
+    assert started == []
+    assert (session.player.x, session.player.y) == (3, 3)
+
+
 def test_join_places_players_on_distinct_cells(game):
     first = game.join("One", FakeWriter(), 10, 8)
     second = game.join("Two", FakeWriter(), 10, 8)

@@ -667,6 +667,10 @@ class GameServer:
         if target:
             if target.kind == 'chest':
                 s.say('Клетка занята сундуком. Используй interact, чтобы открыть.')
+            elif target.kind == 'peaceful' and target.attitude == 'friendly':
+                # Столкновение с дружественным жителем — обычное взаимодействие
+                # именно с этой целью, не с произвольным ближайшим NPC.
+                self._interact_with_entity(s, target)
             else:
                 s.say(f'Путь занят: {target.name}.')
             return
@@ -850,6 +854,10 @@ class GameServer:
         if not 0 <= index < len(near):
             index = 0
         target = near[index]
+        self._interact_with_entity(s, target)
+
+    def _interact_with_entity(self, s, target):
+        """Run the normal interaction for one exact nearby entity."""
         job = getattr(target, 'profession', None)
         if target.kind == 'chest':
             open_chest(s.view, target)
@@ -867,9 +875,13 @@ class GameServer:
                 task = getattr(target, 'current_task', None) or 'отдыхает'
                 s.say(f'{target.name} сейчас не принимает посетителей: {task}.')
                 self.send_entity_info(s, target)
-        elif (target.kind == 'peaceful' and not target.angry
-              and job in ('guard', 'crop_farmer', 'herder', 'resident')):
-            self.start_npc_dialogue(s, target, job)
+        elif target.kind == 'peaceful' and not target.angry:
+            # Для всех дружественных людей есть разговор. NPC без отдельной
+            # профессии используют общий диалог обычного жителя.
+            dialogue_id = job if job in (
+                'guard', 'crop_farmer', 'herder', 'resident',
+            ) else 'resident'
+            self.start_npc_dialogue(s, target, dialogue_id)
         else:
             self.send_entity_info(s, target)
 
