@@ -392,7 +392,7 @@ def test_display_mode_keeps_fullscreen_as_the_default(
 ):
     game = object.__new__(PixelGame)
     game.fullscreen = fullscreen
-    expected_surface = object()
+    expected_surface = pygame.Surface(window_size)
     calls = []
 
     def fake_set_mode(size, flags):
@@ -404,6 +404,8 @@ def test_display_mode_keeps_fullscreen_as_the_default(
     assert game._set_display_mode(window_size) is expected_surface
     assert game.screen is expected_surface
     assert calls == [(expected_size, expected_flags)]
+    if not fullscreen:
+        assert game.window_size == window_size
 
 
 
@@ -1542,7 +1544,7 @@ def test_shift_f_can_rotate_and_fire_manually():
 def test_tooltip_is_drawn_after_hud_and_modal_ui():
     game = object.__new__(PixelGame)
     game.screen = pygame.Surface((320, 240))
-    game.state = {}
+    game.state = {"players": []}
     game.welcome = {"version": 3}
     game.chat = None
     game.pending_action = None
