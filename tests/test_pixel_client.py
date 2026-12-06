@@ -29,6 +29,8 @@ from keymap import normalize_pygame_event, pygame_hud_controls
         ("ё", "`"),
     ],
 )
+
+
 def test_pygame_key_normalization_uses_sdl_ascii_codes_without_init(
     raw_char, expected_char,
 ):
@@ -182,6 +184,8 @@ def test_main_keyboard_direction_mapping_is_vim_only():
         assert game._direction(SimpleNamespace(
             key=getattr(pygame, f"K_{char}"), unicode=char,
         )) is None
+
+
 def test_crafting_direction_accepts_physical_diagonals_in_both_layouts():
     ui = PixelUI(SimpleNamespace(state={}))
     expected = {
@@ -263,6 +267,8 @@ def test_removed_p_and_e_shortcuts_are_inert_in_both_layouts():
 
     assert commands == []
     assert game.closed is False
+
+
 def test_pixel_pending_action_accepts_diagonal_keys_in_both_layouts():
     for key, char, expected in (
         (pygame.K_y, "y", (-1, -1)),
@@ -603,6 +609,8 @@ def test_auto_attack_acquires_the_nearest_hostile_without_a_keypress():
           "att": "hostile", "owner": "player", "hp": 8}],
     ],
 )
+
+
 def test_auto_attack_waits_when_there_is_no_attackable_enemy(entities):
     game = _aim_input_game(_aim_test_state("sword", entities))
 
@@ -805,6 +813,8 @@ def test_v_no_longer_toggles_or_displays_the_weapon_radius():
         (False, (900, 700), (900, 700), pygame.RESIZABLE),
     ],
 )
+
+
 def test_display_mode_keeps_fullscreen_as_the_default(
     monkeypatch, fullscreen, window_size, expected_size, expected_flags,
 ):
@@ -856,6 +866,8 @@ def _held_movement_game():
         (pygame.K_l, "l", (1, 0)),
     ],
 )
+
+
 def test_shift_hjkl_no_longer_sends_directional_attack(key, char, direction):
     game = _held_movement_game()
 
@@ -1658,11 +1670,18 @@ def test_backpack_category_switching_uses_only_h_and_l():
         event = SimpleNamespace(type=pygame.KEYDOWN, key=key, unicode=char)
         assert ui.handle_key(event)
 
+    press(pygame.K_RIGHT)
+    assert ui.modal["inventory_category"] == "all"
+    press(pygame.K_LEFT)
+    assert ui.modal["inventory_category"] == "all"
+
     press(pygame.K_l, "l")
     assert ui.modal["inventory_category"] == "weapon"
 
     press(pygame.K_h, "р")
     assert ui.modal["inventory_category"] == "all"
+
+
 def test_backpack_mouse_tabs_and_filtered_selection_stay_in_sync():
     sent = []
     ui = _inventory_test_ui([
