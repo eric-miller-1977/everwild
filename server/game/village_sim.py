@@ -215,8 +215,14 @@ def update_villagers(state, profiler=None):
     )
 
     moving = at_target = caravans = 0
+    dialogue_npc_ids = state.get('dialogue_npc_ids', ())
+
     for entity in villagers:
         try:
+            if id(entity) in dialogue_npc_ids:
+                entity.current_task = 'разговаривает с игроком'
+                continue
+
             if getattr(entity, 'caravan_status', None) in ('outbound', 'returning'):
                 caravans += 1
                 continue
