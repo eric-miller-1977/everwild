@@ -94,6 +94,12 @@ def test_new_regions_are_square_have_unique_exits_and_regional_creatures():
             assert any(entity.char == creature for entity in level.entities)
             assert any(entity.kind == "peaceful" for entity in level.entities)
 
+            if region_id == "desert":
+                desert_raiders = {entity.char for entity in level.entities}
+                assert {"A", "I", "U", "H"} <= desert_raiders
+                archer = next(entity for entity in level.entities if entity.char == "I")
+                assert archer.reach == 4
+
             if region_id == "swamp":
                 hidden = [
                     entity for entity in level.entities
