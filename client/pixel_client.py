@@ -1157,11 +1157,8 @@ class PixelGame:
         surface.blit(ping_text, ping_text.get_rect(topright=(w - 20, hud_y + 12)))
 
         for i, line in enumerate(self.logs[-3:]):
-            log_font = (
-                self.bold_tiny_font
-                if self._log_bold(line) and self.bold_tiny_font
-                else self.tiny_font
-            )
+            bold_font = getattr(self, "bold_tiny_font", None)
+            log_font = bold_font if self._log_bold(line) and bold_font else self.tiny_font
             surface.blit(log_font.render(line[:180], True, self._log_color(line)),
                          (18, hud_y + 108 + i * 16))
 
