@@ -687,7 +687,7 @@ class PixelUI:
             return True
         elif kind == "village":
             return True
-        elif kind == "interaction":
+        elif kind in ("interaction", "pet"):
             if key in (pygame.K_RETURN, pygame.K_SPACE):
                 self._activate()
             return True
