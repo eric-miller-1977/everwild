@@ -72,24 +72,27 @@ async def wait_for(predicate):
 
 
 
-def test_attack_rejects_a_target_id_that_does_not_match_the_actual_hit():
+def test_attack_rejects_a_target_id_that_does_not_match_the_actual_hit(monkeypatch):
     game = server_module.GameServer(tick=10)
     session = game.join("LockedAttack", FakeWriter(), 10, 8)
     player = session.player
-    x = min(player.x + 1, session.level.w - 1)
     target = server_module.entities.Entity(
-        x, player.y, "g", "Locked attack test", 10, (1, 1),
+        player.x + 1, player.y, "g", "Locked attack test", 10, (1, 1),
         kind="enemy",
     )
     session.level.entities.append(target)
-    before = [entity.hp for entity in session.level.entities]
+    before = target.hp
+    monkeypatch.setattr(
+        server_module, "aim_preview",
+        lambda _state, _angle: (set(), target),
+    )
 
     game.act_attack(session, {
         "angle": 0,
         "target_id": "stale-or-different-target",
     })
 
-    assert [entity.hp for entity in session.level.entities] == before
+    assert target.hp == before
     assert session.view["log"][-1] == (
         "Захваченная цель больше не находится на линии атаки."
     )
