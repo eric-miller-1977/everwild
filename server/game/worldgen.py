@@ -108,15 +108,17 @@ def _connect_exit_to_village(grid, portal_inside, villages):
                 queue.append(point)
 
     if destination not in parent:
-        return False
+        return set()
 
+    route = set()
     point = destination
     while point is not None:
         x, y = point
+        route.add(point)
         if grid[y][x] not in (HOUSE, DOOR, FLOOR):
             grid[y][x] = ROAD
         point = parent[point]
-    return True
+    return route
 
 
 def _region_approach_cells():
@@ -131,10 +133,10 @@ def _region_approach_cells():
     )
 
 
-def populate_world(grid, biomes, villages, reach, start):
+def populate_world(grid, biomes, villages, reach, start, protected=None):
     entities = []
     occupied = {start}
-    protected = _region_approach_cells()
+    protected = set(protected or ()) | _region_approach_cells()
 
     def add(x, y, ch, **kw):
         if (x, y) not in occupied:
@@ -280,19 +282,22 @@ def generate_world():
 
     # Every passage gets a route to the nearest settlement before population
     # and the cave entrance are generated. Buildings are treated as obstacles.
+    exit_routes = set()
     for portal_inside in (
         (center, 9),
         (center, WORLD_H - 10),
         (WORLD_W - 10, side),
         (9, side),
     ):
-        _connect_exit_to_village(grid, portal_inside, villages)
+        exit_routes.update(
+            _connect_exit_to_village(grid, portal_inside, villages)
+        )
 
+    protected = _region_approach_cells() | exit_routes
     start = villages[0][:2]
     reach = reachable_from(grid, start)
 
     # вход в пещеры — в самой дальней от старта горе (до заселения мира)
-    protected = _region_approach_cells()
     mountains = [(x, y) for x, y, b in seeds
                  if b == MOUNTAIN and (x, y) not in protected]
     cave_pos = None
@@ -308,7 +313,9 @@ def generate_world():
                 grid[ny][nx] = STAIRS_DOWN
                 cave_pos = (nx, ny)
 
-    entities = populate_world(grid, biomes, villages, reach, start)
+    entities = populate_world(
+        grid, biomes, villages, reach, start, protected=protected,
+    )
 
     lvl = Level(name='Мир', grid=grid, is_dungeon=False,
                 biomes=biomes, villages=villages, region_id='heartlands')
