@@ -727,3 +727,21 @@ def test_draw_map_builds_house_walls_and_places_door_on_exterior_side():
     assert any(key.startswith("house_wall_") for key in keys)
     assert "house" not in keys
     assert "door" not in keys
+
+
+
+def test_draw_map_replaces_grass_backed_mountain_rocks_with_connected_cliffs():
+    state = {
+        "level": {"w": 3, "h": 3, "dungeon": False, "structures": []},
+        "view": {"x0": 0, "y0": 0, "rows": ["ccc", "cdc", "ccc"]},
+        "me": {"x": 1, "y": 1},
+        "entities": [], "players": [], "crops": [],
+        "day": {"phase": "day"},
+    }
+
+    keys = _render_map_tile_keys(state)
+
+    assert "cave_floor" in keys
+    assert any(key.startswith("mountain_rock_") for key in keys)
+    assert "grass" not in keys
+    assert "rock" not in keys
