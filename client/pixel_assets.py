@@ -694,7 +694,9 @@ def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surfac
     elif kind.startswith("path_"):
         edge_mask = int(kind.rsplit("_", 1)[1]) & 15
         _draw_path(image, edge_mask, variant)
-    elif kind.startswith("fence_"):
+    elif kind.startswith("fence_gate_") or (
+        kind.startswith("fence_") and kind.rsplit("_", 1)[1].isdigit()
+    ):
         edge_mask = int(kind.rsplit("_", 1)[1]) & 15
         _draw_fence(image, edge_mask, variant, gate=kind.startswith("fence_gate_"))
     elif kind == "rock":
