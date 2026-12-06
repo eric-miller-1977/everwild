@@ -131,6 +131,71 @@ def test_direction_validation(message, expected):
     assert server_module.GameServer._dir(message) == expected
 
 
+@pytest.mark.parametrize(
+    ("resource_tile", "tool_id", "cleared_tile", "resource_id"),
+    [
+        (server_module.config.ROCK, "pickaxe", server_module.config.CAVE, "stone"),
+        (server_module.config.TREE, "hatchet", server_module.config.GRASS, "wood"),
+    ],
+)
+def test_move_automatically_uses_matching_tool_and_enters_cleared_tile(
+    game, session, monkeypatch, resource_tile, tool_id, cleared_tile, resource_id,
+):
+    level = server_module.entities.Level(
+        "Automatic resource gathering",
+        [[server_module.config.GRASS for _ in range(7)] for _ in range(7)],
+    )
+    session.view["current"] = level
+    session.player.x, session.player.y = 3, 3
+    level.grid[3][4] = resource_tile
+    session.player.inventory.add(tool_id, 1)
+    session.player.equipped_tool = tool_id
+
+    # Make resource yields deterministic for both mining and chopping.
+    monkeypatch.setattr(server_module.RNG, "random", lambda: 0.0)
+    monkeypatch.setattr(server_module.RNG, "randint", lambda _low, _high: 2)
+
+    game.act_move(session, {"dx": 1, "dy": 0})
+
+    assert level.grid[3][4] == cleared_tile
+    assert (session.player.x, session.player.y) == (4, 3)
+    assert session.player.inventory.count(resource_id) == 2
+    assert session.vis_cache is None
+    assert any(resource_id in line.lower() or (
+        "скалу киркой" in line.lower() if tool_id == "pickaxe"
+        else "дерево" in line.lower()
+    ) for line in session.view["log"])
+
+
+@pytest.mark.parametrize(
+    ("resource_tile", "wrong_tool"),
+    [
+        (server_module.config.ROCK, "hatchet"),
+        (server_module.config.TREE, "pickaxe"),
+    ],
+)
+def test_move_does_not_gather_resource_with_wrong_tool(
+    game, session, resource_tile, wrong_tool,
+):
+    level = server_module.entities.Level(
+        "Wrong resource tool",
+        [[server_module.config.GRASS for _ in range(7)] for _ in range(7)],
+    )
+    session.view["current"] = level
+    session.player.x, session.player.y = 3, 3
+    level.grid[3][4] = resource_tile
+    session.player.inventory.add(wrong_tool, 1)
+    session.player.equipped_tool = wrong_tool
+
+    game.act_move(session, {"dx": 1, "dy": 0})
+
+    assert level.grid[3][4] == resource_tile
+    assert (session.player.x, session.player.y) == (3, 3)
+    assert session.player.inventory.count("stone") == 0
+    assert session.player.inventory.count("iron_ore") == 0
+    assert session.player.inventory.count("wood") == 0
+
+
 def test_join_places_players_on_distinct_cells(game):
     first = game.join("One", FakeWriter(), 10, 8)
     second = game.join("Two", FakeWriter(), 10, 8)
