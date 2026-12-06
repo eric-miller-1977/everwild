@@ -638,6 +638,8 @@ class PixelGame:
                     if level.get("region_id") == "capital"
                     else f"house_door_{door_side}"
                 )
+            elif tile_id == 8 and level.get("region_id") == "capital":
+                tile_key = "city_floor"
             elif tile_id == 7:
                 # Paths merge through their four cardinal neighbours. A road
                 # touching a house entrance extends right up to its threshold.
