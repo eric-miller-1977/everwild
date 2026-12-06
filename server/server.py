@@ -173,7 +173,7 @@ class Session:
 
 
 class GameServer:
-    def __init__(self, tick=0.6):
+    def __init__(self, tick=0.6, start_region=None):
         self.tick_seconds = tick
         self.shared = new_game()
         # В общем состоянии «игрок» нужен только как заглушка для старых функций
@@ -184,6 +184,13 @@ class GameServer:
         self.shared['log'] = []
         self.world = self.shared['world']
         self.regions = {'heartlands': self.world}
+        self.start_region_id = config.START_REGION if start_region is None else start_region
+        if self.start_region_id == 'heartlands':
+            self.start_level = self.world
+        elif self.start_region_id in REGIONS:
+            self.start_level = self.get_region(self.start_region_id)
+        else:
+            raise ValueError(f'Неизвестная начальная локация: {self.start_region_id!r}')
         self.sessions = {}       # имя -> Session
         self.offline = {}        # имя -> (Player, уровень, overworld_return, seen, creative)
         self.next_id = 1
@@ -302,7 +309,8 @@ class GameServer:
             seen = saved[3] if len(saved) > 3 else {}
             creative = bool(saved[4]) if len(saved) > 4 else False
         else:
-            player, lvl, ret = Player(*self.world.player_start), self.world, None
+            start_level = self.start_level
+            player, lvl, ret = Player(*start_level.player_start), start_level, None
             seen = {}
         view = PlayerView(self.shared, player=player, current=lvl,
                           overworld_return=ret, mode=MODE_EXPLORE,
@@ -336,10 +344,12 @@ class GameServer:
     def respawn(self, s):
         p = s.player
         p.hp = p.maxhp
-        s.view['current'] = self.world
-        p.x, p.y = self.free_cell_near(self.world, *self.world.player_start, exclude=s)
+        s.view['current'] = self.start_level
+        p.x, p.y = self.free_cell_near(
+            self.start_level, *self.start_level.player_start, exclude=s,
+        )
         s.dead_at = None
-        s.say('Ты приходишь в себя в начале мира.')
+        s.say(f'Ты приходишь в себя в начальной локации: {self.start_level.name}.')
         s.dirty = True
 
     # ---------- Рассылка ----------
