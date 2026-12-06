@@ -378,7 +378,7 @@ class PixelGame:
 
     @staticmethod
     def _map_data(state):
-        """Decode lower-case visible tiles and upper-case remembered tiles."""
+        """Decode visible and remembered tile glyphs from the current tile table."""
         level = state.get("level", {})
         view = state.get("view", {})
         x0, y0 = int(view.get("x0", 0)), int(view.get("y0", 0))
