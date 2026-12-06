@@ -925,7 +925,6 @@ def world_tick(state):
             if not should_update_npc(
                 m, tick, distance, SIGHT, urgent=urgent_alarm,
             ):
-                path_budget.decision_skips += 1
                 step = path_budget.cached_step(
                     m, grid, (m.x, m.y), occupied, walkable,
                 )
@@ -935,7 +934,6 @@ def world_tick(state):
                     m.y += step[1]
                     occupied.add((m.x, m.y))
                 continue
-        path_budget.decisions += 1
 
         hostile = m.kind == 'enemy' or (m.kind == 'peaceful' and m.angry)
         profile = WILDLIFE_PROFILES.get(getattr(m, 'wildlife_profile', None))
