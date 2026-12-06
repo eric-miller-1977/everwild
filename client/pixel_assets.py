@@ -494,6 +494,162 @@ def _draw_house_door(image: pygame.Surface, side: str) -> None:
         pygame.draw.line(image, (214, 171, 100), (1, 4), (1, 11), 1)
 
 
+def _draw_forest_ground(image: pygame.Surface, variant: int = 0) -> None:
+    """Leaf-litter and moss floor for dense woodland, kept distinct from meadow grass."""
+    palettes = (
+        ((57, 91, 57), (77, 111, 65), (42, 73, 49), (105, 118, 70)),
+        ((60, 94, 59), (82, 115, 69), (44, 77, 49), (111, 121, 75)),
+        ((53, 86, 55), (73, 105, 62), (39, 68, 46), (99, 113, 69)),
+        ((63, 96, 60), (86, 119, 70), (47, 78, 50), (119, 126, 78)),
+    )
+    base, leaf, shadow, moss = palettes[int(variant) % 4]
+    image.fill(base)
+    leaves = (
+        ((2, 3), (7, 6), (12, 2), (4, 12), (13, 13), (9, 10)),
+        ((3, 2), (11, 5), (6, 9), (1, 13), (13, 11), (8, 14)),
+        ((1, 6), (5, 2), (10, 4), (14, 8), (4, 13), (11, 14)),
+        ((2, 2), (8, 4), (13, 5), (5, 8), (1, 12), (11, 13)),
+    )[int(variant) % 4]
+    for index, (x, y) in enumerate(leaves):
+        image.set_at((x, y), leaf if index % 2 == 0 else shadow)
+        if index in (1, 4):
+            image.set_at((x + 1, y), moss)
+    # Low contrast patches of moss break up large areas without looking noisy.
+    pygame.draw.line(image, moss, (2, 10), (4, 9), 1)
+    if variant % 2:
+        pygame.draw.line(image, shadow, (10, 2), (12, 3), 1)
+    if variant == 3:
+        # One tiny mushroom cluster, intentionally rare.
+        image.set_at((6, 5), (219, 190, 143))
+        image.set_at((7, 5), (231, 207, 164))
+        image.set_at((6, 6), (225, 216, 181))
+        image.set_at((6, 7), (166, 136, 91))
+
+
+def _draw_tree(image: pygame.Surface, variant: int = 0) -> None:
+    """Four readable top-down woodland silhouettes with a shared art direction."""
+    _draw_forest_ground(image, variant)
+    pygame.draw.ellipse(image, (24, 47, 35, 135), (0, 9, 16, 6))
+    if variant % 4 == 1:
+        # Pine: stepped triangular tiers, darkest at the outer silhouette.
+        pygame.draw.rect(image, (91, 62, 40), (7, 9, 3, 6))
+        pygame.draw.polygon(image, (27, 65, 48), [
+            (8, 0), (4, 5), (6, 5), (2, 9), (5, 9), (1, 13),
+            (15, 13), (11, 9), (14, 9), (10, 5), (12, 5),
+        ])
+        pygame.draw.polygon(image, (46, 103, 67), [
+            (8, 2), (5, 6), (7, 6), (3, 10), (8, 11), (13, 10), (9, 6), (11, 6),
+        ])
+        pygame.draw.line(image, (111, 151, 82), (8, 3), (8, 7), 1)
+        pygame.draw.line(image, (111, 151, 82), (5, 10), (7, 10), 1)
+    elif variant % 4 == 3:
+        # Birch: pale segmented trunk beneath a loose crown.
+        pygame.draw.rect(image, (198, 184, 143), (7, 7, 3, 8))
+        pygame.draw.line(image, (75, 65, 49), (7, 9), (9, 9), 1)
+        pygame.draw.line(image, (75, 65, 49), (7, 12), (9, 12), 1)
+        pygame.draw.polygon(image, (37, 82, 55), [
+            (3, 7), (2, 4), (5, 1), (9, 1), (13, 4), (14, 8),
+            (11, 11), (5, 11),
+        ])
+        pygame.draw.polygon(image, (80, 135, 72), [
+            (4, 5), (7, 2), (11, 3), (12, 6), (9, 9), (5, 8),
+        ])
+        for x, y in ((5, 5), (10, 4), (8, 7), (12, 8)):
+            image.set_at((x, y), (143, 171, 91))
+    else:
+        # Broadleaf oak / maple crown with several overlapping lobes.
+        pygame.draw.rect(image, (101, 64, 39), (7, 8, 3, 7))
+        pygame.draw.polygon(image, (28, 70, 46), [
+            (2, 7), (1, 4), (4, 2), (6, 1), (9, 1), (13, 3),
+            (15, 7), (13, 11), (9, 13), (4, 12),
+        ])
+        pygame.draw.polygon(image, (48, 112, 61), [
+            (3, 6), (4, 3), (7, 2), (10, 3), (13, 5), (12, 9),
+            (9, 11), (5, 10),
+        ])
+        pygame.draw.ellipse(image, (86, 145, 70), (4, 2, 7, 5))
+        if variant % 4 == 2:
+            # Autumn-tinted tree, still within the woodland palette.
+            pygame.draw.polygon(image, (135, 128, 59), [
+                (8, 3), (12, 4), (14, 7), (12, 10), (9, 8),
+            ])
+            image.set_at((10, 5), (194, 154, 73))
+        else:
+            for x, y in ((4, 6), (8, 3), (11, 7), (7, 9)):
+                image.set_at((x, y), (130, 164, 81))
+    image.set_at((8, 13), (133, 86, 49))
+
+
+def _draw_path(image: pygame.Surface, edge_mask: int, variant: int = 0) -> None:
+    """Build a continuous footpath from connected arms, with grassy verges."""
+    _draw_grass(image, variant)
+    dark = (100, 72, 49)
+    soil = ((164, 126, 83), (157, 121, 81), (170, 132, 88), (153, 118, 80))[variant % 4]
+    light = (198, 160, 111)
+
+    # Dark edging first, then a compact warm dirt track over it.
+    pygame.draw.ellipse(image, dark, (2, 2, 12, 12))
+    pygame.draw.ellipse(image, soil, (3, 3, 10, 10))
+    arms = (
+        (EDGE_N, (3, 0, 10, 9), (5, 0, 6, 9)),
+        (EDGE_E, (7, 3, 9, 10), (7, 5, 9, 6)),
+        (EDGE_S, (3, 7, 10, 9), (5, 7, 6, 9)),
+        (EDGE_W, (0, 3, 9, 10), (0, 5, 9, 6)),
+    )
+    for bit, outer, inner in arms:
+        if edge_mask & bit:
+            pygame.draw.rect(image, dark, outer)
+            pygame.draw.rect(image, soil, inner)
+
+    # Subtle gravel, pressed earth and a few warm flecks.
+    specks = (
+        ((4, 5), (10, 8), (7, 11)),
+        ((5, 4), (11, 7), (8, 12)),
+        ((3, 8), (9, 5), (12, 10)),
+        ((5, 10), (8, 4), (12, 7)),
+    )[variant % 4]
+    for x, y in specks:
+        image.set_at((x, y), light)
+    image.set_at((6 + variant % 3, 7), (125, 91, 60))
+
+
+def _draw_fence(image: pygame.Surface, edge_mask: int, variant: int = 0,
+                gate: bool = False) -> None:
+    """Connected wooden rails; posts appear at ends and junctions, not every cell."""
+    _draw_grass(image, variant)
+    dark = (83, 54, 37)
+    wood = (154, 104, 61)
+    highlight = (211, 158, 94)
+    horizontal = bool(edge_mask & EDGE_E or edge_mask & EDGE_W)
+    vertical = bool(edge_mask & EDGE_N or edge_mask & EDGE_S)
+    if horizontal:
+        pygame.draw.rect(image, dark, (0, 5, 16, 3))
+        pygame.draw.rect(image, wood, (0, 5, 16, 2))
+        pygame.draw.rect(image, dark, (0, 10, 16, 3))
+        pygame.draw.rect(image, wood, (0, 10, 16, 2))
+        pygame.draw.line(image, highlight, (0, 5), (15, 5), 1)
+    if vertical:
+        pygame.draw.rect(image, dark, (5, 0, 3, 16))
+        pygame.draw.rect(image, wood, (5, 0, 2, 16))
+        pygame.draw.rect(image, dark, (10, 0, 3, 16))
+        pygame.draw.rect(image, wood, (10, 0, 2, 16))
+        pygame.draw.line(image, highlight, (5, 0), (5, 15), 1)
+    # A post is visible where a run starts or ends. At a junction a single
+    # central post ties all rails together.
+    if not horizontal and not vertical:
+        pygame.draw.rect(image, dark, (5, 3, 6, 11))
+        pygame.draw.rect(image, wood, (6, 4, 4, 9))
+    elif horizontal and not (edge_mask & EDGE_E and edge_mask & EDGE_W):
+        pygame.draw.rect(image, dark, (6, 3, 4, 11))
+        pygame.draw.rect(image, wood, (7, 4, 2, 9))
+    elif vertical and not (edge_mask & EDGE_N and edge_mask & EDGE_S):
+        pygame.draw.rect(image, dark, (3, 6, 11, 4))
+        pygame.draw.rect(image, wood, (4, 7, 9, 2))
+    if gate:
+        pygame.draw.line(image, (69, 46, 33), (4, 5), (11, 12), 2)
+        pygame.draw.rect(image, highlight, (10, 8, 2, 2))
+
+
 def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surface:
     image = pygame.Surface((16, 16), pygame.SRCALPHA)
     p = lambda color, x, y, w=1, h=1: pygame.draw.rect(image, color, (x, y, w, h))
@@ -531,23 +687,7 @@ def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surfac
     elif kind == "grass":
         _draw_grass(image, variant)
     elif kind == "tree":
-        _draw_grass(image, variant)
-        # Soft ground shadow, trunk and layered leafy canopy.
-        pygame.draw.ellipse(image, (35, 69, 45, 115), (1, 10, 15, 5))
-        pygame.draw.polygon(image, (34, 77, 48), [
-            (2, 8), (2, 5), (5, 2), (8, 1), (12, 3), (15, 7),
-            (14, 12), (9, 14), (3, 12),
-        ])
-        pygame.draw.rect(image, (91, 59, 38), (7, 8, 3, 7))
-        pygame.draw.polygon(image, (49, 105, 59), [
-            (3, 8), (4, 4), (7, 2), (11, 3), (14, 7), (12, 11), (7, 12),
-        ])
-        pygame.draw.polygon(image, (78, 139, 69), [
-            (5, 5), (7, 3), (10, 4), (11, 6), (8, 7), (5, 7),
-        ])
-        for x, y in ((5, 8), (10, 5), (12, 8), (7, 10)):
-            image.set_at((x, y), (119, 164, 80))
-        image.set_at((8, 13), (119, 79, 47))
+        _draw_tree(image, variant)
     elif kind == "rock":
         _draw_rock_wall(image, 0, variant, dungeon=False)
     elif kind == "water":
@@ -590,12 +730,7 @@ def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surfac
             _draw_house_door(image, "s")
     elif kind in ("road", "floor"):
         if kind == "road":
-            image.fill((177, 143, 96))
-            for x, y in ((2, 3), (10, 2), (6, 8), (13, 12), (3, 14)):
-                image.set_at((x, y), (203, 170, 118))
-                image.set_at((x, min(15, y + 1)), (146, 111, 74))
-            pygame.draw.line(image, (151, 117, 78), (0, 15), (15, 15), 1)
-            pygame.draw.line(image, (196, 162, 111), (0, 1), (15, 1), 1)
+            _draw_path(image, variant, variant)
         else:
             image.fill((105, 98, 84))
             for y in (3, 8, 13):
@@ -613,16 +748,7 @@ def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surfac
         if kind == "farmland":
             pygame.draw.line(image, (67, 48, 39), (0, 6), (15, 6), 1)
     elif kind in ("fence", "fence_gate"):
-        _draw_grass(image, variant)
-        pygame.draw.ellipse(image, (39, 65, 42, 90), (2, 12, 13, 3))
-        pygame.draw.rect(image, (91, 59, 39), (2, 4, 3, 11))
-        pygame.draw.rect(image, (91, 59, 39), (11, 4, 3, 11))
-        pygame.draw.rect(image, (184, 132, 76), (1, 6, 14, 3))
-        pygame.draw.rect(image, (184, 132, 76), (1, 11, 14, 3))
-        pygame.draw.line(image, (222, 174, 102), (2, 6), (13, 6), 1)
-        pygame.draw.line(image, (222, 174, 102), (2, 11), (13, 11), 1)
-        if kind == "fence_gate":
-            pygame.draw.line(image, (100, 66, 43), (6, 6), (10, 12), 2)
+        _draw_fence(image, variant, variant, gate=(kind == "fence_gate"))
     elif kind in ("stairs_down", "stairs_up"):
         image.fill((72, 76, 77))
         pygame.draw.rect(image, (45, 49, 54), (2, 2, 12, 12))
