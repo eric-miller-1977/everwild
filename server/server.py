@@ -72,7 +72,7 @@ CREATIVE_ITEM_COUNT = 999
 
 # Минимальная пауза между действиями одного игрока (сек).
 COOLDOWN = {'move': 0.12, 'attack': 0.45, 'tool': 0.3, 'farm': 0.3,
-            'fertilize': 0.3, 'use': 0.3, 'interact': 0.3,
+            'fertilize': 0.3, 'use': 0.3, 'interact': 0.3, 'pet': 0.3,
             'craft': 0.3, 'cook': 0.3, 'build': 0.3, 'dialogue': 0.0}
 DEFAULT_COOLDOWN = 0.2
 
@@ -388,6 +388,8 @@ class GameServer:
             'id': self.entity_target_id(lvl, e),
             'x': e.x, 'y': e.y, 'ch': e.char, 'name': e.name,
             'hp': e.hp, 'maxhp': e.maxhp, 'kind': e.kind,
+            'coat_variant': int(getattr(e, 'coat_variant', 0)),
+            'pet_affection': int(getattr(e, 'pet_affection', 0)),
             'att': ('owned' if e.kind == 'livestock' and getattr(e, 'owner_account', None) == s.name
                     else 'neutral' if e.kind == 'livestock' else e.attitude),
             'mine': bool(e.kind == 'livestock' and getattr(e, 'owner_account', None) == s.name),
@@ -927,6 +929,67 @@ class GameServer:
             success, message = spend_skill_point(s.view, skill)
             if not success:
                 s.say(message)
+
+    def act_pet(self, s, msg):
+        """Server-authoritative actions for one nearby city cat."""
+        target_id = msg.get('target_id')
+        if not isinstance(target_id, str) or not target_id:
+            s.say('Не удалось определить кошку.')
+            return
+        target = next((
+            entity for entity in s.level.entities
+            if entity.hp > 0
+            and self.entity_target_id(s.level, entity) == target_id
+        ), None)
+        if (target is None or target.kind != 'animal'
+                or target.char != 'm'
+                or getattr(target, 'profession', None) != 'city_pet'):
+            s.say('Эта кошка больше не рядом.')
+            return
+        if max(abs(target.x - s.player.x), abs(target.y - s.player.y)) > 1:
+            s.say(f'{target.name} уже убежала. Подойди поближе.')
+            return
+
+        action = msg.get('action')
+        affection = max(0, int(getattr(target, 'pet_affection', 0)))
+        if action == 'pet':
+            target.pet_affection = min(100, affection + 1)
+            s.say(f'Ты гладишь {target.name}. Она довольно мурлычет и трётся о твою руку.')
+        elif action == 'feed':
+            feed_item = next((
+                item for item in ('fish', 'meat', 'milk', 'egg', 'bread',
+                                  'vegetable_stew')
+                if s.player.inventory.count(item) > 0
+            ), None)
+            if feed_item is None:
+                s.say('У тебя нет подходящей еды. Кошка охотно съест рыбу, мясо, молоко, яйцо или хлеб.')
+                return
+            s.player.inventory.set(
+                feed_item, s.player.inventory.count(feed_item) - 1,
+            )
+            target.pet_affection = min(100, affection + 3)
+            food_name = ITEMS[feed_item]['name'].lower()
+            s.say(f'Ты кормишь {target.name}: {food_name}. Кошка довольно урчит.')
+        elif action == 'play':
+            target.pet_affection = min(100, affection + 2)
+            target.play_target = (s.player.x, s.player.y)
+            target.play_until_clock = int(self.shared.get('clock', 0)) + 12
+            target.current_task = 'играет с тобой'
+            s.say(f'Ты играешь с {target.name}. Кошка ловит воображаемую добычу и увязывается следом.')
+        else:
+            s.say('Неизвестное действие с кошкой.')
+            return
+
+        # A tiny easter egg: the cat speaks only after a successful interaction.
+        if RNG.random() < 0.005:
+            quote = RNG.choice((
+                'Миска сама себя не наполнит. Просто напоминаю.',
+                'Я не сплю. Я провожу важное исследование подоконника.',
+                'Ты опять поставил миску не на ту сторону комнаты.',
+                'Скажи кузнецу, что его сапог — отличная лежанка.',
+                'Наконец-то кто-то из людей понял правила приличия.',
+            ))
+            s.say(f'{target.name} неожиданно говорит: «{quote}»')
 
     def act_interact(self, s, msg):
         """Interact with nearby entities; stairs activate when entered."""
