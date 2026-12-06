@@ -40,14 +40,42 @@ class FakeWriter:
 
 @pytest.fixture
 def game():
-    # GameServer creates a fresh world and keeps all state in this instance.
-    return server_module.GameServer(tick=0.01)
+    # Most server unit tests exercise the original overworld explicitly.
+    return server_module.GameServer(tick=0.01, start_region="heartlands")
 
 
 @pytest.fixture
 def session(game):
     writer = FakeWriter()
     return game.join("Tester", writer, half_w=10, half_h=8)
+
+
+def test_new_players_spawn_in_configured_region_by_default(monkeypatch):
+    monkeypatch.setattr(server_module.config, "START_REGION", "capital")
+    game = server_module.GameServer(tick=0.01)
+    session = game.join("CityStarter", FakeWriter(), half_w=10, half_h=8)
+
+    assert session.level is game.start_level
+    assert session.level.region_id == "capital"
+    assert (session.player.x, session.player.y) == session.level.player_start
+    assert server_module.walkable(
+        session.level.grid, session.player.x, session.player.y,
+    )
+
+
+def test_respawn_returns_player_to_configured_start_region(monkeypatch):
+    monkeypatch.setattr(server_module.config, "START_REGION", "capital")
+    game = server_module.GameServer(tick=0.01)
+    session = game.join("CityRespawn", FakeWriter(), half_w=10, half_h=8)
+    session.view["current"] = game.world
+    session.player.x, session.player.y = game.world.player_start
+
+    game.respawn(session)
+
+    assert session.level is game.start_level
+    assert session.level.region_id == "capital"
+    assert (session.player.x, session.player.y) == session.level.player_start
+    assert session.player.hp == session.player.maxhp
 
 
 def test_server_exposes_entity_module_for_server_side_helpers():
