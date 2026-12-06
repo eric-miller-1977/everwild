@@ -10,6 +10,7 @@ from config import (  # noqa: E402
     WORLD_W, WORLD_H, DUNGEON_W, DUNGEON_H, DUNGEON_DEPTH,
 )
 from dungeon import generate_dungeon  # noqa: E402
+from mechanics import reachable_from  # noqa: E402
 from worldgen import build_village, generate_world  # noqa: E402
 from regions import REGIONS, generate_region  # noqa: E402
 
@@ -161,3 +162,22 @@ def test_capital_is_a_dense_city_with_specialist_npcs():
         city.grid[entity.y][entity.x] == ROAD
         for entity in city.entities
     )
+
+
+
+def test_all_four_border_passages_are_reachable_from_the_starting_village():
+    previous_rng_state = RNG.getstate()
+    try:
+        RNG.seed(20261228)
+        world = generate_world()
+    finally:
+        RNG.setstate(previous_rng_state)
+
+    reachable = reachable_from(world.grid, world.player_start)
+    assert set(world.exits) == {
+        (WORLD_W // 2, 0),
+        (WORLD_W - 1, WORLD_H // 2),
+        (WORLD_W // 2, WORLD_H - 1),
+        (0, WORLD_H // 2),
+    }
+    assert set(world.exits) <= reachable
