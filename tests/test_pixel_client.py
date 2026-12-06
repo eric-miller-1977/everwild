@@ -906,16 +906,16 @@ def test_hjk_movement_repeats_while_key_is_held_and_stops_on_release():
 
 def test_russian_layout_held_movement_releases_same_sdl_key_that_started_it():
     game = _held_movement_game()
-    # Pygame can report the layout's logical key symbol (C) while unicode
-    # identifies the physical W key under the Russian layout.
+    # Pygame reports the layout's logical key symbol (L) while unicode
+    # identifies the physical K key under the Russian layout.
     game.handle_key(SimpleNamespace(
-        key=pygame.K_c, unicode="ц", mod=0,
+        key=pygame.K_l, unicode="л", mod=0,
     ))
 
     assert game.net.commands == [{"t": "move", "dx": 0, "dy": -1}]
-    assert game.held_move_keys == {pygame.K_c: (0, -1)}
+    assert game.held_move_keys == {pygame.K_l: (0, -1)}
 
-    game.handle_key_up(SimpleNamespace(key=pygame.K_c, unicode=""))
+    game.handle_key_up(SimpleNamespace(key=pygame.K_l, unicode=""))
     assert game.held_move_keys == {}
     game.update_held_movement(now=game.next_move_at + 1.0)
     assert len(game.net.commands) == 1
