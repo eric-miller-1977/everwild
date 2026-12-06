@@ -26,12 +26,16 @@ VIEW_WORLD = 22
 VIEW_DUNGEON = 12
 RNG = random.Random()
 
+# Начальная локация новых персонажей: heartlands, capital, frostlands, desert или swamp.
+START_REGION = "capital"
+
 # Тайлы поверхности и подземелий. DIRT и FARMLAND — новые тайлы инструментов.
 (GRASS, TREE, ROCK, CAVE, WATER, HOUSE, DOOR, ROAD, FLOOR,
  STAIRS_DOWN, STAIRS_UP, DIRT, FARMLAND, FENCE, FENCE_GATE,
  REGION_GATE, SNOW, SNOW_TREE, ICE, SAND, DUNE, DESERT_ROCK, MUD,
  SWAMP_WATER, REEDS, SWAMP_TREE) = range(26)
 LOW_OBJECT = 26
+FURNITURE = 27
 WALKABLE = {GRASS, CAVE, DOOR, ROAD, FLOOR, STAIRS_DOWN, STAIRS_UP,
             DIRT, FARMLAND, FENCE_GATE, REGION_GATE, SNOW, ICE, SAND, DUNE, MUD}
 OPAQUE = {TREE, ROCK, HOUSE, SNOW_TREE, DESERT_ROCK, REEDS, SWAMP_TREE}
@@ -40,7 +44,7 @@ GLYPH = {
     HOUSE: '#', DOOR: '+', ROAD: '=', FLOOR: ' ',
     STAIRS_DOWN: '>', STAIRS_UP: '<', DIRT: ':', FARMLAND: '=', FENCE: '╫', FENCE_GATE: '╧',
     REGION_GATE: '◎', SNOW: '.', SNOW_TREE: '♠', ICE: '~', SAND: '.', DUNE: ':',
-    DESERT_ROCK: '▲', MUD: '.', SWAMP_WATER: '~', REEDS: '♣', SWAMP_TREE: '♠', LOW_OBJECT: '▪',
+    DESERT_ROCK: '▲', MUD: '.', SWAMP_WATER: '~', REEDS: '♣', SWAMP_TREE: '♠', LOW_OBJECT: '▪', FURNITURE: '¤',
 }
 
 FIELD, FOREST, MOUNTAIN = range(3)

@@ -162,6 +162,18 @@ def test_client_config_mirrors_server_low_object_tile_semantics():
     assert 26 not in client_config.OPAQUE
 
 
+def test_client_config_mirrors_server_city_furniture_tile():
+    import game_support.config as client_config
+    server_config = _load_server_config()
+
+    assert client_config.FURNITURE == server_config.FURNITURE == 27
+    assert client_config.GLYPH[27] == server_config.GLYPH[27] == "¤"
+    assert client_config.WALKABLE == server_config.WALKABLE
+    assert client_config.OPAQUE == server_config.OPAQUE
+    assert 27 not in client_config.WALKABLE
+    assert 27 not in client_config.OPAQUE
+
+
 def test_pixel_map_decoder_preserves_coordinates_and_fog_state():
     state = {
         "level": {"w": 20, "h": 20},
@@ -2240,10 +2252,19 @@ def test_low_object_sprite_can_be_created():
     assert sprite.get_flags() & pygame.SRCALPHA
 
 
+def test_city_furniture_sprites_can_be_created():
+    from pixel_assets import make_sprite
+
+    for kind in ("bed", "table", "chair", "hearth", "shelf", "counter", "plant"):
+        sprite = make_sprite(kind)
+        assert sprite.get_size() == (16, 16)
+        assert sprite.get_flags() & pygame.SRCALPHA
+
+
 def test_map_decoder_accepts_extended_region_tile_ids():
     state = {
         "level": {"region_id": "swamp"},
-        "view": {"x0": 7, "y0": 9, "rows": ["pZ{["]},
+        "view": {"x0": 7, "y0": 9, "rows": ["pZ{[" + "|" + chr(ord("A") + 27)]},
     }
 
     _level, cells = PixelGame._map_data(state)
@@ -2253,6 +2274,8 @@ def test_map_decoder_accepts_extended_region_tile_ids():
         (8, 9, 25, "remembered"),
         (9, 9, 26, "visible"),
         (10, 9, 26, "remembered"),
+        (11, 9, 27, "visible"),
+        (12, 9, 27, "remembered"),
     ]
 
 
