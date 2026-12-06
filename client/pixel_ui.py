@@ -180,39 +180,6 @@ class PixelUI:
         """Open the scrollable event journal, keeping the newest entries at the bottom."""
         self.open("journal", scroll=0)
 
-    def open_teleport(self):
-        """Open the creative-only surface-region selector."""
-        welcome = getattr(self.game, "welcome", None) or {}
-        if not welcome.get("creative"):
-            return False
-
-        destinations = [
-            {"id": "heartlands", "name": "Родные земли",
-             "detail": "Основной мир"},
-            {"id": "frostlands", "name": "Северные пустоши",
-             "detail": "Снег, хвойные леса и лёд"},
-            {"id": "desert", "name": "Пылающие пески",
-             "detail": "Пустыня, скалы и оазисы"},
-            {"id": "swamp", "name": "Топкие болота",
-             "detail": "Камыши, топи и опасные звери"},
-            {"id": "capital", "name": "Эстерхольм",
-             "detail": "Город, торговцы и ремесленники"},
-        ]
-        level = ((getattr(self.game, "state", None) or {}).get("level") or {})
-        current_region = None if level.get("dungeon") else (
-            level.get("region_id") or "heartlands"
-        )
-        first_destination = next(
-            (index for index, item in enumerate(destinations)
-             if item["id"] != current_region),
-            0,
-        )
-        self.open(
-            "teleport", destinations=destinations,
-            current_region=current_region, cursor=first_destination,
-        )
-        return True
-
     def _pause_action(self, action):
         if action == "resume":
             self.close()
@@ -530,12 +497,6 @@ class PixelUI:
                 self._trade_action(selected)
         elif kind == "village":
             self.close()
-        elif kind == "teleport":
-            destinations = self.modal.get("destinations", [])
-            destination = self._selected(destinations)
-            if destination:
-                self.send("teleport", region=destination.get("id"))
-                self.close()
 
     def _handle_modal_key(self, event):
         modal = self.modal
@@ -674,15 +635,6 @@ class PixelUI:
             elif key in (pygame.K_RETURN, pygame.K_SPACE):
                 self._activate()
             return True
-        elif kind == "teleport":
-            if char.isdigit() and "1" <= char <= "5":
-                index = int(char) - 1
-                if index < len(modal.get("destinations", [])):
-                    modal["cursor"] = index
-                    self._activate()
-            elif key in (pygame.K_RETURN, pygame.K_SPACE):
-                self._activate()
-            return True
         elif kind == "sell":
             if lower == "x":
                 self._secondary()
@@ -791,7 +743,6 @@ class PixelUI:
             "trade": "Торговля", "sell": "Продажа предметов",
             "shop": "Магазин", "entity": "Информация",
             "village": "Состояние деревни",
-            "teleport": "Творческий режим · Телепорт",
         }
         rect = self._panel(surface, titles.get(kind, "Everwild"))
         left, top = rect.x + 24, rect.y + 62
@@ -804,8 +755,6 @@ class PixelUI:
             self._draw_journal(surface, modal, left, top, width, height)
         elif kind == "pause":
             self._draw_pause(surface, modal, left, top, width, height)
-        elif kind == "teleport":
-            self._draw_teleport(surface, modal, left, top, width, height, row_h)
         elif kind == "inventory":
             self._draw_inventory(surface, modal, left, top, width, height, row_h, me, counts)
         elif kind == "crafting":
@@ -829,8 +778,6 @@ class PixelUI:
         elif kind == "village":
             self._draw_village(surface, modal, left, top, width, height)
         footer = (
-            "1–5: быстрый переход · J/K: выбор · Enter: телепорт · Esc: назад"
-            if kind == "teleport" else
             "J/K: прокрутка · Esc: назад"
             if kind in ("journal", "village") else
             "J/K: выбор · Enter: действие · Esc: назад"
@@ -844,20 +791,6 @@ class PixelUI:
         self._text(surface, modal.get("message") or self.toast or footer,
                    left, rect.bottom - 32, color=WARN if modal.get("message") else MUTED,
                    max_width=width)
-
-    def _draw_teleport(self, surface, modal, left, top, width, height, row_h):
-        destinations = modal.get("destinations", [])
-        rows = []
-        current_region = modal.get("current_region")
-        for index, destination in enumerate(destinations):
-            detail = destination.get("detail", "")
-            if destination.get("id") == current_region:
-                detail = f"{detail} · Ты уже здесь"
-            rows.append((f"{index + 1}. {destination.get('name', 'Локация')}",
-                         detail, ""))
-        self._draw_rows(
-            surface, rows, left, top, width, height, row_h, modal,
-        )
 
     def _draw_journal(self, surface, modal, left, top, width, height):
         """Draw up to 80 retained event lines with independent scrolling."""
