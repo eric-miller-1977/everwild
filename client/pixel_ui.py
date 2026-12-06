@@ -867,7 +867,11 @@ class PixelUI:
         surface.set_clip(previous_clip.clip(content))
         for row, line in enumerate(logs[start:end]):
             color = self.game._log_color(line)
-            rendered = self.game.tiny_font.render(str(line)[:180], True, color)
+            font = (
+                getattr(self.game, "bold_tiny_font", None)
+                if self.game._log_bold(line) else None
+            ) or self.game.tiny_font
+            rendered = font.render(str(line)[:180], True, color)
             surface.blit(rendered, (left + 4, top + row * line_height))
         surface.set_clip(previous_clip)
         if logs:
