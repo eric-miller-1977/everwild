@@ -101,7 +101,7 @@ def fit_text(font, text, max_width):
 
 
 def hud_layout(title_ls, small_ls, tiny_ls, width, *,
-               ping_w=0, log_lines=0, max_height=None):
+               ping_w=0, log_lines=0, max_height=None, variant=None):
     """Return non-overlapping bands for the main HUD panel."""
     avail = max(0, width - 2 * HUD_CONTENT_X)
     bar_w_wide = min(260, max(96, avail // 3))
@@ -155,8 +155,8 @@ def hud_layout(title_ls, small_ls, tiny_ls, width, *,
         (True, False, False),
         (False, False, False),
     ]
-    chosen = ladder[0]
-    if max_height is not None:
+    chosen = ladder[0] if variant is None else tuple(variant)
+    if variant is None and max_height is not None:
         chosen = ladder[-1]
         for candidate in ladder:
             if assemble(*candidate)[1] <= max_height:
@@ -182,33 +182,45 @@ def hud_stack_layout(title_ls, small_ls, tiny_ls, width, *,
                      ping_w=0, log_lines=HUD_LOG_LINES, max_height=None):
     """Fit a separate event feed above the HUD without covering the map."""
     max_lines = max(0, int(log_lines))
-    candidates = range(max_lines, -1, -1) if max_height is not None else (max_lines,)
+    # Preserve the agreed priority: keep the complete HUD first, then shed
+    # event-feed lines; only after the feed is empty may controls/location go.
+    variants = (
+        (True, True, True),
+        (True, True, False),
+        (True, False, False),
+        (False, False, False),
+    )
     fallback = None
-    for count in candidates:
-        text_h = (
-            count * tiny_ls + max(0, count - 1) * HUD_LINE_GAP
-            if count else 0
+    for variant in variants:
+        candidates = (
+            range(max_lines, -1, -1)
+            if max_height is not None else (max_lines,)
         )
-        panel_h = text_h + 2 * HUD_LOG_PAD if count else 0
-        stack_gap = HUD_BLOCK_GAP if count else 0
-        stack_h = panel_h + stack_gap
-        hud_budget = None if max_height is None else max_height - stack_h
-        bands, content_h, geo = hud_layout(
-            title_ls, small_ls, tiny_ls, width, ping_w=ping_w,
-            max_height=hud_budget,
-        )
-        total_h = content_h + stack_h
-        geo.update({
-            "log_lines": count,
-            "log_panel_h": panel_h,
-            "log_stack_h": stack_h,
-            "total_h": total_h,
-        })
-        fallback = (bands, content_h, geo)
-        if max_height is None or (
-            total_h <= max_height and not geo["over_budget"]
-        ):
-            return fallback
+        for count in candidates:
+            text_h = (
+                count * tiny_ls + max(0, count - 1) * HUD_LINE_GAP
+                if count else 0
+            )
+            panel_h = text_h + 2 * HUD_LOG_PAD if count else 0
+            stack_gap = HUD_BLOCK_GAP if count else 0
+            stack_h = panel_h + stack_gap
+            hud_budget = None if max_height is None else max_height - stack_h
+            bands, content_h, geo = hud_layout(
+                title_ls, small_ls, tiny_ls, width, ping_w=ping_w,
+                max_height=hud_budget, variant=variant,
+            )
+            total_h = content_h + stack_h
+            geo.update({
+                "log_lines": count,
+                "log_panel_h": panel_h,
+                "log_stack_h": stack_h,
+                "total_h": total_h,
+            })
+            fallback = (bands, content_h, geo)
+            if max_height is None or (
+                total_h <= max_height and not geo["over_budget"]
+            ):
+                return fallback
     return fallback
 
 class Network:
