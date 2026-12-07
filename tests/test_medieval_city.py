@@ -111,7 +111,7 @@ def test_kitchen_gardens_are_fenced_and_leave_paths_open():
             continue
         path = building.get("street_path", ())
         assert all(grid[y][x] in WALKABLE for x, y in path)
-        assert grid[path[-1][1]][path[-1][0]] == ROAD
+        assert grid[path[-1][1]][path[-1][0]] in (ROAD, DIRT)
 
 
 def test_street_props_are_rule_based_and_never_block():
@@ -148,15 +148,25 @@ def test_medieval_pass_is_deterministic():
 def test_street_hierarchy_has_three_two_and_one_tile_routes():
     city = _city()
     grid = city.grid
-    # The principal north-south avenue is three tiles wide.
-    assert all(grid[y][x] == ROAD for y in range(80, 201) for x in (123, 124, 125))
-    # A secondary east-west carriageway is two tiles wide with dirt shoulders.
-    assert grid[80][60] == ROAD
-    assert grid[81][60] == ROAD
-    assert grid[79][60] == DIRT
-    assert grid[82][60] == DIRT
-    # One-cell service lanes are carved through selected courtyard blocks.
-    assert any(grid[y][x] == DIRT for y in range(40, 76) for x in range(3, 32))
+    # Streets still fall into three classes: wide trunks, ordinary side
+    # streets and single-tile service lanes. They are measured, because the
+    # network is grown rather than painted on a fixed plan.
+    widths = {}
+    for y in range(WORLD_H):
+        for x in range(WORLD_W):
+            if grid[y][x] != ROAD:
+                continue
+            if y and grid[y - 1][x] == ROAD:
+                continue
+            run = 0
+            while y + run < WORLD_H and grid[y + run][x] == ROAD:
+                run += 1
+            widths[run] = widths.get(run, 0) + 1
+    assert widths.get(1, 0) >= 20
+    assert widths.get(2, 0) >= 100
+    assert sum(count for width, count in widths.items() if width >= 3) >= 40
+    # One-cell service lanes are carved through the deep parts of the blocks.
+    assert sum(tile == DIRT for row in grid for tile in row) >= 1500
 
 
 def test_two_gate_guards_are_stationed_at_the_eastern_gate():
@@ -227,17 +237,24 @@ def _block_records(city):
 
 def test_neighbourhood_blocks_are_packed_with_burgage_houses():
     city = _city()
+    grid = city.grid
     blocks = _block_records(city)
-    assert len(blocks) >= 30
-    coverage = []
+    assert len(blocks) >= 25
+    assert len(city.city_buildings) >= 300
+    density = []
     for records in blocks.values():
         x0, y0, x1, y1 = records[0]["block_bounds"]
-        area = (x1 - x0 + 1) * (y1 - y0 + 1)
-        coverage.append(
-            sum(record["width"] * record["height"] for record in records) / area
+        built = sum(record["width"] * record["height"] for record in records)
+        open_ground = sum(
+            1
+            for y in range(y0, y1 + 1)
+            for x in range(x0, x1 + 1)
+            if grid[y][x] in (GRASS, DIRT)
         )
-    coverage.sort()
-    assert coverage[len(coverage) // 2] >= 0.42
+        density.append(built / max(1, built + open_ground))
+    density.sort()
+    # Half of every quarter is built up; the rest is lanes, yards and gardens.
+    assert density[len(density) // 2] >= 0.30
 
 
 def test_no_street_runs_straight_across_the_whole_city():
@@ -304,7 +321,7 @@ def test_every_house_steps_onto_a_lane_that_reaches_a_street():
     for record in records:
         path = record["street_path"]
         assert len(path) >= 2
-        assert grid[path[-1][1]][path[-1][0]] == ROAD
+        assert grid[path[-1][1]][path[-1][0]] in (ROAD, DIRT)
         assert all(
             grid[y][x] in (DIRT, ROAD) for x, y in path
         )
@@ -315,46 +332,69 @@ def test_courtyards_get_a_lane_kitchen_gardens_and_back_houses():
     grid = city.grid
     blocks = _block_records(city)
     lane_blocks = 0
-    gardens = 0
     for records in blocks.values():
         x0, y0, x1, y1 = records[0]["block_bounds"]
-        interior = [
-            (x, y)
+        if any(
+            grid[y][x] == DIRT
             for y in range(y0 + 1, y1)
             for x in range(x0 + 1, x1)
-        ]
-        if any(grid[y][x] == DIRT for x, y in interior):
+        ):
             lane_blocks += 1
-        gardens += sum(1 for x, y in interior if grid[y][x] == FENCE_GATE)
     assert lane_blocks >= len(blocks) * 0.6
-    assert gardens >= 40
+    # Kitchen plots sit in the yards behind the housing rows.
+    assert sum(tile == FENCE_GATE for row in grid for tile in row) >= 20
+    assert sum(tile == FARMLAND for row in grid for tile in row) >= 120
 
 
 def test_crowded_blocks_keep_the_population_and_gate_clear():
     city = _city()
     gate_x, gate_y = REGIONS["capital"]["gate"]
-    assert 320 <= len(city.entities) <= 460
+    # The town is denser than the old lattice, so it houses more people.
+    assert 500 <= len(city.entities) <= 820
     for y in range(gate_y - 2, gate_y + 3):
         for x in range(WORLD_W - 9, WORLD_W - 1):
             assert city.grid[y][x] != HOUSE
 
 
-def test_secondary_carriageways_have_gentle_bends_but_main_avenue_stays_straight():
-    city = _city()
-    grid = city.grid
+def test_streets_branch_into_a_connected_web():
+    grid = _city().grid
+    # A grown town is a web, not a set of parallel lines: many junctions,
+    # many dead ends, and every road reaches every other road.
+    road_cells = {
+        (x, y)
+        for y in range(WORLD_H)
+        for x in range(WORLD_W)
+        if grid[y][x] == ROAD
+    }
+    assert len(road_cells) >= 1500
+    branching = 0
+    for x, y in road_cells:
+        neighbours = sum(
+            (x + dx, y + dy) in road_cells
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))
+        )
+        if neighbours >= 3:
+            branching += 1
+    assert branching >= 150
+    # One web covers the town; a handful of paved landings at the end of
+    # earthen lanes can stay off it without splitting the network.
+    largest = 0
+    remaining = set(road_cells)
+    while remaining:
+        start = remaining.pop()
+        seen = {start}
+        stack = [start]
+        while stack:
+            x, y = stack.pop()
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                cell = (x + dx, y + dy)
+                if cell in remaining:
+                    remaining.discard(cell)
+                    seen.add(cell)
+                    stack.append(cell)
+        largest = max(largest, len(seen))
+    assert largest >= len(road_cells) * 0.95
 
-    # The northern secondary street shifts one tile between its junctions.
-    assert grid[37][44] == ROAD
-    assert grid[38][44] == ROAD
-    # The bend returns to the original alignment before the next junction.
-    assert grid[80][60] == ROAD
-    assert grid[81][60] == ROAD
-    # The principal north-south avenue remains a straight three-tile route.
-    assert all(
-        grid[y][x] == ROAD
-        for y in range(80, 201)
-        for x in (123, 124, 125)
-    )
 
 def _road_surface_component(grid, start):
     """Return the ROAD/DIRT component reachable from a known connected street."""

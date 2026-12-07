@@ -189,7 +189,7 @@ def collect_spots(level, reachable):
             if all(max(abs(cell[0] - other[0]), abs(cell[1] - other[1])) >= 3
                    for other in picked):
                 picked.append(cell)
-            if len(picked) >= 4:
+            if len(picked) >= 9:
                 break
         block_cells[key] = picked
     for key in sorted(block_cells):
@@ -299,9 +299,9 @@ def prepare_city_life(level, reachable=None):
         # A nearby courtyard gives every citizen a short, always-valid walk
         # even in districts far from any landmark.  Choosing by distance keeps
         # this independent of how blocks are numbered.
-        block_pool = _near(spots.get('block', ()), home, limit=10)
+        block_pool = _near(spots.get('block', ()), home, limit=14)
         if not block_pool:
-            block_pool = _near(spots.get('block', ()), work, limit=10)
+            block_pool = _near(spots.get('block', ()), work, limit=14)
         cell = _pick(block_pool, name, 'block')
         if cell is not None and cell != work:
             round_.append(('block', cell))

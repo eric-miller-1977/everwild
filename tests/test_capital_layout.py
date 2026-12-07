@@ -9,7 +9,8 @@ GAME_DIR = Path(__file__).resolve().parents[1] / "server" / "game"
 sys.path.insert(0, str(GAME_DIR))
 
 from config import (  # noqa: E402
-    DOOR, FLOOR, GRASS, HOUSE, LOW_OBJECT, OPAQUE, REGION_GATE, RNG, ROAD, WATER, WALKABLE,
+    DOOR, FLOOR, GRASS, HOUSE, LOW_OBJECT, OPAQUE, REGION_GATE, RNG, ROAD,
+    WATER, WALKABLE, WORLD_H, WORLD_W,
 )
 from regions import REGIONS, _make_city_terrain, generate_region  # noqa: E402
 import capital_layout  # noqa: E402
@@ -136,7 +137,18 @@ def test_generate_region_integrates_core_and_preserves_regional_exit():
     assert capital.grid[oy + 28][ox + 28] == LOW_OBJECT
     assert capital.grid[oy + 29][ox + 29] == WATER
     assert capital.grid[gate_y][gate_x - 9] == ROAD
-    assert capital.grid[118][118] == ROAD
+    # The grown street web reaches every quarter of the map, not one pinned
+    # grid line: count paved cells in each quadrant around the core.
+    for left, top in (
+        (0, 0), (WORLD_W // 2, 0), (0, WORLD_H // 2),
+        (WORLD_W // 2, WORLD_H // 2),
+    ):
+        paved = sum(
+            tile == ROAD
+            for y in range(top, top + WORLD_H // 2)
+            for tile in capital.grid[y][left:left + WORLD_W // 2]
+        )
+        assert paved >= 120
     assert capital.grid[gate_y][gate_x] == REGION_GATE
     assert capital.player_start == (
         CORE_ORIGIN.x + CAPITAL_START.x,

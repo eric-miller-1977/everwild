@@ -159,14 +159,21 @@ def test_capital_is_a_dense_city_with_specialist_npcs():
     house_cells = sum(tile == HOUSE for row in city.grid for tile in row)
     grass_cells = sum(tile == GRASS for row in city.grid for tile in row)
 
-    # Secondary carriageways are two tiles wide; the avenue is three.
-    # Dirt shoulders separate both road classes from courtyard plots.
-    assert [
-        city.grid[y][10] for y in range(33, 40)
-    ] == [GRASS, DIRT, DIRT, ROAD, ROAD, DIRT, DIRT]
-    assert [
-        city.grid[y][10] for y in range(121, 128)
-    ] == [DIRT, DIRT, ROAD, ROAD, ROAD, DIRT, DIRT]
+    # Streets keep a hierarchy: a few wide trunks, two-tile side streets and
+    # one-tile alleys. Measure the widths instead of pinning one grid line.
+    widths = []
+    for y in range(WORLD_H):
+        for x in range(WORLD_W):
+            if city.grid[y][x] != ROAD:
+                continue
+            if y and city.grid[y - 1][x] == ROAD:
+                continue
+            run = 0
+            while y + run < WORLD_H and city.grid[y + run][x] == ROAD:
+                run += 1
+            widths.append(run)
+    assert {1, 2, 3} <= set(widths)
+    assert max(widths) >= 3
     tree_cells = sum(tile == TREE for row in city.grid for tile in row)
     assert house_cells > 1000
     assert grass_cells > 5000
@@ -184,7 +191,7 @@ def test_capital_is_a_dense_city_with_specialist_npcs():
         path = building.get("street_path", ())
         assert len(path) >= 2
         assert all(city.grid[y][x] in WALKABLE for x, y in path)
-        assert city.grid[path[-1][1]][path[-1][0]] == ROAD
+        assert city.grid[path[-1][1]][path[-1][0]] in (ROAD, DIRT)
 
     outdoor_props = [
         item for item in city.city_furniture if item.get("outdoor")

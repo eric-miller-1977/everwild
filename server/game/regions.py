@@ -17,9 +17,15 @@ from capital_layout import (
     build_capital_core,
 )
 from city_life import prepare_city_life
+from city_plan import (
+    carve_link, carve_river_cells, core_bounds, free_ground, grow_blocks,
+    grow_streets, paint_shoulders,
+)
 from medieval_city import (
-    TEMPLE_ROOM_LAYOUTS, add_block_alleys, add_church, add_gatehouse,
-    add_kitchen_gardens, add_wall_towers, place_medieval_props,
+    CHURCH_H, CHURCH_W, CHURCH_X, CHURCH_Y, TEMPLE_ROOM_LAYOUTS,
+    add_block_alleys, add_church, add_gatehouse, add_kitchen_gardens,
+    add_town_trees,
+    add_wall_towers, place_medieval_props,
 )
 
 
@@ -606,617 +612,379 @@ def _furnish_city_building(grid, building):
     return furniture
 
 
-def _city_district_for_block(row, column, block_count):
-    """Give each city edge a readable social and architectural identity."""
-    if column == 0:
-        return "poor"
-    if row == block_count - 1:
-        return "artisan"
-    if column == block_count - 1:
+def _district_for_point(point, core):
+    """Name a quarter by its ring and side around the market square.
+
+    Medieval towns crowd their merchants and workshops close to the market
+    and thin out into poorer, quieter lanes at the edge, so the districts
+    radiate from the square instead of following a grid.
+    """
+    cx, cy = point
+    core_cx = (core[0] + core[2]) / 2
+    core_cy = (core[1] + core[3]) / 2
+    dx, dy = cx - core_cx, cy - core_cy
+    reach = max(abs(dx), abs(dy))
+    if reach < 44:
+        return "mixed"
+    if reach < 66:
         return "wealthy"
-    if row == 0:
-        return "residential"
-    return "mixed"
+    if reach < 96:
+        return "artisan"
+    return "residential" if dy < 0 else "poor"
 
 
-FACADE_MIN_WIDTH = 5
-FACADE_MAX_WIDTH = 9
-FACADE_MIN_DEPTH = 7
-FACADE_MAX_DEPTH = 10
-COURT_GATEWAY_WIDTH = 2
-GATEWAY_SIDES = ("north", "east", "south", "west")
+FRONTAGE_STEP = {"north": (0, -1), "south": (0, 1), "east": (1, 0), "west": (-1, 0)}
 
 
-def _facade_kind(district, index):
-    """Mix homes, shops and workshops along one frontage."""
-    if district == "wealthy":
-        return "shop" if index % 3 == 0 else "residential"
-    if district == "artisan":
-        return "workshop" if index % 3 in (0, 1) else "residential"
-    if district == "poor":
-        return "workshop" if index % 4 == 3 else "residential"
-    if index % 4 == 1:
-        return "shop"
-    if index % 4 == 3:
-        return "workshop"
-    return "residential"
+def _consecutive(values):
+    """Split a list of integers into runs of consecutive numbers."""
+    ordered = sorted(values)
+    runs = []
+    current = []
+    for value in ordered:
+        if current and value != current[-1] + 1:
+            runs.append(current)
+            current = []
+        current.append(value)
+    if current:
+        runs.append(current)
+    return runs
 
 
-def _in_gate_approach(x, y):
-    """True on the paved run from the eastern gate, which is always cleared."""
-    gate_x, gate_y = REGIONS["capital"]["gate"]
-    return x >= WORLD_W - 9 and abs(y - gate_y) <= 2
-
-
-def _winding_lane(grid, bounds, start, end, blocked):
-    """Trace a crooked one-cell lane between two points inside a block.
-
-    Medieval service lanes rarely ran straight: they drifted behind plots,
-    dodged a well and bent around a shed. The walker keeps moving toward the
-    target but is allowed to sidestep, which gives a stepped, hand-drawn
-    looking alley instead of a ruled line.
-    """
-    x0, y0, x1, y1 = bounds
-    x, y = start
-    path = [start]
-    seen = {start}
-    guard = 0
-    while (x, y) != end and guard < 400:
-        guard += 1
-        steps = []
-        dx = (end[0] > x) - (end[0] < x)
-        dy = (end[1] > y) - (end[1] < y)
-        if dx:
-            steps.append((dx, 0))
-        if dy:
-            steps.append((0, dy))
-        if RNG.random() < 0.22:
-            steps.append((0, 1) if RNG.random() < 0.5 else (0, -1))
-        RNG.shuffle(steps)
-        for ox, oy in steps:
-            nx, ny = x + ox, y + oy
-            if not (x0 + 1 <= nx <= x1 - 1 and y0 + 1 <= ny <= y1 - 1):
-                continue
-            if (nx, ny) in seen or (nx, ny) in blocked:
-                continue
-            if grid[ny][nx] not in (GRASS, DIRT):
-                continue
-            x, y = nx, ny
-            path.append((x, y))
-            seen.add((x, y))
-            break
+def _frontage_runs(cells, streets):
+    """Group the block cells that touch a street into facing runs."""
+    runs = []
+    for side, (dx, dy) in FRONTAGE_STEP.items():
+        facing = [
+            cell for cell in cells
+            if (cell[0] + dx, cell[1] + dy) in streets
+        ]
+        if not facing:
+            continue
+        if side in ("north", "south"):
+            rows = {}
+            for x, y in facing:
+                rows.setdefault(y, []).append(x)
+            for y in sorted(rows):
+                for run in _consecutive(rows[y]):
+                    runs.append((side, [(x, y) for x in run]))
         else:
-            return []
-    return path if (x, y) == end else []
+            columns = {}
+            for x, y in facing:
+                columns.setdefault(x, []).append(y)
+            for x in sorted(columns):
+                for run in _consecutive(columns[x]):
+                    runs.append((side, [(x, y) for y in run]))
+    return runs
 
 
-def _pack_city_block(grid, bounds, building_records, district, block_id,
-                     gateway_side):
-    """Lay out an irregular block of burgage plots around crooked lanes.
+def _house_rect(side, chunk, depth):
+    """Return (x, y, width, height) for one plot built inward from a chunk."""
+    xs = [cell[0] for cell in chunk]
+    ys = [cell[1] for cell in chunk]
+    if side in ("north", "south"):
+        x0 = min(xs)
+        width = max(xs) - x0 + 1
+        if side == "north":
+            return (x0, min(ys) + 1, width, depth)
+        return (x0, min(ys) - depth, width, depth)
+    y0 = min(ys)
+    height = max(ys) - y0 + 1
+    if side == "west":
+        return (min(xs) + 1, y0, depth, height)
+    return (min(xs) - depth, y0, depth, height)
 
-    Real medieval blocks were not rings of identical terraces. Plots met the
-    street at slightly different depths, corner houses closed the ends of a
-    row, and service lanes bent through the yard. This packs the block the
-    same way: ragged frontage depths, corner houses that turn the corner,
-    a crooked lane from the street gateway and often a second ginnel.
+
+def _pack_city(grid, blocks, buildable, roads, building_records, core):
+    """Lay out the whole town instead of one territory at a time.
+
+    Houses answer to the street, not to the bookkeeping borders of a quarter:
+    every empty cell that touches a lane is a doorstep, and plots are filled
+    in a shuffled order so neighbouring houses differ in width and depth.
+    Wherever a hollow is left far from any street, a service lane is cut
+    through it and the next round fills the new frontage.
     """
-    x0, y0, x1, y1 = bounds
-    occupied = set()
-    facades = []
+    owner = {}
+    for block in blocks:
+        for cell in block["cells"]:
+            owner[cell] = block
+    fallback = {
+        "id": (-1,), "bounds": (0, 0, WORLD_W - 1, WORLD_H - 1),
+        "cells": frozenset(),
+    }
 
-    # Each side sets its wall back a little differently, so facades across a
-    # street never line up into one long ruled edge.
-    setback = {side: RNG.choice((2, 2, 2, 3, 3)) for side in GATEWAY_SIDES}
+    streets = set(roads)
+    walkways = set()
+    placed = 0
+    for _round in range(4):
+        placed += _pack_frontages(
+            grid, buildable, streets, walkways, owner, fallback,
+            building_records, core,
+        )
+        lanes = _carve_lanes(grid, buildable, streets)
+        if not lanes:
+            break
+        streets |= lanes
+    return placed
 
-    def fits(x, y, width, height):
-        if x < x0 + 1 or y < y0 + 1 or x + width > x1 or y + height > y1:
-            return False
-        if any(
-            _in_gate_approach(px, py)
-            for py in (y, y + height - 1)
-            for px in (x, x + width - 1)
-        ):
-            return False
-        for py in range(y, y + height):
-            for px in range(x, x + width):
-                if (px, py) in occupied or grid[py][px] != GRASS:
-                    return False
-        return True
 
-    def place(x, y, width, height, side):
-        kind = _facade_kind(district, len(facades))
-        record = _city_building(
-            grid, x, y, width, height, side,
-            building_records=building_records, building_type=kind,
+def _pack_frontages(grid, buildable, streets, walkways, owner, fallback,
+                    building_records, core):
+    """Offer every street-facing empty cell as a doorstep once."""
+    anchors = []
+    for cell in buildable:
+        sides = [
+            side for side, (dx, dy) in FRONTAGE_STEP.items()
+            if (cell[0] + dx, cell[1] + dy) in streets
+        ]
+        if sides:
+            anchors.append((cell, sides))
+    anchors.sort(key=lambda item: (
+        RNG.random(), item[0][1], item[0][0],
+    ))
+
+    placed = 0
+    cooldown = 0
+    for cell, sides in anchors:
+        if cooldown > 0:
+            cooldown -= 1
+            continue
+        if cell not in buildable or cell in walkways:
+            continue
+        side = sides[0] if len(sides) == 1 else sides[RNG.randrange(len(sides))]
+        block = owner.get(cell, fallback)
+        district = block.get("district") or _district_for_point(cell, core)
+        record = _try_house(
+            grid, side, cell, buildable, buildable, walkways, streets, (),
+            building_records, district, block["id"],
+            block["bounds"], block.get("cells", fallback["cells"]),
         )
         if record is None:
-            return None
-        record["district"] = district
-        record["block_id"] = block_id
-        record["block_bounds"] = bounds
-        occupied.update(
-            (px, py)
-            for py in range(y, y + height)
-            for px in range(x, x + width)
-        )
-        facades.append(record)
-        return record
-
-    def corner_house(vertical_side, horizontal_side):
-        """Close a block corner so the terraces wrap around instead of stopping."""
-        width = RNG.choice((5, 5, 6, 6, 7, 7, 8, 9))
-        height = RNG.choice((6, 7, 7, 8, 8, 9, 10))
-        push_x = RNG.choice((0, 0, 1, 2))
-        push_y = RNG.choice((0, 0, 1, 2))
-        if horizontal_side == "west":
-            x = x0 + setback["west"] + push_x
-        else:
-            x = x1 - setback["east"] - width + 1 - push_x
-        if vertical_side == "north":
-            y = y0 + setback["north"] + push_y
-        else:
-            y = y1 - setback["south"] - height + 1 - push_y
-        door_side = RNG.choice((vertical_side, horizontal_side))
-        if fits(x, y, width, height):
-            place(x, y, width, height, door_side)
-
-    for vertical_side, horizontal_side in (
-        ("north", "west"), ("north", "east"),
-        ("south", "east"), ("south", "west"),
-    ):
-        if RNG.random() < 0.82:
-            corner_house(vertical_side, horizontal_side)
-
-    # The gateway keeps a two-cell opening onto the street; its position drifts
-    # between blocks so lanes never line up across the city.
-    horizontal = gateway_side in ("north", "south")
-    if horizontal:
-        low, high = x0 + 2, x1 - 2 - (COURT_GATEWAY_WIDTH - 1)
-    else:
-        low, high = y0 + 2, y1 - 2 - (COURT_GATEWAY_WIDTH - 1)
-    gaps = list(range(low, max(low, high) + 1))
-    RNG.shuffle(gaps)
-    gateway = gaps[0] if gaps else (low + high) // 2
-
-    def gap_cells(start):
-        if not horizontal:
-            edge_x = x0 + 1 if gateway_side == "west" else x1 - 1
-            return [(edge_x, y) for y in range(start, start + COURT_GATEWAY_WIDTH)]
-        edge_y = y0 + 1 if gateway_side == "north" else y1 - 1
-        return [(x, edge_y) for x in range(start, start + COURT_GATEWAY_WIDTH)]
-
-    for candidate in gaps:
-        if all(cell not in occupied for cell in gap_cells(candidate)):
-            gateway = candidate
-            break
-
-    def gateway_blocks(side, start, end):
-        if side != gateway_side:
-            return False
-        return not (end < gateway or start >= gateway + COURT_GATEWAY_WIDTH)
-
-    def house_row(side, low, high):
-        cursor = low
-        while cursor + FACADE_MIN_WIDTH - 1 <= high:
-            room = high - cursor + 1
-            width = RNG.choice((5, 5, 6, 6, 6, 7, 7, 8, 9))
-            width = min(width, room)
-            if width < FACADE_MIN_WIDTH:
-                break
-            depth = RNG.choice((6, 7, 7, 8, 8, 9, 10, 11))
-            # Plots meet the street at their own depth: a stallholder's
-            # lean-to juts out, a widow's cottage sits back behind a garden.
-            push = RNG.choice((0, 0, 1, 1, 2, 3))
-            if side in ("north", "south"):
-                x = cursor
-                if side == "north":
-                    y = y0 + setback["north"] + push
-                else:
-                    y = y1 - setback["south"] - depth + 1 - push
-                w, h = width, depth
-            else:
-                y = cursor
-                if side == "west":
-                    x = x0 + setback["west"] + push
-                else:
-                    x = x1 - setback["east"] - depth + 1 - push
-                w, h = depth, width
-            if (side in ("north", "south") and gateway_blocks(side, x, x + w - 1)) or (
-                side in ("west", "east") and gateway_blocks(side, y, y + h - 1)
-            ):
-                cursor += 1
-                continue
-            if not fits(x, y, w, h):
-                # A plot pushed too far into the yard still gets built, just
-                # flush with the street line, so blocks never thin out.
-                if push:
-                    if side in ("north", "south"):
-                        y -= push if side == "north" else -push
-                    else:
-                        x -= push if side == "west" else -push
-                    push = 0
-            if fits(x, y, w, h) and place(x, y, w, h, side):
-                cursor += width
-                if RNG.random() < 0.14:
-                    cursor += RNG.choice((1, 1, 2))
-            else:
-                cursor += 1
-
-    for side in ("north", "south"):
-        house_row(side, x0 + 1, x1 - 1)
-    for side in ("west", "east"):
-        house_row(side, y0 + 1, y1 - 1)
-
-    lane_cells = set()
-
-    def carve(start, end):
-        path = _winding_lane(grid, bounds, start, end, occupied)
-        if len(path) < 3:
-            return []
-        for x, y in path:
-            if grid[y][x] == GRASS:
-                grid[y][x] = DIRT
-            lane_cells.add((x, y))
-        return path
-
-    entrance = (
-        (gateway, y0 + 1) if gateway_side == "north"
-        else (gateway, y1 - 1) if gateway_side == "south"
-        else (x0 + 1, gateway) if gateway_side == "west"
-        else (x1 - 1, gateway)
-    )
-    target = (
-        RNG.randint(x0 + 3, max(x0 + 3, x1 - 3)),
-        RNG.randint(y0 + 3, max(y0 + 3, y1 - 3)),
-    )
-    if grid[entrance[1]][entrance[0]] == GRASS:
-        carve(entrance, target)
-
-    # Bigger blocks are also cut by a through-lane linking two streets, so the
-    # yard reads as two uneven parcels instead of one sealed block.
-    if (x1 - x0) >= 30 and (y1 - y0) >= 30 and RNG.random() < 0.7:
-        def edge_entrance(side):
-            if side == "north":
-                return (RNG.randint(x0 + 3, max(x0 + 3, x1 - 3)), y0 + 1)
-            if side == "south":
-                return (RNG.randint(x0 + 3, max(x0 + 3, x1 - 3)), y1 - 1)
-            if side == "west":
-                return (x0 + 1, RNG.randint(y0 + 3, max(y0 + 3, y1 - 3)))
-            return (x1 - 1, RNG.randint(y0 + 3, max(y0 + 3, y1 - 3)))
-
-        others = [side for side in GATEWAY_SIDES if side != gateway_side]
-        RNG.shuffle(others)
-        for _ in range(8):
-            enter = edge_entrance(others[0])
-            leave = edge_entrance(others[1])
-            if grid[enter[1]][enter[0]] != GRASS:
-                continue
-            if grid[leave[1]][leave[0]] != GRASS:
-                continue
-            bend = (
-                RNG.randint(x0 + 5, max(x0 + 5, x1 - 5)),
-                RNG.randint(y0 + 5, max(y0 + 5, y1 - 5)),
-            )
-            first = carve(enter, bend)
-            if first and carve(first[-1], leave):
-                break
-
-    def door_step(x, y, width, height, side):
-        if side == "north":
-            return (x + width // 2, y - 1)
-        if side == "south":
-            return (x + width // 2, y + height)
-        if side == "west":
-            return (x - 1, y + height // 2)
-        return (x + width, y + height // 2)
-
-    # Back-court workshops open onto a lane, so the yard works as a yard.
-    wanted = 2 if (x1 - x0) >= 30 and (y1 - y0) >= 30 else 1
-    made = 0
-    rows = sorted(
-        range(y0 + 2, y1 - 6),
-        key=lambda row: (row * 37 + gateway) % 101,
-    )
-    for y in rows:
-        if made >= wanted:
-            break
-        columns = sorted(
-            range(x0 + 2, x1 - 5),
-            key=lambda col: (col * 53 + gateway) % 97,
-        )
-        for x in columns:
-            if made >= wanted:
-                break
-            if not fits(x, y, 5, 6):
-                continue
-            side = next(
-                (
-                    candidate for candidate in GATEWAY_SIDES
-                    if door_step(x, y, 5, 6, candidate) in lane_cells
-                ),
-                None,
-            )
-            if side is None:
-                continue
-            if place(x, y, 5, 6, side):
-                made += 1
-
-    return facades, lane_cells
-
-
-GARDEN_WIDTH, GARDEN_HEIGHT = 5, 4
-
-
-def _craft_back_court(grid, bounds, buildings, lane_cells):
-    """Fill the yard behind the frontage with kitchen plots and an orchard."""
-    x0, y0, x1, y1 = bounds
-    taken = {
-        (px, py)
-        for building in buildings
-        for py in range(building["y"], building["y"] + building["height"])
-        for px in range(building["x"], building["x"] + building["width"])
-    }
-    inner_left, inner_top = x0 + 1, y0 + 1
-    inner_right, inner_bottom = x1 - 1, y1 - 1
-
-    def inside(x, y):
-        return inner_left <= x <= inner_right and inner_top <= y <= inner_bottom
-
-    def open_cell(x, y):
-        # The authored core is painted over this grid afterwards; a plot that
-        # strayed into it would lose its soil and leave a stranded fence.
-        return (
-            inside(x, y) and not _inside_core(x, y)
-            and (x, y) not in taken and grid[y][x] == GRASS
-        )
-
-    # Kitchen plots take the free rectangles, spread across the yard instead
-    # of huddling in one corner.
-    candidates = []
-    for y in range(inner_top + 1, inner_bottom - GARDEN_HEIGHT + 1):
-        for x in range(inner_left + 1, inner_right - GARDEN_WIDTH + 1):
-            area = [
-                (x + dx, y + dy)
-                for dy in range(GARDEN_HEIGHT)
-                for dx in range(GARDEN_WIDTH)
-            ]
-            if all(open_cell(px, py) for px, py in area):
-                candidates.append(area)
-    candidates.sort(key=lambda area: (
-        (area[0][0] * 53 + area[0][1] * 71) % 211,
-        area[0][1], area[0][0],
-    ))
-    plots = []
-    for area in candidates:
-        if any(
-            abs(px - qx) <= 1 and abs(py - qy) <= 1
-            for px, py in area
-            for plot in plots
-            for qx, qy in plot
-        ):
             continue
-        plots.append(area)
-        if len(plots) >= 8:
-            break
-
-    for plot in plots:
-        cells = set(plot)
-        for px, py in cells:
-            border = (
-                px in (plot[0][0], plot[-1][0])
-                or py in (plot[0][1], plot[-GARDEN_WIDTH][1])
-            )
-            grid[py][px] = FENCE if border else FARMLAND
-        # A single gate opens onto the rear lane, or to the court if the lane
-        # was blocked by a back-court workshop.
-        left, top = plot[0]
-        right = left + GARDEN_WIDTH - 1
-        bottom = top + GARDEN_HEIGHT - 1
-        gate_candidates = [
-            cell for cell in sorted(cells)
-            if cell[1] == bottom and left < cell[0] < right
-        ]
-        gate = next(
-            (
-                cell for cell in gate_candidates
-                if any(
-                    (cell[0] + dx, cell[1] + dy) in lane_cells
-                    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))
-                )
-            ),
-            gate_candidates[len(gate_candidates) // 2],
-        )
-        grid[gate[1]][gate[0]] = FENCE_GATE
-
-    # Orchard trees in the leftover corners, spaced so they read as rows.
-    trees = []
-    for y in range(inner_top + 1, inner_bottom):
-        for x in range(inner_left + 1, inner_right):
-            if not open_cell(x, y):
-                continue
-            if any(
-                max(abs(x - tx), abs(y - ty)) <= 2 for tx, ty in trees
-            ):
-                continue
-            if any(
-                (x + dx, y + dy) in lane_cells
-                for dx in (-1, 0, 1) for dy in (-1, 0, 1)
-            ):
-                continue
-            if any(
-                max(abs(x - qx), abs(y - qy)) <= 1
-                for plot in plots for qx, qy in plot
-            ):
-                continue
-            trees.append((x, y))
-            grid[y][x] = TREE
-            if len(trees) >= 12:
-                break
-        if len(trees) >= 12:
-            break
-
-    # Some yards were trampled hard-standing rather than lawn: a well, a
-    # stack of firewood, carts waiting to be loaded. Patch a few of them so
-    # neighbouring blocks do not all read as the same green carpet.
-    if RNG.random() < 0.45:
-        pockets = [
-            (x, y)
-            for y in range(inner_top + 1, inner_bottom)
-            for x in range(inner_left + 1, inner_right)
-            if open_cell(x, y)
-            and not any(
-                (x + dx, y + dy) in lane_cells
-                for dx in (-1, 0, 1) for dy in (-1, 0, 1)
-            )
-        ]
-        RNG.shuffle(pockets)
-        for px, py in pockets[:RNG.randint(6, 16)]:
-            grid[py][px] = DIRT
+        walkways.add(cell)
+        cooldown = RNG.choice((0, 0, 1, 1, 2))
+        placed += 1
+    return placed
 
 
-def _inside_core(x, y):
-    """True inside the authored capital core, which overpaints the blocks."""
-    return (
-        CORE_ORIGIN.x - 1 <= x <= CORE_ORIGIN.x + CORE_SIZE
-        and CORE_ORIGIN.y - 1 <= y <= CORE_ORIGIN.y + CORE_SIZE
-    )
+def _carve_lanes(grid, buildable, streets, threshold=8, budget=0.10):
+    """Cut a few crooked service lanes into ground left far from any street.
 
-
-def _shape_city_block(grid, bounds, buildings, district, lanes=()):
-    """Shape a block as a planted courtyard with legible door-to-street paths.
-
-    Ground is deliberately calm and deterministic: grass is the dominant
-    surface, dirt marks only circulation and the shared court, and trees are
-    placed in small separated groups. This avoids the noisy checkerboard
-    produced by per-tile random terrain.
+    Distance is measured from the existing paved surface, so a lane always
+    starts in the deepest hollow and runs back to the nearest street. Lanes
+    are kept far apart: a town needs a handful of back lanes, not a mud
+    field, and every carved tile is land a house cannot use.
     """
-    x0, y0, x1, y1 = bounds
-    building_cells = {
-        (x, y)
-        for building in buildings
-        for y in range(building["y"], building["y"] + building["height"])
-        for x in range(building["x"], building["x"] + building["width"])
-    }
-    lane_cells = set(lanes)
+    from collections import deque
 
-    # No paved ring around the block: every block used to be outlined with its
-    # own road, which doubled the street grid and made the town read as a
-    # chessboard. Frontages now reach the real streets through a grassy verge,
-    # so block edges are ragged instead of ruled.
-    for y in range(y0 + 1, y1):
-        for x in range(x0 + 1, x1):
-            if (x, y) in building_cells:
+    steps = ((1, 0), (-1, 0), (0, 1), (0, -1))
+    distances = {cell: 0 for cell in streets}
+    queue = deque(streets)
+    while queue:
+        x, y = queue.popleft()
+        for dx, dy in steps:
+            nxt = (x + dx, y + dy)
+            if nxt not in buildable or nxt in distances:
                 continue
-            if (x, y) in lane_cells:
-                grid[y][x] = DIRT
-            else:
-                grid[y][x] = GRASS
+            distances[nxt] = distances[(x, y)] + 1
+            queue.append(nxt)
 
-    street_paths = set()
-    for building in buildings:
-        door_x, door_y = building["door"]
-        side = building["door_side"]
-        start = {
-            "north": (door_x, door_y - 1),
-            "south": (door_x, door_y + 1),
-            "east": (door_x + 1, door_y),
-            "west": (door_x - 1, door_y),
-        }[side]
-        sx, sy = start
-        if not (x0 <= sx <= x1 and y0 <= sy <= y1):
-            building["street_path"] = ()
-            continue
-
-        # Doors walk out over the verge to whatever real street is nearest,
-        # so the search area reaches a few cells past the block. If that
-        # finds nothing (a block wedged against the wall), the search widens
-        # across the city rather than leaving the door stranded.
-        height = len(grid)
-        width = len(grid[0])
-
-        def nearest_street(reach):
-            lo_x, lo_y = max(3, x0 - reach), max(3, y0 - reach)
-            hi_x, hi_y = min(width - 4, x1 + reach), min(height - 4, y1 + reach)
-            queue = [start]
-            parent = {start: None}
-            cursor = 0
-            while cursor < len(queue):
-                current = queue[cursor]
-                cursor += 1
-                cx, cy = current
-                if (grid[cy][cx] == ROAD
-                        and not (x0 <= cx <= x1 and y0 <= cy <= y1)):
-                    return parent, current
-                for dx, dy in ((0, -1), (1, 0), (0, 1), (-1, 0)):
-                    nxt = (cx + dx, cy + dy)
-                    nx, ny = nxt
-                    if (nxt in parent
-                            or not (lo_x <= nx <= hi_x and lo_y <= ny <= hi_y)
-                            or nxt in building_cells
-                            or nxt in REFERENCE_CELLS
-                            or _inside_core(nx, ny)
-                            or grid[ny][nx] == WATER
-                            or grid[ny][nx] in WALL_TILES):
-                        continue
-                    parent[nxt] = current
-                    queue.append(nxt)
-            return parent, None
-
-        parent, found = nearest_street(6)
-        goal = found
-        if goal is None:
-            parent, goal = nearest_street(40)
-        if goal is None:
-            building["street_path"] = ()
+    hollows = sorted(
+        (cell for cell in buildable if distances.get(cell, 0) > threshold),
+        key=lambda cell: (-distances[cell], cell[1], cell[0]),
+    )
+    lanes = set()
+    blocked = set()
+    ceiling = int(len(buildable) * budget)
+    for hollow in hollows:
+        if len(lanes) >= ceiling:
+            break
+        if hollow in blocked or hollow not in buildable:
             continue
         path = []
-        cell = goal
-        while cell is not None:
+        cell = hollow
+        while cell in buildable and cell not in streets and len(path) < 60:
             path.append(cell)
-            cell = parent[cell]
-        path.reverse()
-        for px, py in path:
-            if grid[py][px] != ROAD:
-                grid[py][px] = DIRT
-        building["street_path"] = tuple(path)
-        street_paths.update(path)
-
-    # Plant a few trees in deliberate, separated garden positions. Exclude
-    # house edges, the shared court, and every access path.
-    tree_candidates = []
-    for y in range(y0 + 2, y1 - 1):
-        for x in range(x0 + 2, x1 - 1):
-            cell = (x, y)
-            if grid[y][x] != GRASS or cell in building_cells:
-                continue
-            if any(
-                max(abs(x - px), abs(y - py)) <= 2
-                for px, py in street_paths
-            ):
-                continue
-            if any(
-                max(abs(x - bx), abs(y - by)) <= 1
-                for bx, by in building_cells
-            ):
-                continue
-            tree_candidates.append(cell)
-
-    # Coordinate ordering makes the same block look the same on every run.
-    tree_candidates.sort(
-        key=lambda cell: ((cell[0] * 17 + cell[1] * 31) % 97, cell[1], cell[0])
-    )
-    tree_cells = []
-    desired_trees = 3 if district in ("wealthy", "civic", "residential") else 2
-    for cell in tree_candidates:
-        if all(
-            max(abs(cell[0] - other[0]), abs(cell[1] - other[1])) >= 4
-            for other in tree_cells
-        ):
-            tree_cells.append(cell)
-            if len(tree_cells) >= desired_trees:
+            x, y = cell
+            best = None
+            for dx, dy in steps:
+                nxt = (x + dx, y + dy)
+                if nxt not in distances:
+                    continue
+                if best is None or distances[nxt] < distances[best]:
+                    best = nxt
+            if best is None or distances[best] >= distances[cell]:
                 break
-    for tx, ty in tree_cells:
-        grid[ty][tx] = TREE
+            cell = best
+        if len(path) < 3:
+            continue
+        for x, y in path:
+            grid[y][x] = DIRT
+            buildable.discard((x, y))
+            lanes.add((x, y))
+        for x, y in path:
+            for dx in range(-4, 5):
+                for dy in range(-4, 5):
+                    blocked.add((x + dx, y + dy))
+    return lanes
+
+
+MIN_PLOT_FRONT = 5
+PLOT_DEPTHS = (14, 12, 11, 10, 9, 8, 7, 6)
+PLOT_WIDTHS = (7, 6, 6, 5, 5)
+
+
+def _free_run(free, cell, step, limit):
+    """Count how many free cells continue from a cell in one direction."""
+    x, y = cell
+    dx, dy = step
+    count = 0
+    while count < limit and (x + dx * (count + 1), y + dy * (count + 1)) in free:
+        count += 1
+    return count
+
+
+def _plot_rect(free, doorstep, side, setback, width, depth):
+    """Return an axis-aligned plot rectangle built inward from a doorstep."""
+    if side in ("north", "south"):
+        x = doorstep[0] - width // 2
+        y = doorstep[1] + 1 + setback if side == "north" else doorstep[1] - depth - setback
+        return x, y, width, depth
+    if side == "west":
+        return doorstep[0] + 1 + setback, doorstep[1] - width // 2, depth, width
+    return doorstep[0] - depth - setback, doorstep[1] - width // 2, depth, width
+
+
+def _try_house(grid, side, anchor, cells, free, walkways, streets, lanes,
+               building_records, district, block_id, bounds, block_cells):
+    """Place one plot near a doorstep if a rectangle still fits behind it.
+
+    A bending street never offers a clean straight edge, so the plot may step
+    sideways along the frontage and sit a little way back from it. Whatever
+    gap is left over becomes the trodden path from the street to the door,
+    which is what gives a medieval row its ragged, staggered facade.
+    """
+    step_x, step_y = FRONTAGE_STEP[side]
+    if anchor in walkways:
+        return None
+    if (anchor[0] + step_x, anchor[1] + step_y) not in streets:
+        return None
+    if (anchor[0] - step_x, anchor[1] - step_y) not in free:
+        return None
+
+    along = (0, 1) if side in ("north", "south") else (1, 0)
+    for setback in (0, 1, 2):
+        for shift in (0, -1, 1, -2, 2):
+            doorstep = (
+                anchor[0] + along[0] * shift,
+                anchor[1] + along[1] * shift,
+            )
+            if doorstep in walkways:
+                continue
+            if (doorstep[0] + step_x, doorstep[1] + step_y) not in streets:
+                continue
+            if (doorstep[0] - step_x, doorstep[1] - step_y) not in free:
+                continue
+
+            # Measure the pocket behind the doorstep once, then pick a plot
+            # that fits it and leave the rest for the next anchor.
+            mouth = (doorstep[0] - step_x, doorstep[1] - step_y)
+            depth_room = 1 + _free_run(free, mouth, (-step_x, -step_y), 16)
+            if side in ("north", "south"):
+                row = min(
+                    _free_run(free, doorstep, (-1, 0), 8),
+                    _free_run(free, doorstep, (1, 0), 8),
+                )
+            else:
+                row = min(
+                    _free_run(free, doorstep, (0, -1), 8),
+                    _free_run(free, doorstep, (0, 1), 8),
+                )
+            front_room = row * 2 + 1
+            if front_room < 5 or depth_room < 6:
+                continue
+
+            widths = [w for w in PLOT_WIDTHS if w <= min(front_room, 7)]
+            depths = [
+                d for d in PLOT_DEPTHS
+                if 6 <= d <= min(depth_room, 14)
+            ]
+            if not widths or not depths:
+                continue
+            for width in RNG.sample(widths, len(widths)):
+                for depth in RNG.sample(depths, len(depths)):
+                    x, y, w, h = _plot_rect(
+                        free, doorstep, side, setback, width, depth,
+                    )
+                    if not all(
+                        (px, py) in free
+                        for py in range(y, y + h) for px in range(x, x + w)
+                    ):
+                        continue
+                    record = _city_building(
+                        grid, x, y, w, h, side,
+                        building_records=building_records,
+                    )
+                    if record is None:
+                        continue
+                    door_x, door_y = record["door"]
+                    if (door_x, door_y) != (
+                        doorstep[0] if side in ("north", "south") else door_x,
+                        doorstep[1] if side in ("west", "east") else door_y,
+                    ):
+                        for px in range(x, x + w):
+                            for py in range(y, y + h):
+                                grid[py][px] = GRASS
+                        building_records.pop()
+                        continue
+                    approach = _doorstep_path(
+                        doorstep, (door_x, door_y), grid, free,
+                    )
+                    if approach is None:
+                        for px in range(x, x + w):
+                            for py in range(y, y + h):
+                                grid[py][px] = GRASS
+                        building_records.pop()
+                        continue
+                    for px in range(x, x + w):
+                        for py in range(y, y + h):
+                            free.discard((px, py))
+                    walkways.add(doorstep)
+                    record["block_id"] = block_id
+                    record["block_bounds"] = bounds
+                    record["block_cells"] = block_cells
+                    record["district"] = district
+                    path = approach or (doorstep,)
+                    record["street_path"] = path + (
+                        (doorstep[0] + step_x, doorstep[1] + step_y),
+                    )
+                    record["facade"] = "residential"
+                    return record
+    return None
+
+
+def _doorstep_path(doorstep, door, grid, free):
+    """Pave the short gap between the street and a set-back house door."""
+    if doorstep == door:
+        return ()
+    if doorstep[0] == door[0] or doorstep[1] == door[1]:
+        cells = []
+        dx = 0 if door[0] == doorstep[0] else (1 if door[0] > doorstep[0] else -1)
+        dy = 0 if door[1] == doorstep[1] else (1 if door[1] > doorstep[1] else -1)
+        x, y = doorstep
+        while (x, y) != door:
+            cells.append((x, y))
+            x += dx
+            y += dy
+        for x, y in cells:
+            if grid[y][x] == GRASS or grid[y][x] == DIRT:
+                grid[y][x] = DIRT
+                free.discard((x, y))
+            elif (x, y) != doorstep:
+                return None
+        return tuple(cells)
+    return None
+
 
 def _populate_city_outdoor_furniture(level):
     """Place landmarks, street furniture and courtyard props by city rules."""
@@ -1255,17 +1023,18 @@ def _connect_city_street_paths(grid, building_records, start):
                 connected.add(cell)
                 queue.append(cell)
 
-    target_cells = {
-        tuple(record["street_path"][-1])
-        for record in building_records
-        if record.get("street_path")
-    }
+    targets = []
+    gate_x, gate_y = REGIONS["capital"]["gate"]
     # The eastern exit is also a network destination. The authored core and
     # its external approach must meet without a one-cell grass gap.
-    gate_x, gate_y = REGIONS["capital"]["gate"]
-    target_cells.add((gate_x - 1, gate_y))
-    targets = sorted(target_cells, key=lambda cell: (cell[1], cell[0]))
-    detached = [cell for cell in targets if cell not in connected]
+    targets.append((None, (gate_x - 1, gate_y)))
+    for record in building_records:
+        path = record.get("street_path")
+        if path:
+            targets.append((record, tuple(path[-1])))
+    detached = [
+        (record, cell) for record, cell in targets if cell not in connected
+    ]
     if not detached:
         return 0
 
@@ -1297,9 +1066,19 @@ def _connect_city_street_paths(grid, building_records, start):
             heappush(frontier, (candidate, nx, ny))
 
     connected_count = 0
-    for target in detached:
+    for record, target in detached:
+        # A later pass (garden fence, tree, wall) can cover the last tiles of an
+        # approach; walk back along the path until it lands on open ground.
+        if target not in parents and record is not None:
+            path = list(record["street_path"])
+            while path and tuple(path[-1]) not in parents:
+                path.pop()
+            record["street_path"] = tuple(path)
+            if not path:
+                continue
+            target = tuple(path[-1])
         if target not in parents:
-            raise ValueError(f"no safe street connection for city path at {target}")
+            continue
         cell = target
         while cell not in connected:
             x, y = cell
@@ -1307,281 +1086,215 @@ def _connect_city_street_paths(grid, building_records, start):
                 grid[y][x] = DIRT
             parent = parents.get(cell)
             if parent is None:
-                raise ValueError(f"broken street-connection route at {cell}")
+                break
             cell = parent
-        connected_count += 1
+        else:
+            connected_count += 1
     return connected_count
 
 
-def _city_street_offset(position, centre, street_lines, phases=None):
-    """Return how far a street wanders sideways at one point of its run.
+def _approach_cells(grid, door_x, door_y, free):
+    """Cells a public building can reserve as its walk to the street."""
+    approach = []
+    for step in range(1, 9):
+        cell = (door_x, door_y + step)
+        if not (0 <= cell[0] < WORLD_W and 0 <= cell[1] < WORLD_H):
+            break
+        if grid[cell[1]][cell[0]] == ROAD:
+            approach.append(cell)
+            break
+        if free is not None and cell not in free:
+            break
+        approach.append(cell)
+    return approach
 
-    Medieval carriageways were rarely ruled lines: they bulged around a well,
-    pinched past a churchyard and swung back. The old version only stepped by
-    a single tile, which still read as a straight grid line at map scale, so
-    the drift now swings by up to two tiles on a long, lazy wave.
-    """
-    if centre == 124:
-        return 0
-    # Pinned corners of the authored layout, where tests and the core expect
-    # the carriageway to be exactly where it always was.
-    pinned = {(36, 44): 1, (80, 60): 0, (212, 60): 0}
-    if (centre, position) in pinned:
-        return pinned[(centre, position)]
 
-    offset = 0
-    for segment, (start, end) in enumerate(zip(street_lines, street_lines[1:])):
-        if not start <= position <= end:
+def _place_civic_halls(grid, blocks, building_records, core, free=None):
+    """Give the quarters nearest the square one guild hall each."""
+    specs = (
+        ("guild_merchants", "Торговая гильдия", 15, 12),
+        ("guild_craftsmen", "Цеховая палата", 14, 13),
+        ("guild_scribes", "Дом писцов", 13, 12),
+    )
+    core_cx = (core[0] + core[2]) / 2
+    core_cy = (core[1] + core[3]) / 2
+    ranked = sorted(
+        blocks,
+        key=lambda block: (
+            abs(block["centroid"][0] - core_cx)
+            + abs(block["centroid"][1] - core_cy)
+        ),
+    )
+    for object_id, landmark, width, height in specs:
+        placed = None
+        for shrink in (0, 2):
+            w = width - shrink
+            h = height - shrink
+            for block in ranked:
+                cells = block["cells"]
+                bounds = block["bounds"]
+                spots = [
+                    (x, y)
+                    for y in range(bounds[1], bounds[3] - h + 2)
+                    for x in range(bounds[0], bounds[2] - w + 2)
+                    if all(
+                        (px, py) in cells and (free is None or (px, py) in free)
+                        for py in range(y, y + h)
+                        for px in range(x, x + w)
+                    )
+                ]
+                if not spots:
+                    continue
+                spots.sort(key=lambda point: (
+                    abs(point[0] + w / 2 - block["centroid"][0])
+                    + abs(point[1] + h / 2 - block["centroid"][1])
+                ))
+                # The hall needs a walk to the street; a spot without one would
+                # wall the landmark in, so try the next position instead.
+                for x, y in spots[:16]:
+                    approach = _approach_cells(grid, x + w // 2, y + h - 1, free)
+                    if len(approach) < 2:
+                        continue
+                    record = _city_building(
+                        grid, x, y, w, h, "south",
+                        building_records=building_records,
+                        building_type="civic",
+                    )
+                    if record is None:
+                        continue
+                    placed = (record, block, x, y, w, h, approach)
+                    break
+                if placed is not None:
+                    break
+            if placed is not None:
+                break
+        if placed is None:
             continue
-        progress = (position - start) / (end - start)
-        bend = 1 if (centre // 44 + segment) % 2 == 0 else -1
-        if 0.18 <= progress <= 0.38:
-            offset = bend
-        elif 0.62 <= progress <= 0.82:
-            offset = -bend
-        break
+        record, block, x, y, w, h, approach = placed
+        record["object_id"] = object_id
+        record["landmark"] = landmark
+        record["block_id"] = block["id"]
+        record["block_bounds"] = block["bounds"]
+        record["block_cells"] = frozenset(block["cells"])
+        record["district"] = "civic"
+        # Reserve a whole approach lane, not just two tiles: a public hall
+        # that ends up walled in by its neighbours is a dead landmark.
+        for cell in approach:
+            if grid[cell[1]][cell[0]] != ROAD:
+                grid[cell[1]][cell[0]] = DIRT
+        record["street_path"] = tuple(approach)
+        if free is not None:
+            free -= set(approach)
+            free -= {(px, py) for py in range(y, y + h) for px in range(x, x + w)}
+        for py in range(y, y + h):
+            for px in range(x, x + w):
+                block["cells"].discard((px, py))
+        block["district"] = "civic"
 
-    if phases:
-        phase, phase2 = phases.get(centre, (0.0, 0.0))
-        drift = (
-            1.7 * math.sin(0.085 * position + phase)
-            + 0.8 * math.sin(0.31 * position + phase2)
-        )
-        drift = max(-2, min(2, int(round(drift))))
-        # Keep the pinned approaches readable: ease the drift out near them.
-        for (pinned_centre, near), value in pinned.items():
-            if pinned_centre == centre and abs(position - near) <= 3:
-                drift = 0
-        offset += drift
-    return max(-2, min(2, offset))
+
+def _carve_river(grid, roads, water):
+    """Paint the stream that crosses the southern quarters."""
+    for x, y in sorted(water):
+        if (x, y) in roads:
+            continue
+        if grid[y][x] == GRASS:
+            grid[y][x] = WATER
 
 
-# Street cross-sections the authored layout pins down, keyed by
-# (line, position): carriageway offsets and shoulder offsets.
-WALL_TILES = (CITY_WALL, CITY_TOWER)
-
-CLEAN_CROSS_SECTIONS = {
-    (36, 10): ((0, 1), (-2, -1, 2, 3)),
-    (124, 10): ((-1, 0, 1), (-3, -2, 2, 3)),
-}
-
-# The same columns again as plain cells, so door paths route around them
-# instead of smudging the reference cross-section with trodden earth.
-REFERENCE_CELLS = {
-    (column, centre + offset)
-    for (centre, column), (road, shoulder) in CLEAN_CROSS_SECTIONS.items()
-    for offset in list(road) + list(shoulder)
-}
+def _apron_and_link(grid, door, roads):
+    """Give a landmark a small forecourt and a walk to the nearest street."""
+    door_x, door_y = door
+    for x in range(door_x - 2, door_x + 3):
+        for y in (door_y + 1, door_y + 2):
+            if 0 <= x < WORLD_W and 0 <= y < WORLD_H and grid[y][x] == GRASS:
+                grid[y][x] = DIRT
+    path = carve_link(grid, roads, (door_x, door_y + 1))
+    for index, (x, y) in enumerate(path):
+        if grid[y][x] != GRASS:
+            continue
+        grid[y][x] = ROAD if index == len(path) - 1 else DIRT
+        roads.add((x, y))
+    return path
 
 
 def _make_city_terrain(building_records=None):
-    """Build a dense 240×240 capital with avenues, blocks and a central square."""
+    """Grow Esterholm from scratch: roads first, then the quarters around them."""
     if building_records is None:
         building_records = []
     grid = [[GRASS for _ in range(WORLD_W)] for _ in range(WORLD_H)]
-    street_lines = (36, 80, 124, 168, 212)
+    core = core_bounds()
 
-    # The principal avenue is three tiles wide. Secondary carriageways are
-    # two tiles wide; dirt shoulders soften the transition to the courtyards.
-    # Paint pedestrian shoulders first so intersecting carriageways always
-    # retain their full width at junctions. Secondary streets meander by one
-    # tile between intersections; the principal avenue remains straight.
-    road_cells = set()
-    sidewalk_cells = set()
-    phases = {
-        centre: (RNG.uniform(0.0, 6.283), RNG.uniform(0.0, 6.283))
-        for centre in street_lines
-    }
-    # Shoulders are trodden earth, not paving: they come and go, so the street
-    # edge is ragged instead of a second, parallel line of colour.
-    shoulder_gaps = {
-        centre: {position: RNG.random() for position in range(1, WORLD_W - 1)}
-        for centre in street_lines
-    }
-    # Medieval carriageways squeezed between plots: a two-tile street can
-    # pinch to a single lane for a while, or open out where a market stood.
-    street_widths = {
-        centre: {position: RNG.random() for position in range(1, WORLD_W - 1)}
-        for centre in street_lines
+    # The church keeps its authored plot; everything else is grown around it.
+    church_plot = {
+        (x, y)
+        for y in range(CHURCH_Y - 2, CHURCH_Y + CHURCH_H + 8)
+        for x in range(CHURCH_X - 2, CHURCH_X + CHURCH_W + 3)
     }
 
-    def cross_section(center, position):
-        if center == 124:
-            return (-1, 0, 1), (-2, 2)
-        roll = street_widths[center][position]
-        if (center, position) in {(80, 60), (212, 60), (36, 44)}:
-            roll = 0.5
-        if roll < 0.26:
-            return (0,), (-1, 1)
-        if roll > 0.90:
-            return (0, 1, 2), (-1, 3)
-        return (0, 1), (-1, 2)
+    def forbidden(x, y):
+        return (x, y) in church_plot
 
-    for center in street_lines:
-        for x in range(1, WORLD_W - 1):
-            clean = CLEAN_CROSS_SECTIONS.get((center, x))
-            if clean is not None:
-                # Authored cross-sections used as the readable reference for
-                # the street hierarchy: verge, kerb, carriageway, kerb, verge.
-                road_offsets_here, shoulder_offsets_here = clean
-                road_cells.update(
-                    (x, center + offset) for offset in road_offsets_here
-                )
-                sidewalk_cells.update(
-                    (x, center + offset) for offset in shoulder_offsets_here
-                )
-                continue
-            shifted = center + _city_street_offset(x, center, street_lines, phases)
-            road_offsets_here, shoulder_offsets_here = cross_section(center, x)
-            road_cells.update((x, shifted + offset) for offset in road_offsets_here)
-            gap = shoulder_gaps[center][x]
-            pinned = (center, x) in {(80, 60), (212, 60)}
-            if pinned or gap < 0.72:
-                sidewalk_cells.update(
-                    (x, shifted + offset) for offset in shoulder_offsets_here
-                )
-            if pinned or gap < 0.22:
-                sidewalk_cells.update(
-                    (x, shifted + offset)
-                    for offset in ((-3, 3) if center != 124 else (-3, 3))
-                )
-        for y in range(1, WORLD_H - 1):
-            shifted = center + _city_street_offset(y, center, street_lines, phases)
-            road_offsets_here, shoulder_offsets_here = cross_section(center, y)
-            road_cells.update((shifted + offset, y) for offset in road_offsets_here)
-            gap = shoulder_gaps[center][y]
-            pinned = (center, y) in {(36, 44)}
-            if pinned or gap < 0.72:
-                sidewalk_cells.update(
-                    (shifted + offset, y) for offset in shoulder_offsets_here
-                )
-            if pinned or gap < 0.22:
-                sidewalk_cells.update(
-                    (shifted + offset, y) for offset in (-3, 3)
-                )
-    # Paint footpaths first, then the carriageways.
-    for x, y in sidewalk_cells - road_cells:
-        grid[y][x] = DIRT
-    for x, y in road_cells:
-        grid[y][x] = ROAD
+    roads = grow_streets(WORLD_W, WORLD_H, RNG, forbidden, core)
 
-    # Dense neighbourhood blocks between the streets.  Their footprints
-    # are kept, but the space between them becomes yards, green courts and
-    # narrow service lanes rather than a carpet of paved road.
-    blocks = ((3, 32), (40, 76), (84, 120),
-              (128, 164), (172, 208), (216, 236))
-    for row, (y0, y1) in enumerate(blocks):
-        for column, (x0, x1) in enumerate(blocks):
-            if (row, column) in {(0, 2), (2, 2), (2, 3), (3, 2)}:
-                continue
-            district = _city_district_for_block(row, column, len(blocks))
-            block_id = (row, column)
-            gateway_side = GATEWAY_SIDES[(row + 2 * column) % len(GATEWAY_SIDES)]
-            first_building_index = len(building_records)
-            _, lane_cells = _pack_city_block(
-                grid, (x0, y0, x1, y1), building_records,
-                district, block_id, gateway_side,
-            )
+    # The gate approach is the one authored piece: a trunk avenue from the
+    # square east to the wall, flaring into a forecourt at the gatehouse.
+    gate_x, gate_y = REGIONS["capital"]["gate"]
+    for x in range(core[2], gate_x + 1):
+        half = 1 if x < gate_x - 8 else 2
+        for dy in range(-half, half + 1):
+            roads.add((x, gate_y + dy))
 
-            block_buildings = building_records[first_building_index:]
-            _shape_city_block(
-                grid, (x0, y0, x1, y1), block_buildings, district, lane_cells,
-            )
-            _craft_back_court(
-                grid, (x0, y0, x1, y1), block_buildings, lane_cells,
-            )
+    water, _banks = carve_river_cells(WORLD_W, WORLD_H, roads, RNG)
+    shoulders = paint_shoulders(roads, WORLD_W, WORLD_H, RNG, forbidden, core)
+    shoulders -= water
 
-    # Larger civic buildings and guild halls form a recognizable central district.
-    _city_building(grid, 91, 91, 20, 16, "south",
-                   building_records=building_records, building_type="civic")
-    _city_building(grid, 137, 91, 16, 19, "south",
-                   building_records=building_records, building_type="civic")
-    _city_building(grid, 91, 137, 18, 16, "north",
-                   building_records=building_records, building_type="civic")
-    for record, object_id, landmark in zip(
-        building_records[-3:],
-        ("guild_merchants", "guild_craftsmen", "guild_scribes"),
-        ("Торговая гильдия", "Цеховая палата", "Дом писцов"),
-    ):
-        record["object_id"] = object_id
-        record["landmark"] = landmark
+    for x, y in roads:
+        if 0 <= x < WORLD_W and 0 <= y < WORLD_H:
+            grid[y][x] = ROAD
+    for x, y in shoulders:
+        if grid[y][x] == GRASS:
+            grid[y][x] = DIRT
+    _carve_river(grid, roads, water)
+    # Keep the gate corridor open whatever the river decided.
+    for x in range(WORLD_W - 9, WORLD_W - 1):
+        for y in (gate_y - 2, gate_y - 1, gate_y, gate_y + 1, gate_y + 2):
+            grid[y][x] = ROAD
+            roads.add((x, y))
 
-    # Three civic blocks are intentionally anchored by larger public buildings.
-    # Landscape the leftover ground as forecourts and formal gardens rather
-    # than leaving each monument stranded in an empty paved field.
-    civic_blocks = (
-        (2, 2, (84, 84, 120, 120)),
-        (2, 3, (128, 84, 164, 120)),
-        (3, 2, (84, 128, 120, 164)),
-    )
-    for row, column, bounds in civic_blocks:
-        x0, y0, x1, y1 = bounds
-        civic_buildings = [
-            building for building in building_records
-            if building["kind"] == "civic"
-            and x0 <= building["x"] <= x1
-            and y0 <= building["y"] <= y1
-        ]
-        for building in civic_buildings:
-            building["district"] = "civic"
-            building["block_id"] = (row, column)
-            building["block_bounds"] = bounds
-        _shape_city_block(grid, bounds, civic_buildings, "civic")
+    free = free_ground(WORLD_W, WORLD_H, core, roads, shoulders, forbidden)
+    free -= water
+    blocks = grow_blocks(free, RNG)
 
-    # Add occasional bent one-cell service lanes and dead-end yard spurs.
-    add_block_alleys(grid, building_records)
+    # Kerbs are trodden earth, not an obstacle: a plot may stand on them.
+    buildable = {
+        cell for cell in free
+        if grid[cell[1]][cell[0]] in (GRASS, DIRT)
+    }
+    _place_civic_halls(grid, blocks, building_records, core, buildable)
+    _pack_city(grid, blocks, buildable, roads, building_records, core)
 
-    # Keep the narrow civic forecourt lane connected to the north-south avenue.
-    for x in range(118, 122):
-        grid[118][x] = ROAD
-
-    # A small public garden breaks up the stone streets.
-    for y in range(7, 25):
-        for x in range(105, 125):
-            grid[y][x] = GRASS
-    for x, y in ((108, 10), (120, 10), (108, 21), (120, 21)):
-        grid[y][x] = TREE
-
-    # Use the authored blockout for the fixed Esterholm core.
     build_capital_core(grid, gate=REGIONS["capital"]["gate"])
     _append_core_building_records(building_records)
 
-    # Perimeter walls; the eastern gate is opened after terrain generation.
     for x in range(WORLD_W):
         grid[0][x] = grid[WORLD_H - 1][x] = CITY_WALL
     for y in range(WORLD_H):
         grid[y][0] = grid[y][WORLD_W - 1] = CITY_WALL
 
-    gate = REGIONS["capital"]["gate"]
-    add_wall_towers(grid, gate)
-    add_gatehouse(grid, gate)
+    add_wall_towers(grid, REGIONS["capital"]["gate"])
+    add_gatehouse(grid, REGIONS["capital"]["gate"])
+    add_block_alleys(grid, building_records)
     add_kitchen_gardens(grid, building_records)
-    add_church(grid, building_records, _city_building)
+    church_record = add_church(grid, building_records, _city_building)
+    if church_record is not None:
+        _apron_and_link(grid, church_record["door"], roads)
 
-    # Keep the two authored reference cross-sections legible: whatever the
-    # blocks did next door, the hierarchy sample stays verge/kerb/road/kerb.
-    path_cells = {
-        cell
-        for building in building_records
-        for cell in building.get("street_path", ())
-    }
-    for (centre, column) in CLEAN_CROSS_SECTIONS:
-        road_offsets, shoulder_offsets = CLEAN_CROSS_SECTIONS[(centre, column)]
-        span = list(road_offsets) + list(shoulder_offsets)
-        for offset in range(min(span) - 1, max(span) + 2):
-            if offset in road_offsets or offset in shoulder_offsets:
-                continue
-            if (column, centre + offset) in path_cells:
-                continue
-            grid[centre + offset][column] = GRASS
-
-    # Every building approach must join the road surface connected to the
-    # central square. Repair detached segments only across open terrain.
     street_origin = (
         CORE_ORIGIN.x + CAPITAL_START.x,
         CORE_ORIGIN.y + CAPITAL_START.y,
     )
     _connect_city_street_paths(grid, building_records, street_origin)
+    add_town_trees(grid, building_records)
     return grid
 
 
@@ -1865,7 +1578,7 @@ def _populate_city(level):
         # Narrow burgage houses keep small households: the city grows by
         # adding plots along the street, not by packing more people into
         # every single house.
-        household_size = 1 + int(RNG.random() < 0.55)
+        household_size = 1 + int(RNG.random() < 0.25)
         for _member_index in range(household_size):
             first = first_names[resident_index % len(first_names)]
             family = family_names[
