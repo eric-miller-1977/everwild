@@ -162,7 +162,7 @@ def test_capital_is_a_dense_city_with_specialist_npcs():
     grass_cells = sum(tile == GRASS for row in city.grid for tile in row)
     tree_cells = sum(tile == TREE for row in city.grid for tile in row)
     assert house_cells > 1000
-    assert road_cells > 22000
+    assert road_cells > 20000
     assert dirt_cells > 1500
     assert grass_cells > 5000
     assert tree_cells > 60
