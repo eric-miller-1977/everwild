@@ -44,11 +44,23 @@ HUD_BLOCK_GAP = 6
 HUD_LINE_GAP = 2
 HUD_COL_GAP = 24
 HUD_BAR_H = 14
-HUD_LOG_LINES = 3
+HUD_LOG_LINES = 2
 HUD_LOG_PAD = 6
+HUD_LOG_GAP = 8
+HUD_LOG_MIN_WIDTH = 260
+HUD_LOG_MAX_WIDTH = 520
+HUD_LOG_OUTER_MARGIN = 12
 HUD_MIN_RIGHT_W = 220
-HUD_MAP_TOP = 12
-HUD_MAP_GAP = 10
+HUD_TOP_MARGIN = 10
+HUD_TOP_HEIGHT = 82
+HUD_TOP_GAP = 10
+HUD_MAP_TOP = HUD_TOP_MARGIN + HUD_TOP_HEIGHT + HUD_TOP_GAP
+HUD_MAP_GAP = 8
+HUD_BOTTOM_MARGIN = 10
+HUD_BOTTOM_MAX_WIDTH = 1040
+HUD_BOTTOM_COMPACT_WIDTH = 760
+HUD_BOTTOM_HEIGHT = 72
+HUD_BOTTOM_COMPACT_HEIGHT = 88
 
 # The server enforces a 120 ms movement cooldown; a slightly longer client
 # repeat interval avoids sending commands that are guaranteed to be rejected.
@@ -178,50 +190,53 @@ def hud_layout(title_ls, small_ls, tiny_ls, width, *,
     return bands, content_h, geo
 
 
+def hud_log_panel_width(screen_width, lines, font):
+    """Return a compact, content-aware width for the recent event feed."""
+    available = max(1, int(screen_width) - 2 * HUD_LOG_OUTER_MARGIN)
+    content_width = max(
+        (font.size(str(line))[0] for line in lines),
+        default=0,
+    )
+    desired = max(
+        HUD_LOG_MIN_WIDTH,
+        min(HUD_LOG_MAX_WIDTH, content_width + 2 * HUD_LOG_PAD),
+    )
+    return min(available, desired)
+
+
 def hud_stack_layout(title_ls, small_ls, tiny_ls, width, *,
                      ping_w=0, log_lines=HUD_LOG_LINES, max_height=None):
-    """Fit a separate event feed above the HUD without covering the map."""
-    max_lines = max(0, int(log_lines))
-    # Preserve the agreed priority: keep the complete HUD first, then shed
-    # event-feed lines; only after the feed is empty may controls/location go.
-    variants = (
-        (True, True, True),
-        (True, True, False),
-        (True, False, False),
-        (False, False, False),
+    """Fit the bottom HUD and compact event feed above the viewport edge."""
+    compact = width < HUD_BOTTOM_COMPACT_WIDTH
+    bottom_h = (
+        HUD_BOTTOM_COMPACT_HEIGHT if compact else HUD_BOTTOM_HEIGHT
     )
     fallback = None
-    for variant in variants:
-        candidates = (
-            range(max_lines, -1, -1)
-            if max_height is not None else (max_lines,)
+    for count in range(max(0, int(log_lines)), -1, -1):
+        text_h = (
+            count * tiny_ls + (count - 1) * HUD_LINE_GAP
+            if count else 0
         )
-        for count in candidates:
-            text_h = (
-                count * tiny_ls + max(0, count - 1) * HUD_LINE_GAP
-                if count else 0
-            )
-            panel_h = text_h + 2 * HUD_LOG_PAD if count else 0
-            stack_gap = HUD_BLOCK_GAP if count else 0
-            stack_h = panel_h + stack_gap
-            hud_budget = None if max_height is None else max_height - stack_h
-            bands, content_h, geo = hud_layout(
-                title_ls, small_ls, tiny_ls, width, ping_w=ping_w,
-                max_height=hud_budget, variant=variant,
-            )
-            total_h = content_h + stack_h
-            geo.update({
-                "log_lines": count,
-                "log_panel_h": panel_h,
-                "log_stack_h": stack_h,
-                "total_h": total_h,
-            })
-            fallback = (bands, content_h, geo)
-            if max_height is None or (
-                total_h <= max_height and not geo["over_budget"]
-            ):
-                return fallback
+        panel_h = text_h + 2 * HUD_LOG_PAD if count else 0
+        log_stack_h = panel_h + HUD_LOG_GAP if count else 0
+        total_h = bottom_h + log_stack_h
+        bottom_w = min(HUD_BOTTOM_MAX_WIDTH, max(1, width - 24))
+        geo = {
+            "mode": "compact" if compact else "wide",
+            "bottom_h": bottom_h,
+            "bottom_w": bottom_w,
+            "bottom_x": max(0, (width - bottom_w) // 2),
+            "log_lines": count,
+            "log_panel_h": panel_h,
+            "log_stack_h": log_stack_h,
+            "total_h": total_h,
+            "over_budget": max_height is not None and total_h > max_height,
+        }
+        fallback = ({}, bottom_h, geo)
+        if max_height is None or total_h <= max_height:
+            return fallback
     return fallback
+
 
 class Network:
     """Thread-safe JSON-lines socket with a single reader thread."""
@@ -1257,174 +1272,292 @@ class PixelGame:
         """Return the selected main HUD panel height for a width and budget."""
         return self._hud_stack_layout(width, max_height=max_height)[1]
 
+    @staticmethod
+    def _draw_hud_card(surface, rect):
+        """Draw one restrained, framed HUD card."""
+        pygame.draw.rect(surface, (22, 32, 27), rect, border_radius=8)
+        pygame.draw.rect(surface, (77, 94, 70), rect, 1, border_radius=8)
+        pygame.draw.line(
+            surface, (169, 132, 75),
+            (rect.left + 10, rect.top + 1),
+            (rect.right - 11, rect.top + 1), 2,
+        )
+
+    @staticmethod
+    def _draw_hud_bar(surface, rect, value, maximum, color):
+        pygame.draw.rect(surface, (12, 19, 16), rect, border_radius=4)
+        ratio = max(0.0, min(1.0, float(value) / max(1, maximum)))
+        fill = rect.copy()
+        fill.width = round(rect.width * ratio)
+        if fill.width:
+            pygame.draw.rect(surface, color, fill, border_radius=4)
+        pygame.draw.rect(surface, (93, 105, 78), rect, 1, border_radius=4)
+
     def draw_hud(self, surface, map_bottom, state):
         h, w = surface.get_height(), surface.get_width()
-        title_ls, small_ls, tiny_ls = self._hud_line_sizes()
-
-        ping = getattr(self, "ping_ms", None)
-        ping_label = "PING  —" if ping is None else f"PING  {ping} ms"
-        ping_color = (
-            MUTED if ping is None else
-            (133, 200, 119) if ping < 120 else
-            (241, 190, 91) if ping < 250 else (235, 103, 89)
+        _title_ls, _small_ls, tiny_ls = self._hud_line_sizes()
+        map_budget = (
+            h - HUD_MAP_TOP - HUD_MAP_GAP - TILE_SIZE - HUD_BOTTOM_MARGIN
         )
-        ping_text = self.small_font.render(ping_label, True, ping_color)
-
-        # Keep the same one-tile map reserve as resize_viewport().
-        hud_budget = h - HUD_MAP_TOP - HUD_MAP_GAP - TILE_SIZE
-        bands, content_h, geo = self._hud_stack_layout(
-            w, max_height=hud_budget, ping_w=ping_text.get_width(),
-        )
-        hud_y = min(
-            map_bottom + HUD_MAP_GAP + geo["log_stack_h"],
-            max(0, h - content_h),
-        )
-        panel_h = h - hud_y
-        pygame.draw.rect(surface, HUD_BG, (0, hud_y, w, panel_h))
-        pygame.draw.line(surface, (157, 119, 65), (0, hud_y), (w, hud_y), 3)
-        pygame.draw.line(surface, (75, 99, 65), (0, hud_y + 4), (w, hud_y + 4), 1)
-        pygame.draw.rect(
-            surface, (75, 91, 66),
-            pygame.Rect(8, hud_y + 8, max(1, w - 16), max(1, panel_h - 16)),
-            1, border_radius=7,
+        _bands, bottom_h, geo = self._hud_stack_layout(
+            w, max_height=map_budget,
         )
 
         me = state.get("me", {})
         hp = max(0, int(me.get("hp", 0)))
         maxhp = max(1, int(me.get("maxhp", 1)))
         level = int(me.get("level", 1))
-        xp = int(me.get("xp", 0))
+        xp = max(0, int(me.get("xp", 0)))
         xp_next = max(1, int(me.get("xp_next", 20)))
+        gold = int(me.get("gold", 0))
         day = state.get("day") or {}
-        phase = day.get("phase", "day")
         phase_names = {
             "day": "День", "dusk": "Сумерки",
             "night": "Ночь", "dawn": "Рассвет",
         }
-        parts = [
-            f"{me.get('name', self.name)}   HP {hp}/{maxhp}",
-            f"Уровень {level}",
-            f"День {day.get('number', 1)} · {phase_names.get(phase, phase)}",
-            f"Золото {me.get('gold', 0)}",
-            f"Опыт {xp}/{xp_next}",
-        ]
-        title = "   ".join(parts)
-        while len(parts) > 1 and self.font.size(title)[0] > geo["title_max"]:
-            parts.pop()
-            title = "   ".join(parts)
-        title = fit_text(self.font, title, geo["title_max"])
-        surface.blit(
-            self.font.render(title, True, TEXT),
-            (geo["left_x"], hud_y + bands["title"][0]),
-        )
-        surface.blit(
-            ping_text,
-            ping_text.get_rect(
-                topright=(w - HUD_CONTENT_X, hud_y + bands["title"][0]),
-            ),
-        )
+        phase = phase_names.get(day.get("phase", "day"), day.get("phase", "day"))
+        day_text = f"День {day.get('number', 1)} · {phase}"
+        ping = getattr(self, "ping_ms", None)
+        ping_text = "PING —" if ping is None else f"PING {ping} мс"
 
-        bar_rect = pygame.Rect(
-            geo["left_x"], hud_y + bands["bar"][0], geo["bar_w"], HUD_BAR_H,
-        )
-        pygame.draw.rect(surface, (24, 31, 29), bar_rect, border_radius=6)
-        hp_rect = bar_rect.copy()
-        hp_rect.width = int(bar_rect.width * hp / maxhp)
-        if hp_rect.width:
-            pygame.draw.rect(surface, (174, 70, 62), hp_rect, border_radius=6)
-            pygame.draw.line(
-                surface, (225, 126, 96),
-                (hp_rect.x + 4, hp_rect.y + 2),
-                (max(hp_rect.x + 4, hp_rect.right - 4), hp_rect.y + 2), 1,
+        # Upper HUD: character vitals on the left, world context on the right.
+        if w >= HUD_BOTTOM_COMPACT_WIDTH:
+            card_w = min(440, max(280, (w - 36) // 2))
+            player_rect = pygame.Rect(
+                12, HUD_TOP_MARGIN, card_w, HUD_TOP_HEIGHT,
             )
-        pygame.draw.rect(surface, (123, 93, 65), bar_rect, 1, border_radius=6)
+            world_rect = pygame.Rect(
+                w - 12 - card_w, HUD_TOP_MARGIN, card_w, HUD_TOP_HEIGHT,
+            )
+            self._draw_hud_card(surface, player_rect)
+            self._draw_hud_card(surface, world_rect)
+
+            name = fit_text(self.font, me.get("name", self.name), card_w - 132)
+            surface.blit(
+                self.font.render(name, True, TEXT),
+                (player_rect.x + 12, player_rect.y + 4),
+            )
+            level_label = self.small_font.render(f"УР. {level}", True, ACCENT)
+            surface.blit(
+                level_label,
+                level_label.get_rect(
+                    topright=(player_rect.right - 12, player_rect.y + 10),
+                ),
+            )
+
+            hp_label = self.small_font.render(f"HP {hp}/{maxhp}", True, TEXT)
+            hp_label_rect = hp_label.get_rect(
+                topleft=(player_rect.x + 12, player_rect.y + 38),
+            )
+            surface.blit(hp_label, hp_label_rect)
+            hp_bar = pygame.Rect(
+                hp_label_rect.right + 9, player_rect.y + 44,
+                max(24, player_rect.right - 12 - hp_label_rect.right - 9),
+                10,
+            )
+            self._draw_hud_bar(surface, hp_bar, hp, maxhp, (174, 70, 62))
+
+            xp_label = self.tiny_font.render(
+                f"ОПЫТ {xp}/{xp_next}", True, MUTED,
+            )
+            xp_label_rect = xp_label.get_rect(
+                topleft=(player_rect.x + 12, player_rect.y + 61),
+            )
+            surface.blit(xp_label, xp_label_rect)
+            xp_bar = pygame.Rect(
+                xp_label_rect.right + 9, player_rect.y + 67,
+                max(20, player_rect.right - 12 - xp_label_rect.right - 9),
+                5,
+            )
+            self._draw_hud_bar(surface, xp_bar, xp, xp_next, (179, 145, 76))
+
+            gold_label = self.small_font.render(
+                f"Золото {gold}", True, ACCENT,
+            )
+            day_label = self.small_font.render(day_text, True, TEXT)
+            surface.blit(day_label, (world_rect.x + 12, world_rect.y + 13))
+            surface.blit(
+                gold_label,
+                gold_label.get_rect(
+                    topright=(world_rect.right - 12, world_rect.y + 13),
+                ),
+            )
+            location_text = f"Локация: {self._place_name(state)}"
+            ping_surface = self.tiny_font.render(ping_text, True, ACCENT)
+            location = fit_text(
+                self.tiny_font, location_text,
+                max(40, card_w - ping_surface.get_width() - 38),
+            )
+            surface.blit(
+                self.tiny_font.render(location, True, MUTED),
+                (world_rect.x + 12, world_rect.y + 49),
+            )
+            surface.blit(
+                ping_surface,
+                ping_surface.get_rect(
+                    topright=(world_rect.right - 12, world_rect.y + 49),
+                ),
+            )
+        else:
+            player_rect = pygame.Rect(
+                12, HUD_TOP_MARGIN, max(1, w - 24), HUD_TOP_HEIGHT,
+            )
+            self._draw_hud_card(surface, player_rect)
+            name = fit_text(
+                self.font, me.get("name", self.name),
+                max(20, player_rect.width - 112),
+            )
+            surface.blit(
+                self.font.render(name, True, TEXT),
+                (player_rect.x + 12, player_rect.y + 4),
+            )
+            level_label = self.small_font.render(f"УР. {level}", True, ACCENT)
+            surface.blit(
+                level_label,
+                level_label.get_rect(
+                    topright=(player_rect.right - 12, player_rect.y + 10),
+                ),
+            )
+            hp_label = self.small_font.render(f"HP {hp}/{maxhp}", True, TEXT)
+            hp_label_rect = hp_label.get_rect(
+                topleft=(player_rect.x + 12, player_rect.y + 38),
+            )
+            surface.blit(hp_label, hp_label_rect)
+            hp_bar = pygame.Rect(
+                hp_label_rect.right + 8, player_rect.y + 44,
+                max(20, player_rect.right - 12 - hp_label_rect.right - 8),
+                10,
+            )
+            self._draw_hud_bar(surface, hp_bar, hp, maxhp, (174, 70, 62))
+            compact_meta = fit_text(
+                self.tiny_font,
+                f"XP {xp}/{xp_next} · {day_text} · {gold} зол. · {ping_text}",
+                player_rect.width - 24,
+            )
+            surface.blit(
+                self.tiny_font.render(compact_meta, True, MUTED),
+                (player_rect.x + 12, player_rect.y + 61),
+            )
+
+        # Lower HUD: an objective area and a separate control legend.
+        bottom_w = geo["bottom_w"]
+        bottom_x = geo["bottom_x"]
+        bottom_y = h - HUD_BOTTOM_MARGIN - bottom_h
+        bottom_rect = pygame.Rect(bottom_x, bottom_y, bottom_w, bottom_h)
+        self._draw_hud_card(surface, bottom_rect)
 
         quest = me.get("quest") or {}
         story = me.get("story_quest") or {}
-        quest_text = ""
         if quest:
             quest_text = (
-                f"Задание: {quest.get('text', quest.get('id', ''))} · "
+                f"{quest.get('text', quest.get('id', ''))} · "
                 f"{quest.get('progress', 0)}/{quest.get('target', 0)}"
             )
         elif story:
             quest_text = f"Сюжет: {story.get('text', story.get('stage', ''))}"
-        text_x = geo["right_x"] if geo["right_x"] is not None else geo["left_x"]
-        surface.blit(
-            self.small_font.render(
+        else:
+            quest_text = "Нет активного задания"
+        controls, controls2 = pygame_hud_controls()
+
+        if geo["mode"] == "wide":
+            split_x = bottom_rect.x + int(bottom_w * 0.43)
+            pygame.draw.line(
+                surface, (75, 91, 70),
+                (split_x, bottom_rect.y + 12),
+                (split_x, bottom_rect.bottom - 12), 1,
+            )
+            surface.blit(
+                self.tiny_font.render("ЗАДАНИЕ", True, ACCENT),
+                (bottom_rect.x + 14, bottom_rect.y + 7),
+            )
+            quest_surface = self.small_font.render(
                 fit_text(
-                    self.small_font,
-                    quest_text or "Нет активного задания",
-                    geo["right_w"],
+                    self.small_font, quest_text,
+                    max(20, split_x - bottom_rect.x - 28),
+                ), True, TEXT,
+            )
+            surface.blit(
+                quest_surface, (bottom_rect.x + 14, bottom_rect.y + 31),
+            )
+            controls_x = split_x + 16
+            controls_w = bottom_rect.right - controls_x - 14
+            surface.blit(
+                self.tiny_font.render(
+                    fit_text(self.tiny_font, controls, controls_w),
+                    True, MUTED,
                 ),
-                True, MUTED,
-            ),
-            (text_x, hud_y + bands["quest"][0]),
-        )
-        if "location" in bands:
-            location = self._place_name(state)
+                (controls_x, bottom_rect.y + 10),
+            )
+            surface.blit(
+                self.tiny_font.render(
+                    fit_text(self.tiny_font, controls2, controls_w),
+                    True, MUTED,
+                ),
+                (controls_x, bottom_rect.y + 37),
+            )
+        else:
+            surface.blit(
+                self.tiny_font.render("ЗАДАНИЕ", True, ACCENT),
+                (bottom_rect.x + 12, bottom_rect.y + 5),
+            )
             surface.blit(
                 self.small_font.render(
-                    fit_text(
-                        self.small_font, f"Локация: {location}", geo["right_w"],
-                    ),
-                    True, ACCENT,
+                    fit_text(self.small_font, quest_text, bottom_w - 24),
+                    True, TEXT,
                 ),
-                (text_x, hud_y + bands["location"][0]),
+                (bottom_rect.x + 12, bottom_rect.y + 22),
             )
-
-        if geo["right_x"] is not None:
-            divider_x = geo["right_x"] - HUD_COL_GAP // 2
-            row_y, row_h = bands["status_row"]
-            pygame.draw.line(
-                surface, (75, 91, 66),
-                (divider_x, hud_y + row_y + 2),
-                (divider_x, hud_y + row_y + row_h - 2), 1,
-            )
-
-        controls, controls2 = pygame_hud_controls()
-        if "controls" in bands:
             surface.blit(
                 self.tiny_font.render(
-                    fit_text(self.tiny_font, controls, geo["avail"]), True, MUTED,
+                    fit_text(self.tiny_font, controls, bottom_w - 24),
+                    True, MUTED,
                 ),
-                (geo["left_x"], hud_y + bands["controls"][0]),
+                (bottom_rect.x + 12, bottom_rect.y + 49),
             )
-        if "controls2" in bands:
             surface.blit(
                 self.tiny_font.render(
-                    fit_text(self.tiny_font, controls2, geo["avail"]), True, MUTED,
+                    fit_text(self.tiny_font, controls2, bottom_w - 24),
+                    True, MUTED,
                 ),
-                (geo["left_x"], hud_y + bands["controls2"][0]),
+                (bottom_rect.x + 12, bottom_rect.y + 67),
             )
 
-        # Paint the event feed last: it must remain a distinct, unobscured
-        # layer above the health panel, even if later HUD elements are added.
+        # The recent event feed is content-sized and capped, never full-width.
         if geo["log_lines"]:
-            log_y = hud_y - HUD_BLOCK_GAP - geo["log_panel_h"]
-            log_rect = pygame.Rect(0, log_y, w, geo["log_panel_h"])
-            pygame.draw.rect(surface, (18, 25, 23), log_rect, border_radius=5)
-            pygame.draw.rect(surface, (110, 132, 86), log_rect, 1, border_radius=5)
+            recent_logs = self.logs[-geo["log_lines"]:]
+            log_w = hud_log_panel_width(w, recent_logs, self.tiny_font)
+            log_x = (w - log_w) // 2
+            log_y = bottom_y - HUD_LOG_GAP - geo["log_panel_h"]
+            log_rect = pygame.Rect(
+                log_x, log_y, log_w, geo["log_panel_h"],
+            )
+            pygame.draw.rect(
+                surface, (18, 25, 23), log_rect, border_radius=7,
+            )
+            pygame.draw.rect(
+                surface, (110, 132, 86), log_rect, 1, border_radius=7,
+            )
             pygame.draw.line(
                 surface, (190, 151, 84),
-                (log_rect.left + 1, log_rect.top + 1),
-                (log_rect.right - 2, log_rect.top + 1), 2,
+                (log_rect.left + 9, log_rect.top + 1),
+                (log_rect.right - 10, log_rect.top + 1), 2,
             )
-            log_step = tiny_ls + HUD_LINE_GAP
-            for i, line in enumerate(self.logs[-geo["log_lines"]:]):
+            text_width = max(1, log_w - 2 * HUD_LOG_PAD)
+            for i, line in enumerate(recent_logs):
                 bold_font = getattr(self, "bold_tiny_font", None)
                 log_font = (
                     bold_font if self._log_bold(line) and bold_font
                     else self.tiny_font
                 )
-                surface.blit(
-                    log_font.render(
-                        fit_text(log_font, line, geo["avail"]), True,
-                        self._log_color(line),
-                    ),
-                    (geo["left_x"], log_y + HUD_LOG_PAD + i * log_step),
+                rendered = log_font.render(
+                    fit_text(log_font, line, text_width), True,
+                    self._log_color(line),
                 )
-
+                surface.blit(
+                    rendered,
+                    (log_rect.x + HUD_LOG_PAD,
+                     log_rect.y + HUD_LOG_PAD + i * (tiny_ls + HUD_LINE_GAP)),
+                )
 
 
     def _direction(self, event):
@@ -1875,15 +2008,18 @@ class PixelGame:
     def resize_viewport(self, width: int, height: int):
         """Keep the server tile window within the map area reserved above the HUD."""
         visible_w = max(1, width // TILE_SIZE)
-        map_budget = height - HUD_MAP_TOP - HUD_MAP_GAP - TILE_SIZE
-        _bands, content_h, geo = self._hud_stack_layout(
+        map_budget = (
+            height - HUD_MAP_TOP - HUD_MAP_GAP
+            - TILE_SIZE - HUD_BOTTOM_MARGIN
+        )
+        _bands, _content_h, geo = self._hud_stack_layout(
             width, max_height=map_budget,
         )
         render_h = max(
             1,
             (
-                height - content_h - geo["log_stack_h"]
-                - HUD_MAP_TOP - HUD_MAP_GAP
+                height - geo["total_h"] - HUD_MAP_TOP
+                - HUD_MAP_GAP - HUD_BOTTOM_MARGIN
             ) // TILE_SIZE,
         )
         server_visible_h = max(11, render_h)

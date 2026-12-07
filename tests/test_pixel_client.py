@@ -32,7 +32,8 @@ def _load_server_config():
     return module
 
 from pixel_client import (
-    HUD_MAP_GAP, HUD_MAP_TOP, Network, PixelGame, PROTOCOL_VERSION, TILE_SIZE,
+    HUD_BOTTOM_MARGIN, HUD_MAP_GAP, HUD_MAP_TOP, HUD_LOG_GAP,
+    Network, PixelGame, PROTOCOL_VERSION, TILE_SIZE,
 )
 from pixel_ui import PixelUI
 from keymap import normalize_pygame_event, pygame_hud_controls
@@ -1381,13 +1382,17 @@ def test_resize_viewport_remembers_requested_tile_dimensions():
 
     game.resize_viewport(1280, 720)
 
-    map_budget = 720 - HUD_MAP_TOP - HUD_MAP_GAP - TILE_SIZE
-    _bands, content_h, geo = game._hud_stack_layout(1280, max_height=map_budget)
+    map_budget = (
+        720 - HUD_MAP_TOP - HUD_MAP_GAP - TILE_SIZE - HUD_BOTTOM_MARGIN
+    )
+    _bands, _content_h, geo = game._hud_stack_layout(
+        1280, max_height=map_budget,
+    )
     render_h = max(
         1,
         (
-            720 - content_h - geo["log_stack_h"]
-            - HUD_MAP_TOP - HUD_MAP_GAP
+            720 - geo["total_h"] - HUD_MAP_TOP
+            - HUD_MAP_GAP - HUD_BOTTOM_MARGIN
         ) // TILE_SIZE,
     )
     server_visible_h = max(11, render_h)
@@ -1429,7 +1434,7 @@ def test_draw_map_keeps_bottom_anchor_fixed_when_server_view_shrinks_at_edges():
     full_view_bottom = game.draw_map(surface, state(8, 19, 12))
     clipped_view_bottom = game.draw_map(surface, state(0, 10, 4))
 
-    expected_bottom = 12 + 19 * 28
+    expected_bottom = HUD_MAP_TOP + 19 * TILE_SIZE
     assert full_view_bottom == expected_bottom
     assert clipped_view_bottom == expected_bottom
 
@@ -2152,15 +2157,24 @@ def test_small_window_keeps_hud_below_the_rendered_map():
 
     game.resize_viewport(1280, 430)
 
-    map_budget = 430 - HUD_MAP_TOP - HUD_MAP_GAP - TILE_SIZE
-    _bands, content_h, geo = game._hud_stack_layout(1280, max_height=map_budget)
+    map_budget = (
+        430 - HUD_MAP_TOP - HUD_MAP_GAP - TILE_SIZE - HUD_BOTTOM_MARGIN
+    )
+    _bands, _content_h, geo = game._hud_stack_layout(
+        1280, max_height=map_budget,
+    )
     map_bottom = HUD_MAP_TOP + game.viewport_tiles_h * TILE_SIZE
-    assert map_bottom + HUD_MAP_GAP + geo["log_stack_h"] <= 430 - content_h
+    bottom_y = 430 - HUD_BOTTOM_MARGIN - geo["bottom_h"]
+    log_top = (
+        bottom_y - HUD_LOG_GAP - geo["log_panel_h"]
+        if geo["log_lines"] else bottom_y
+    )
+    assert map_bottom + HUD_MAP_GAP <= log_top
     assert game.viewport_tiles_h == max(
         1,
         (
-            430 - content_h - geo["log_stack_h"]
-            - HUD_MAP_TOP - HUD_MAP_GAP
+            430 - geo["total_h"] - HUD_MAP_TOP
+            - HUD_MAP_GAP - HUD_BOTTOM_MARGIN
         ) // TILE_SIZE,
     )
 
