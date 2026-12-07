@@ -9,7 +9,7 @@ GAME_DIR = Path(__file__).resolve().parents[1] / "server" / "game"
 sys.path.insert(0, str(GAME_DIR))
 
 from config import (  # noqa: E402
-    DOOR, FLOOR, GRASS, HOUSE, LOW_OBJECT, OPAQUE, REGION_GATE, RNG, ROAD, WATER, WALKABLE,
+    DOOR, FENCE_GATE, FLOOR, GRASS, HOUSE, LOW_OBJECT, OPAQUE, REGION_GATE, RNG, ROAD, WATER, WALKABLE,
 )
 from regions import REGIONS, _make_city_terrain, generate_region  # noqa: E402
 import capital_layout  # noqa: E402
@@ -136,7 +136,8 @@ def test_generate_region_integrates_core_and_preserves_regional_exit():
     assert capital.grid[oy + 28][ox + 28] == LOW_OBJECT
     assert capital.grid[oy + 29][ox + 29] == WATER
     assert capital.grid[gate_y][gate_x - 9] == ROAD
-    assert capital.grid[118][118] == ROAD
+    assert capital.grid[120][144] == FENCE_GATE
+    assert capital.grid[120][212] == FENCE_GATE
     assert capital.grid[gate_y][gate_x] == REGION_GATE
     assert capital.player_start == (
         CORE_ORIGIN.x + CAPITAL_START.x,
