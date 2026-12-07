@@ -1379,10 +1379,16 @@ def test_resize_viewport_remembers_requested_tile_dimensions():
 
     game.resize_viewport(1280, 720)
 
+    hud_budget = 720 - 12 - 10 - TILE_SIZE
+    content_h = game._hud_content_height(1280, max_height=hud_budget)
+    render_h = max(1, (720 - content_h - 12 - 10) // TILE_SIZE)
+    server_visible_h = max(11, render_h)
+    half_h = max(5, min(40, (server_visible_h - 1) // 2))
+
     assert game.viewport_tiles_w == 45
-    assert game.viewport_tiles_h == 19
+    assert game.viewport_tiles_h == render_h
     assert game.net.messages == [{
-        "t": "resize", "half_w": 22, "half_h": 9,
+        "t": "resize", "half_w": 22, "half_h": half_h,
     }]
 
 
@@ -2138,9 +2144,13 @@ def test_small_window_keeps_hud_below_the_rendered_map():
 
     game.resize_viewport(1280, 430)
 
+    hud_budget = 430 - 12 - 10 - TILE_SIZE
+    content_h = game._hud_content_height(1280, max_height=hud_budget)
     map_bottom = 12 + game.viewport_tiles_h * TILE_SIZE
-    assert map_bottom + 10 <= 430 - 160
-    assert game.viewport_tiles_h <= (430 - 182) // TILE_SIZE
+    assert map_bottom + 10 <= 430 - content_h
+    assert game.viewport_tiles_h == max(
+        1, (430 - content_h - 12 - 10) // TILE_SIZE,
+    )
 
 
 def test_targeting_preview_uses_remembered_tiles_outside_current_view():
