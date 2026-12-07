@@ -33,7 +33,7 @@ def _load_server_config():
 
 from pixel_client import (
     HUD_BOTTOM_MARGIN, HUD_MAP_GAP, HUD_MAP_TOP, HUD_LOG_GAP,
-    Network, PixelGame, PROTOCOL_VERSION, TILE_SIZE,
+    Network, PixelGame, PROTOCOL_VERSION, TILE_SIZE, hud_vertical_metrics,
 )
 from pixel_ui import PixelUI
 from keymap import normalize_pygame_event, pygame_hud_controls
@@ -2159,24 +2159,24 @@ def test_small_window_keeps_hud_below_the_rendered_map():
 
     game.resize_viewport(1280, 430)
 
-    map_budget = (
-        430 - HUD_MAP_TOP - HUD_MAP_GAP - TILE_SIZE - HUD_BOTTOM_MARGIN
-    )
+    map_top, map_gap, bottom_margin, compact_vertical = hud_vertical_metrics(430)
+    map_budget = 430 - map_top - map_gap - TILE_SIZE - bottom_margin
     _bands, _content_h, geo = game._hud_stack_layout(
         1280, max_height=map_budget,
+        compact_vertical=compact_vertical,
     )
-    map_bottom = HUD_MAP_TOP + game.viewport_tiles_h * TILE_SIZE
-    bottom_y = 430 - HUD_BOTTOM_MARGIN - geo["bottom_h"]
+    map_bottom = map_top + game.viewport_tiles_h * TILE_SIZE
+    bottom_y = 430 - bottom_margin - geo["bottom_h"]
     log_top = (
         bottom_y - HUD_LOG_GAP - geo["log_panel_h"]
         if geo["log_lines"] else bottom_y
     )
-    assert map_bottom + HUD_MAP_GAP <= log_top
+    assert map_bottom + map_gap <= log_top
     assert game.viewport_tiles_h == max(
         1,
         (
-            430 - geo["total_h"] - HUD_MAP_TOP
-            - HUD_MAP_GAP - HUD_BOTTOM_MARGIN
+            430 - geo["total_h"] - map_top
+            - map_gap - bottom_margin
         ) // TILE_SIZE,
     )
 

@@ -18,7 +18,7 @@ from pixel_client import (  # noqa: E402
     HUD_LOG_GAP, HUD_LOG_LINES, HUD_LOG_MAX_WIDTH, HUD_LOG_MIN_WIDTH,
     HUD_LOG_OUTER_MARGIN, HUD_LOG_PAD, HUD_MAP_GAP, HUD_MAP_TOP,
     HUD_TOP_MARGIN, TILE_SIZE, PixelGame, hud_log_panel_width,
-    hud_stack_layout,
+    hud_stack_layout, hud_vertical_metrics,
 )
 
 METRICS = (28, 21, 17)
@@ -29,12 +29,11 @@ METRICS = (28, 21, 17)
     (320, 240), (320, 140),
 ])
 def test_stack_respects_map_and_bottom_panel_budget(width, height):
-    budget = (
-        height - HUD_MAP_TOP - HUD_MAP_GAP
-        - TILE_SIZE - HUD_BOTTOM_MARGIN
-    )
+    map_top, map_gap, bottom_margin, compact_vertical = hud_vertical_metrics(height)
+    budget = height - map_top - map_gap - TILE_SIZE - bottom_margin
     _bands, bottom_h, geo = hud_stack_layout(
         *METRICS, width, max_height=budget,
+        compact_vertical=compact_vertical,
     )
     assert bottom_h == geo["bottom_h"]
     assert geo["total_h"] == bottom_h + geo["log_stack_h"]

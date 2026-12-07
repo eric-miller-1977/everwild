@@ -61,6 +61,16 @@ HUD_BOTTOM_MAX_WIDTH = 1040
 HUD_BOTTOM_COMPACT_WIDTH = 760
 HUD_BOTTOM_HEIGHT = 72
 HUD_BOTTOM_COMPACT_HEIGHT = 88
+HUD_COMPACT_VERTICAL_HEIGHT = 562
+HUD_COMPACT_TOP_MARGIN = 6
+HUD_COMPACT_TOP_HEIGHT = 44
+HUD_COMPACT_TOP_GAP = 6
+HUD_COMPACT_MAP_TOP = (
+    HUD_COMPACT_TOP_MARGIN + HUD_COMPACT_TOP_HEIGHT + HUD_COMPACT_TOP_GAP
+)
+HUD_COMPACT_MAP_GAP = 6
+HUD_COMPACT_BOTTOM_MARGIN = 6
+HUD_COMPACT_BOTTOM_HEIGHT = 48
 
 # The server enforces a 120 ms movement cooldown; a slightly longer client
 # repeat interval avoids sending commands that are guaranteed to be rejected.
@@ -204,13 +214,30 @@ def hud_log_panel_width(screen_width, lines, font):
     return min(available, desired)
 
 
+def hud_vertical_metrics(height):
+    """Return the reserved top/map/bottom geometry for this window height."""
+    if height < HUD_COMPACT_VERTICAL_HEIGHT:
+        return (
+            HUD_COMPACT_MAP_TOP, HUD_COMPACT_MAP_GAP,
+            HUD_COMPACT_BOTTOM_MARGIN, True,
+        )
+    return HUD_MAP_TOP, HUD_MAP_GAP, HUD_BOTTOM_MARGIN, False
+
+
 def hud_stack_layout(title_ls, small_ls, tiny_ls, width, *,
-                     ping_w=0, log_lines=HUD_LOG_LINES, max_height=None):
+                     ping_w=0, log_lines=HUD_LOG_LINES, max_height=None,
+                     compact_vertical=False):
     """Fit the bottom HUD and compact event feed above the viewport edge."""
     compact = width < HUD_BOTTOM_COMPACT_WIDTH
-    bottom_h = (
-        HUD_BOTTOM_COMPACT_HEIGHT if compact else HUD_BOTTOM_HEIGHT
-    )
+    if compact_vertical:
+        mode = "tiny"
+        bottom_h = HUD_COMPACT_BOTTOM_HEIGHT
+        log_lines = 0
+    else:
+        mode = "compact" if compact else "wide"
+        bottom_h = (
+            HUD_BOTTOM_COMPACT_HEIGHT if compact else HUD_BOTTOM_HEIGHT
+        )
     fallback = None
     for count in range(max(0, int(log_lines)), -1, -1):
         text_h = (
@@ -222,7 +249,8 @@ def hud_stack_layout(title_ls, small_ls, tiny_ls, width, *,
         total_h = bottom_h + log_stack_h
         bottom_w = min(HUD_BOTTOM_MAX_WIDTH, max(1, width - 24))
         geo = {
-            "mode": "compact" if compact else "wide",
+            "mode": mode,
+            "compact_vertical": compact_vertical,
             "bottom_h": bottom_h,
             "bottom_w": bottom_w,
             "bottom_x": max(0, (width - bottom_w) // 2),
@@ -723,7 +751,7 @@ class PixelGame:
         x0, y0 = int(view.get("x0", 0)), int(view.get("y0", 0))
         map_w, map_h = viewport_w * TILE_SIZE, viewport_h * TILE_SIZE
         base_offset_x = max(0, (surface.get_width() - map_w) // 2)
-        base_offset_y = HUD_MAP_TOP
+        base_offset_y = hud_vertical_metrics(surface.get_height())[0]
         camera_x, camera_y = self._camera_position(
             player_x, player_y, map_w, map_h,
             world_w=level.get("w"), world_h=level.get("h"),
@@ -1296,11 +1324,11 @@ class PixelGame:
     def draw_hud(self, surface, map_bottom, state):
         h, w = surface.get_height(), surface.get_width()
         _title_ls, _small_ls, tiny_ls = self._hud_line_sizes()
-        map_budget = (
-            h - HUD_MAP_TOP - HUD_MAP_GAP - TILE_SIZE - HUD_BOTTOM_MARGIN
-        )
+        map_top, map_gap, bottom_margin, compact_vertical = hud_vertical_metrics(h)
+        map_budget = h - map_top - map_gap - TILE_SIZE - bottom_margin
         _bands, bottom_h, geo = self._hud_stack_layout(
             w, max_height=map_budget,
+            compact_vertical=compact_vertical,
         )
 
         me = state.get("me", {})
@@ -1320,8 +1348,54 @@ class PixelGame:
         ping = getattr(self, "ping_ms", None)
         ping_text = "PING —" if ping is None else f"PING {ping} мс"
 
-        # Upper HUD: character vitals on the left, world context on the right.
-        if w >= HUD_BOTTOM_COMPACT_WIDTH:
+        # In short windows, collapse to one thin status strip so the
+        # server's minimum 11-row viewport still fits between the HUD bands.
+        if compact_vertical:
+            top_rect = pygame.Rect(
+                12, HUD_COMPACT_TOP_MARGIN, max(1, w - 24),
+                HUD_COMPACT_TOP_HEIGHT,
+            )
+            self._draw_hud_card(surface, top_rect)
+            identity_width = max(60, min(260, int(top_rect.width * 0.30)))
+            identity = fit_text(
+                self.small_font,
+                f"{me.get('name', self.name)} · Ур. {level}",
+                identity_width,
+            )
+            surface.blit(
+                self.small_font.render(identity, True, TEXT),
+                (top_rect.x + 10, top_rect.y + 10),
+            )
+            hp_label = self.tiny_font.render(
+                f"HP {hp}/{maxhp}", True, TEXT,
+            )
+            hp_x = top_rect.x + identity_width + 22
+            hp_label_rect = hp_label.get_rect(
+                topleft=(hp_x, top_rect.y + 13),
+            )
+            surface.blit(hp_label, hp_label_rect)
+            meta = ""
+            if w >= 900:
+                meta = fit_text(
+                    self.tiny_font,
+                    f"{day_text} · {gold} зол. · {ping_text}",
+                    max(40, top_rect.width // 3),
+                )
+            meta_surface = self.tiny_font.render(meta, True, MUTED)
+            meta_rect = meta_surface.get_rect(
+                midright=(top_rect.right - 10, top_rect.centery),
+            )
+            if meta:
+                surface.blit(meta_surface, meta_rect)
+            bar_x = hp_label_rect.right + 8
+            bar_right = meta_rect.left - 12 if meta else top_rect.right - 10
+            bar_width = max(20, bar_right - bar_x)
+            hp_bar = pygame.Rect(
+                bar_x, top_rect.y + 17, bar_width, 9,
+            )
+            self._draw_hud_bar(surface, hp_bar, hp, maxhp, (174, 70, 62))
+        # Full-height upper HUD: character vitals on the left, world context on the right.
+        elif w >= HUD_BOTTOM_COMPACT_WIDTH:
             card_w = min(440, max(280, (w - 36) // 2))
             player_rect = pygame.Rect(
                 12, HUD_TOP_MARGIN, card_w, HUD_TOP_HEIGHT,
@@ -1459,7 +1533,48 @@ class PixelGame:
             quest_text = "Нет активного задания"
         controls, controls2 = pygame_hud_controls()
 
-        if geo["mode"] == "wide":
+        if geo["mode"] == "tiny":
+            if w >= HUD_BOTTOM_COMPACT_WIDTH:
+                split_x = bottom_rect.x + int(bottom_w * 0.42)
+                quest_line = fit_text(
+                    self.tiny_font, f"ЗАДАНИЕ: {quest_text}",
+                    max(30, split_x - bottom_rect.x - 22),
+                )
+                controls_line = fit_text(
+                    self.tiny_font, controls,
+                    max(30, bottom_rect.right - split_x - 22),
+                )
+                surface.blit(
+                    self.tiny_font.render(quest_line, True, TEXT),
+                    (bottom_rect.x + 11, bottom_rect.y + 15),
+                )
+                surface.blit(
+                    self.tiny_font.render(controls_line, True, MUTED),
+                    (split_x + 10, bottom_rect.y + 15),
+                )
+                pygame.draw.line(
+                    surface, (75, 91, 70),
+                    (split_x, bottom_rect.y + 9),
+                    (split_x, bottom_rect.bottom - 9), 1,
+                )
+            else:
+                surface.blit(
+                    self.tiny_font.render(
+                        fit_text(
+                            self.tiny_font, f"ЗАДАНИЕ: {quest_text}",
+                            bottom_w - 24,
+                        ), True, TEXT,
+                    ),
+                    (bottom_rect.x + 12, bottom_rect.y + 4),
+                )
+                surface.blit(
+                    self.tiny_font.render(
+                        fit_text(self.tiny_font, controls, bottom_w - 24),
+                        True, MUTED,
+                    ),
+                    (bottom_rect.x + 12, bottom_rect.y + 25),
+                )
+        elif geo["mode"] == "wide":
             split_x = bottom_rect.x + int(bottom_w * 0.43)
             pygame.draw.line(
                 surface, (75, 91, 70),
@@ -2008,18 +2123,17 @@ class PixelGame:
     def resize_viewport(self, width: int, height: int):
         """Keep the server tile window within the map area reserved above the HUD."""
         visible_w = max(1, width // TILE_SIZE)
-        map_budget = (
-            height - HUD_MAP_TOP - HUD_MAP_GAP
-            - TILE_SIZE - HUD_BOTTOM_MARGIN
-        )
+        map_top, map_gap, bottom_margin, compact_vertical = hud_vertical_metrics(height)
+        map_budget = height - map_top - map_gap - TILE_SIZE - bottom_margin
         _bands, _content_h, geo = self._hud_stack_layout(
             width, max_height=map_budget,
+            compact_vertical=compact_vertical,
         )
         render_h = max(
             1,
             (
-                height - geo["total_h"] - HUD_MAP_TOP
-                - HUD_MAP_GAP - HUD_BOTTOM_MARGIN
+                height - geo["total_h"] - map_top
+                - map_gap - bottom_margin
             ) // TILE_SIZE,
         )
         # The centered camera requests a symmetric odd number of rows.
