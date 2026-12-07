@@ -20,7 +20,7 @@ from types import SimpleNamespace
 
 import pygame
 
-from pixel_assets import entity_sprite_key, make_sprite
+from pixel_assets import draw_chatter_bubble, entity_sprite_key, make_sprite
 from pixel_ui import ITEMS, PixelUI
 from keymap import (
     HOTKEYS, MOVE_DIRECTIONS, direction_for_char, normalize_pygame_event,
@@ -44,6 +44,7 @@ MOVE_REPEAT_INTERVAL = 0.15
 AUTO_ATTACK_INTERVAL = 0.50
 WALK_ANIMATION_DURATION = 0.36
 WALK_ANIMATION_FRAME_INTERVAL = 0.12
+CHATTER_RADIUS = 9
 CAMERA_SMOOTHING = 12.0
 CAMERA_SNAP_DISTANCE = TILE_SIZE * 3
 MAP_BG = (35, 51, 40)
@@ -768,6 +769,11 @@ class PixelGame:
             shade.fill((13, 20, 42, alpha))
             surface.blit(shade, viewport.topleft)
 
+        # Street chatter sits above the day/night tint so it stays readable.
+        self._draw_chatter_bubbles(
+            surface, state, x0, y0, offset_x, offset_y, view_w, view_h,
+        )
+
         # Keep gameplay overlays crisp at night, as the original renderer does.
         self._draw_entity_health_bars(
             surface, state, x0, y0, offset_x, offset_y,
@@ -784,6 +790,35 @@ class PixelGame:
             )
         surface.set_clip(previous_clip)
         return base_offset_y + map_h
+
+    def _draw_chatter_bubbles(
+        self, surface, state, x0, y0, offset_x, offset_y, view_w, view_h,
+    ):
+        """Show short ambient lines from citizens on screen."""
+        font = getattr(self, "tiny_font", None)
+        if font is None:
+            return
+        clip = surface.get_clip()
+        me = state.get("me", {})
+        player_x = int(me.get("x", 0))
+        player_y = int(me.get("y", 0))
+        for entity in state.get("entities", []):
+            text = entity.get("chatter")
+            if not text:
+                continue
+            ex, ey = int(entity.get("x", 0)), int(entity.get("y", 0))
+            if not (x0 <= ex < x0 + view_w and y0 <= ey < y0 + view_h):
+                continue
+            # Only voices close to the player: a crowded square would
+            # otherwise turn into a wall of overlapping bubbles.
+            if max(abs(ex - player_x), abs(ey - player_y)) > CHATTER_RADIUS:
+                continue
+            px, py = self._cell_screen_pos(
+                ex, ey, x0, y0, offset_x, offset_y,
+            )
+            draw_chatter_bubble(
+                surface, font, text, px + TILE_SIZE // 2, py - 2, clip,
+            )
 
     @staticmethod
     def _entity_target_id(entity):

@@ -18,6 +18,7 @@ from mechanics import bfs_path, bfs_step, has_los, walkable
 from ai.performance import PathfindingBudget
 from ai.controller import decide_npc_action, perceive_target
 from ai.needs import update_energy
+from city_life import city_schedule, update_city_chatter
 from ai.states import FLEE, IDLE, PATROL, REST, RETURN, WORK
 from village_constants import (
     DAY_LENGTH_TICKS, TICKS_PER_GAME_MINUTE, START_MINUTES, PHASES,
@@ -87,6 +88,13 @@ def _schedule_for(entity, phase, day_tick):
     role = getattr(entity, 'profession', 'resident')
     home = getattr(entity, 'home_pos', entity.home)
     work = getattr(entity, 'work_pos', entity.home)
+
+    # Capital citizens follow their own round of work, water, market and
+    # tavern; the village schedule below stays untouched for everyone else.
+    if getattr(entity, 'city_round', None):
+        planned = city_schedule(entity, phase, day_tick)
+        if planned is not None:
+            return planned
 
     if role == 'guard' or role in CITY_GUARD_PROFESSIONS:
         route = getattr(entity, 'patrol_route', None) or [work]
@@ -231,6 +239,8 @@ def update_villagers(state):
                 entity, 'home_pos', getattr(entity, 'home', position),
             ))
             clock = int(state.get('clock', day_tick))
+            if getattr(entity, 'city_round', None):
+                update_city_chatter(entity, clock)
             play_target = getattr(entity, 'play_target', None)
             play_until = int(getattr(entity, 'play_until_clock', -1))
             if (getattr(entity, 'profession', None) == 'city_pet'
