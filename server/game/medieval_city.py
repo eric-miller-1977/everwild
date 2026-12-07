@@ -75,127 +75,81 @@ def add_gatehouse(grid, gate):
     _tower_block(grid, gate_x - 2, gate_y + 3, gate_x, gate_y + 6)
 
 
+def _block_mask(record):
+    """Every cell a block owns, whatever its shape."""
+    mask = record.get("block_cells")
+    if mask is not None:
+        return set(mask)
+    x0, y0, x1, y1 = record["block_bounds"]
+    return {(x, y) for y in range(y0, y1 + 1) for x in range(x0, x1 + 1)}
+
+
 def add_block_alleys(grid, building_records):
-    """Carve deterministic bent one-cell lanes and short dead-end service spurs."""
+    """Carve a crooked one-cell service lane into the heart of each block."""
+    from collections import deque
+
     blocks = {}
     for record in building_records:
         block_id = record.get("block_id")
-        if block_id is not None:
+        if block_id is not None and record.get("district") != "civic":
             blocks.setdefault(block_id, []).append(record)
 
+    steps = ((1, 0), (-1, 0), (0, 1), (0, -1))
     for block_id in sorted(blocks):
         records = blocks[block_id]
-        x0, y0, x1, y1 = records[0]["block_bounds"]
-        row, column = block_id
-        if (row + column) % 2:
-            continue
-
-        building_cells = {
-            (x, y)
-            for record in records
-            for y in range(record["y"], record["y"] + record["height"])
-            for x in range(record["x"], record["x"] + record["width"])
+        mask = _block_mask(records[0])
+        blocked = set()
+        for record in records:
+            blocked |= _cells(record)
+            blocked |= set(record.get("street_path", ()))
+        open_cells = {
+            cell for cell in mask
+            if cell not in blocked and grid[cell[1]][cell[0]] in (GRASS, DIRT)
         }
-        center_x, center_y = (x0 + x1) // 2, (y0 + y1) // 2
-        court = {
-            (x, y)
-            for y in range(center_y - 1, center_y + 2)
-            for x in range(center_x - 2, center_x + 3)
-        } - building_cells
-
-        side = (row + 2 * column) % 4
-        if side == 0:
-            start = (x0, center_y - 2)
-        elif side == 1:
-            start = (center_x + 2, y0)
-        elif side == 2:
-            start = (x1, center_y + 2)
-        else:
-            start = (center_x - 2, y1)
-
-        if (
-            start in building_cells
-            or grid[start[1]][start[0]] not in (ROAD, DIRT, GRASS)
-        ):
-            starts = (
-                [(x0, y) for y in range(y0 + 2, y1 - 1)]
-                if side == 0 else
-                [(x, y0) for x in range(x0 + 2, x1 - 1)]
-                if side == 1 else
-                [(x1, y) for y in range(y0 + 2, y1 - 1)]
-                if side == 2 else
-                [(x, y1) for x in range(x0 + 2, x1 - 1)]
-            )
-            starts = [
-                cell for cell in starts
-                if cell not in building_cells
-                and grid[cell[1]][cell[0]] in (ROAD, DIRT, GRASS)
-            ]
-            if not starts:
-                continue
-            start = min(starts, key=lambda cell: (
-                abs(cell[0] - center_x) + abs(cell[1] - center_y),
-                cell[1], cell[0],
-            ))
+        if len(open_cells) < 14:
+            continue
+        starts = sorted(
+            cell for cell in open_cells if grid[cell[1]][cell[0]] == DIRT
+        )
+        if not starts:
+            continue
+        start = starts[len(starts) // 2]
 
         queue = deque([start])
         parent = {start: None}
-        goal = None
-        directions = (
-            ((1, 0), (0, 1), (-1, 0), (0, -1))
-            if (row + column) % 4 in (0, 1)
-            else ((0, -1), (-1, 0), (0, 1), (1, 0))
-        )
+        goal = start
         while queue:
             current = queue.popleft()
-            if current in court:
+            if abs(current[0] - start[0]) + abs(current[1] - start[1]) > \
+                    abs(goal[0] - start[0]) + abs(goal[1] - start[1]):
                 goal = current
-                break
-            for dx, dy in directions:
+            for dx, dy in steps:
                 nxt = (current[0] + dx, current[1] + dy)
-                nx, ny = nxt
-                if nxt in parent or not (x0 <= nx <= x1 and y0 <= ny <= y1):
-                    continue
-                if nxt in building_cells or grid[ny][nx] not in (ROAD, DIRT, GRASS):
+                if nxt in parent or nxt not in open_cells:
                     continue
                 parent[nxt] = current
                 queue.append(nxt)
 
-        if goal is None:
-            continue
         path = []
         cell = goal
         while cell is not None:
             path.append(cell)
             cell = parent[cell]
         path.reverse()
+        if len(path) < 4:
+            continue
         for x, y in path:
-            if x not in (x0, x1) and y not in (y0, y1):
-                grid[y][x] = DIRT
+            grid[y][x] = DIRT
 
-        if len(path) >= 5:
+        # A stub off the middle of the lane gives the courtyard a back entrance.
+        if len(path) >= 7:
             px, py = path[len(path) // 2]
-            perpendicular = (
-                ((0, 1), (0, -1))
-                if side in (0, 2) else ((1, 0), (-1, 0))
-            )
-            spur = None
-            for dx, dy in perpendicular:
-                candidate = [
-                    (px + dx * step, py + dy * step)
-                    for step in (1, 2, 3)
-                ]
-                if all(
-                    x0 < x < x1 and y0 < y < y1
-                    and (x, y) not in building_cells
-                    and grid[y][x] in (GRASS, DIRT)
-                    for x, y in candidate
-                ):
-                    spur = candidate
+            for dx, dy in steps:
+                spur = [(px + dx * step, py + dy * step) for step in (1, 2, 3)]
+                if all(cell in open_cells for cell in spur):
+                    for x, y in spur:
+                        grid[y][x] = DIRT
                     break
-            if spur:
-                for x, y in spur:
-                    grid[y][x] = DIRT
 
 
 def add_church(grid, building_records, city_building):
@@ -208,10 +162,9 @@ def add_church(grid, building_records, city_building):
         return None
 
     door_x, door_y = record["door"]
-    _fill(grid, door_x - 1, record["y"] - 3, door_x + 1, record["y"] - 1, HOUSE)
-    _fill(grid, door_x - 4, door_y + 1, door_x + 4, door_y + 3, ROAD)
-    _fill(grid, door_x - 1, door_y + 1, door_x + 1, 35, ROAD)
-    for tree_y in (door_y + 6, door_y + 9, door_y + 12):
+    # The approach is grown by the city plan; here the church only gets its
+    # flanking trees, so no ruled street is stamped into the fabric.
+    for tree_y in (door_y + 5, door_y + 8, door_y + 11):
         for tree_x in (door_x - 3, door_x + 3):
             if 0 <= tree_y < len(grid) and 0 <= tree_x < len(grid[0]):
                 if grid[tree_y][tree_x] == GRASS:
@@ -236,53 +189,117 @@ def _cells(record):
     }
 
 
-def add_kitchen_gardens(grid, building_records):
-    """Place fenced garden plots in courtyards, clear of houses and door routes."""
-    blocks = {}
-    for record in building_records:
-        if record.get("block_id") is not None and record.get("district") != "civic":
-            blocks.setdefault(record["block_id"], []).append(record)
+def add_town_trees(grid, building_records):
+    """Plant shade trees in yards and along the lanes that have room for them.
 
-    made = 0
-    for block_id in sorted(blocks):
-        records = blocks[block_id]
-        x0, y0, x1, y1 = records[0]["block_bounds"]
-        keep_clear = set()
-        for record in records:
-            keep_clear |= _cells(record)
-            keep_clear |= set(record.get("street_path", ()))
-        halo = {
-            (x + dx, y + dy)
-            for x, y in keep_clear
-            for dx in range(-2, 3)
-            for dy in range(-2, 3)
-        }
-        want = 2 if records[0]["district"] in ("poor", "artisan", "mixed") else 1
-        spots = [
-            (x, y)
-            for y in range(y0 + 3, y1 - 6)
-            for x in range(x0 + 3, x1 - 7)
-            if all(
-                grid[yy][xx] == GRASS and (xx, yy) not in halo
-                for yy in range(y - 1, y + 5)
-                for xx in range(x - 1, x + 6)
-            )
-        ]
-        spots.sort(key=lambda point: (
-            (point[0] * 17 + point[1] * 31) % 97, point[1], point[0],
-        ))
-        chosen = []
-        for x, y in spots:
-            if all(max(abs(x - ax), abs(y - ay)) >= 8 for ax, ay in chosen):
-                chosen.append((x, y))
-                if len(chosen) >= want:
-                    break
-        for x, y in chosen:
-            _fill(grid, x, y, x + 4, y + 3, FENCE)
-            _fill(grid, x + 1, y + 1, x + 3, y + 2, FARMLAND)
-            grid[y + 3][x + 2] = FENCE_GATE
-            made += 1
-    return made
+    A medieval town is not a stone desert: courtyard trees, orchard corners
+    and street pollards break up the roofs. Only open grass is used, so no
+    door, lane or garden gate is ever sealed.
+    """
+    from config import RNG
+
+    occupied = set()
+    for record in building_records:
+        occupied |= _cells(record)
+        occupied |= set(record.get("street_path", ()))
+    gates = set()
+    for y in range(WORLD_H):
+        for x in range(WORLD_W):
+            if grid[y][x] == FENCE_GATE:
+                gates.add((x, y))
+
+    candidates = []
+    for y in range(3, WORLD_H - 3):
+        for x in range(3, WORLD_W - 3):
+            if grid[y][x] != GRASS:
+                continue
+            neighbours = [
+                grid[y + dy][x + dx]
+                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))
+            ]
+            if not any(
+                tile in (HOUSE, ROAD, DIRT) for tile in neighbours
+            ):
+                continue
+            if any(
+                grid[y + dy][x + dx] == TREE
+                for dy in (-1, 0, 1) for dx in (-1, 0, 1)
+            ):
+                continue
+            if any(
+                (x + dx, y + dy) in gates
+                for dy in (-1, 0, 1) for dx in (-1, 0, 1)
+            ):
+                continue
+            candidates.append((x, y))
+    RNG.shuffle(candidates)
+    planted = 0
+    for x, y in candidates:
+        if planted >= 150:
+            break
+        if grid[y][x] != GRASS or (x, y) in occupied:
+            continue
+        if any(
+            grid[y + dy][x + dx] == TREE
+            for dy in (-1, 0, 1) for dx in (-1, 0, 1)
+        ):
+            continue
+        grid[y][x] = TREE
+        planted += 1
+    return planted
+
+
+def add_kitchen_gardens(grid, building_records):
+    """Fence kitchen plots in the open ground behind the housing rows.
+
+    A plot needs a clear 5x4 patch of grass whose gate opens onto a lane, and
+    it must belong to a nearby house: gardens sit in the yards between the
+    backs of neighbouring rows, not out in the fields.
+    """
+    height, width = len(grid), len(grid[0])
+    homes = [
+        record for record in building_records
+        if record.get("kind") != "civic"
+    ]
+    household = set()
+    for record in homes:
+        household |= _cells(record)
+        household |= set(record.get("street_path", ()))
+    yard = {
+        (x + dx, y + dy)
+        for x, y in household
+        for dx in range(-4, 5)
+        for dy in range(-4, 5)
+    }
+
+    chosen = []
+    for y in range(3, height - 9):
+        for x in range(3, width - 9):
+            if (x, y) not in yard and (x + 4, y) not in yard:
+                continue
+            if not all(
+                grid[yy][xx] == GRASS
+                for yy in range(y, y + 4)
+                for xx in range(x, x + 5)
+            ):
+                continue
+            if grid[y + 4][x + 2] not in (DIRT, GRASS):
+                continue
+            if any(
+                max(abs(x - px), abs(y - py)) < 7 for px, py in chosen
+            ):
+                continue
+            chosen.append((x, y))
+            if len(chosen) >= 48:
+                break
+        if len(chosen) >= 48:
+            break
+
+    for x, y in chosen:
+        _fill(grid, x, y, x + 4, y + 3, FENCE)
+        _fill(grid, x + 1, y + 1, x + 3, y + 2, FARMLAND)
+        grid[y + 3][x + 2] = FENCE_GATE
+    return len(chosen)
 
 
 def _outside(record, offset):
@@ -332,9 +349,24 @@ def _put_near(level, used, kind, anchor, district, allowed_tiles, radius=7):
 
 
 def _add_river_bridge(level, used):
-    """Find a vacant green strip, paint a short winding stream and bridge it."""
+    """Bridge the stream where a street crosses it, else carve a stream."""
     grid = level.grid
     height, width = len(grid), len(grid[0])
+
+    # The grown river already runs under the streets; bridge that crossing
+    # rather than digging a decorative second stream.
+    for y in range(1, height - 1):
+        for x in range(1, width - 1):
+            if grid[y][x] != ROAD:
+                continue
+            if not any(
+                grid[y + dy][x + dx] == WATER
+                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))
+            ):
+                continue
+            if _put(level, used, "bridge", x, y, "river", (ROAD,)):
+                return True
+
     buildings = set()
     paths = set()
     for record in level.city_buildings:
@@ -474,19 +506,18 @@ def place_medieval_props(level, gate, spacing=14):
             for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))
         )
 
-    for line in STREET_LINES:
-        for index, pos in enumerate(range(10, width - 10, spacing)):
-            side = -1 if index % 2 == 0 else 1
-            for shift in (2, 3):
-                y = line + side * shift
-                if grid[y][pos] == DIRT and road_side(pos, y):
-                    _put(level, used, "lamp_post", pos, y, "street")
-                    break
-            for shift in (2, 3):
-                x = line + side * shift
-                if grid[pos][x] == DIRT and road_side(x, pos):
-                    _put(level, used, "lamp_post", x, pos, "street")
-                    break
+    # One lamp per street-frontage bucket, so lighting follows the grown
+    # streets instead of an authored line.
+    seen = set()
+    for y in range(2, height - 2):
+        for x in range(2, width - 2):
+            if grid[y][x] != DIRT or not road_side(x, y):
+                continue
+            bucket = (x // spacing, y // spacing)
+            if bucket in seen:
+                continue
+            seen.add(bucket)
+            _put(level, used, "lamp_post", x, y, "street")
 
     palettes = {
         "poor": ("barrel", "crate", "woodpile", "notice_board"),
@@ -515,10 +546,10 @@ def place_medieval_props(level, gate, spacing=14):
         path_cells = {
             cell for record in records for cell in record.get("street_path", ())
         }
+        mask = _block_mask(records[0])
         candidates = [
             (x, y)
-            for y in range(y0 + 1, y1)
-            for x in range(x0 + 1, x1)
+            for (x, y) in mask
             if grid[y][x] in (GRASS, DIRT)
             and (x, y) not in building_cells
             and (x, y) not in path_cells
