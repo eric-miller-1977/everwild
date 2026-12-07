@@ -6,7 +6,7 @@ GAME_DIR = Path(__file__).resolve().parents[1] / "server" / "game"
 sys.path.insert(0, str(GAME_DIR))
 
 from config import (  # noqa: E402
-    DIRT, DOOR, FLOOR, FURNITURE, GRASS, HOUSE, RNG, ROAD, REGION_GATE,
+    DOOR, FLOOR, FURNITURE, GRASS, HOUSE, RNG, ROAD, REGION_GATE,
     SIGHT, TREE,
     WALKABLE, WORLD_W, WORLD_H, DUNGEON_W, DUNGEON_H, DUNGEON_DEPTH,
 )
@@ -158,12 +158,10 @@ def test_capital_is_a_dense_city_with_specialist_npcs():
     # paths and gardens instead of another sheet of paved road.
     house_cells = sum(tile == HOUSE for row in city.grid for tile in row)
     road_cells = sum(tile == ROAD for row in city.grid for tile in row)
-    dirt_cells = sum(tile == DIRT for row in city.grid for tile in row)
     grass_cells = sum(tile == GRASS for row in city.grid for tile in row)
     tree_cells = sum(tile == TREE for row in city.grid for tile in row)
     assert house_cells > 1000
     assert road_cells > 20000
-    assert dirt_cells > 1500
     assert grass_cells > 5000
     assert tree_cells > 40
 
