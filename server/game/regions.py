@@ -1,4 +1,6 @@
 """Generation and routing for the arctic, desert, marsh and capital regions."""
+from heapq import heapify, heappop, heappush
+
 from config import (
     DESERT_ROCK, DIRT, DOOR, DUNE, FARMLAND, FENCE, FENCE_GATE, FLOOR, FURNITURE,
     GRASS, HOUSE, CITY_WALL, ICE, MUD, REGION_GATE,
@@ -725,19 +727,33 @@ def _pack_city_block(grid, bounds, building_records, district, block_id,
             width = RNG.randint(
                 FACADE_MIN_WIDTH, min(FACADE_MAX_WIDTH, room),
             )
+            # Medieval frontages were added piecemeal. Vary each plot's depth
+            # and allow an occasional one-cell setback instead of aligning
+            # every facade to a ruler-straight line.
+            facade_depth = max(
+                FACADE_MIN_DEPTH,
+                min(FACADE_MAX_DEPTH, depth + RNG.choice((-2, -1, 0, 1, 2))),
+            )
+            setback = 1 if RNG.random() < 0.22 else 0
             if side == "north":
-                x, y, w, h = cursor, y0 + 2, width, depth
+                x, y, w, h = cursor, y0 + 2 + setback, width, facade_depth
             elif side == "south":
-                x, y, w, h = cursor, y1 - 1 - depth, width, depth
+                x, y, w, h = (
+                    cursor, y1 - 1 - facade_depth - setback,
+                    width, facade_depth,
+                )
             elif side == "west":
-                x, y, w, h = x0 + 2, cursor, depth, width
+                x, y, w, h = x0 + 2 + setback, cursor, facade_depth, width
             else:
-                x, y, w, h = x1 - 1 - depth, cursor, depth, width
+                x, y, w, h = (
+                    x1 - 1 - facade_depth - setback, cursor,
+                    facade_depth, width,
+                )
             if fits(x, y, w, h) and place(x, y, w, h, side, index):
                 index += 1
             cursor += width
-            if RNG.random() < 0.06:
-                cursor += 1
+            if RNG.random() < 0.12:
+                cursor += RNG.choice((1, 1, 2))
         return index
 
     # A two-cell gap in one frontage is the block's back lane; without it
@@ -1090,6 +1106,113 @@ def _populate_city_outdoor_furniture(level):
     place_medieval_props(level, REGIONS["capital"]["gate"])
 
 
+def _connect_city_street_paths(grid, building_records, start):
+    """Connect every generated building approach to the capital's road network.
+
+    Existing roads and dirt lanes form the initial network. A multi-source
+    Dijkstra pass then finds the cheapest safe connection for each detached
+    street-path endpoint, preferring existing roads, then dirt, and finally
+    open grass. Buildings, fences, water and walls are never crossed.
+    """
+    height, width = len(grid), len(grid[0])
+    road_tiles = {ROAD, DIRT}
+    open_tiles = road_tiles | {GRASS}
+
+    sx, sy = start
+    if not (0 <= sx < width and 0 <= sy < height) or grid[sy][sx] not in road_tiles:
+        raise ValueError("city street-network origin must be on a road or dirt lane")
+
+    connected = {(sx, sy)}
+    queue = [(sx, sy)]
+    cursor = 0
+    while cursor < len(queue):
+        x, y = queue[cursor]
+        cursor += 1
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nx, ny = x + dx, y + dy
+            cell = (nx, ny)
+            if (
+                0 <= nx < width and 0 <= ny < height
+                and cell not in connected and grid[ny][nx] in road_tiles
+            ):
+                connected.add(cell)
+                queue.append(cell)
+
+    target_cells = {
+        tuple(record["street_path"][-1])
+        for record in building_records
+        if record.get("street_path")
+    }
+    # The eastern exit is also a network destination. The authored core and
+    # its external approach must meet without a one-cell grass gap.
+    gate_x, gate_y = REGIONS["capital"]["gate"]
+    target_cells.add((gate_x - 1, gate_y))
+    targets = sorted(target_cells, key=lambda cell: (cell[1], cell[0]))
+    detached = [cell for cell in targets if cell not in connected]
+    if not detached:
+        return 0
+
+    # Multi-source Dijkstra gives every open tile a parent leading back to
+    # the already connected street component. The weight favours paved routes.
+    distances = {cell: 0 for cell in connected}
+    parents = {cell: None for cell in connected}
+    frontier = [(0, x, y) for x, y in connected]
+    heapify(frontier)
+
+    costs = {ROAD: 1, DIRT: 2, GRASS: 6}
+    while frontier:
+        cost, x, y = heappop(frontier)
+        if cost != distances.get((x, y)):
+            continue
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nx, ny = x + dx, y + dy
+            if not (0 <= nx < width and 0 <= ny < height):
+                continue
+            tile = grid[ny][nx]
+            if tile not in open_tiles:
+                continue
+            candidate = cost + costs[tile]
+            cell = (nx, ny)
+            if candidate >= distances.get(cell, float("inf")):
+                continue
+            distances[cell] = candidate
+            parents[cell] = (x, y)
+            heappush(frontier, (candidate, nx, ny))
+
+    connected_count = 0
+    for target in detached:
+        if target not in parents:
+            raise ValueError(f"no safe street connection for city path at {target}")
+        cell = target
+        while cell not in connected:
+            x, y = cell
+            if grid[y][x] == GRASS:
+                grid[y][x] = DIRT
+            parent = parents.get(cell)
+            if parent is None:
+                raise ValueError(f"broken street-connection route at {cell}")
+            cell = parent
+        connected_count += 1
+    return connected_count
+
+
+def _city_street_offset(position, centre, street_lines):
+    """Return a one-cell dogleg for secondary streets between intersections."""
+    if centre == 124:
+        return 0
+    for segment, (start, end) in enumerate(zip(street_lines, street_lines[1:])):
+        if not start <= position <= end:
+            continue
+        progress = (position - start) / (end - start)
+        bend = 1 if (centre // 44 + segment) % 2 == 0 else -1
+        if 0.18 <= progress <= 0.38:
+            return bend
+        if 0.62 <= progress <= 0.82:
+            return -bend
+        return 0
+    return 0
+
+
 def _make_city_terrain(building_records=None):
     """Build a dense 240×240 capital with avenues, blocks and a central square."""
     if building_records is None:
@@ -1099,6 +1222,9 @@ def _make_city_terrain(building_records=None):
 
     # The principal avenue is three tiles wide. Secondary carriageways are
     # two tiles wide; dirt shoulders soften the transition to the courtyards.
+    # Paint pedestrian shoulders first so intersecting carriageways always
+    # retain their full width at junctions. Secondary streets meander by one
+    # tile between intersections; the principal avenue remains straight.
     road_cells = set()
     sidewalk_cells = set()
     for center in street_lines:
@@ -1106,15 +1232,19 @@ def _make_city_terrain(building_records=None):
         shoulder_offsets = (
             (-3, -2, 2, 3) if center == 124 else (-2, -1, 2, 3)
         )
-        for offset in (*road_offsets, *shoulder_offsets):
-            target = road_cells if offset in road_offsets else sidewalk_cells
-            for x in range(1, WORLD_W - 1):
-                target.add((x, center + offset))
-            for y in range(1, WORLD_H - 1):
-                target.add((center + offset, y))
-
-    # Paint pedestrian shoulders first so intersecting carriageways always
-    # retain their full width at junctions.
+        for x in range(1, WORLD_W - 1):
+            shifted = center + _city_street_offset(x, center, street_lines)
+            road_cells.update((x, shifted + offset) for offset in road_offsets)
+            sidewalk_cells.update(
+                (x, shifted + offset) for offset in shoulder_offsets
+            )
+        for y in range(1, WORLD_H - 1):
+            shifted = center + _city_street_offset(y, center, street_lines)
+            road_cells.update((shifted + offset, y) for offset in road_offsets)
+            sidewalk_cells.update(
+                (shifted + offset, y) for offset in shoulder_offsets
+            )
+    # Paint footpaths first, then the carriageways.
     for x, y in sidewalk_cells - road_cells:
         grid[y][x] = DIRT
     for x, y in road_cells:
@@ -1212,6 +1342,14 @@ def _make_city_terrain(building_records=None):
     add_gatehouse(grid, gate)
     add_kitchen_gardens(grid, building_records)
     add_church(grid, building_records, _city_building)
+
+    # Every building approach must join the road surface connected to the
+    # central square. Repair detached segments only across open terrain.
+    street_origin = (
+        CORE_ORIGIN.x + CAPITAL_START.x,
+        CORE_ORIGIN.y + CAPITAL_START.y,
+    )
+    _connect_city_street_paths(grid, building_records, street_origin)
     return grid
 
 
