@@ -911,6 +911,26 @@ def _populate_city(level):
     ]
     RNG.shuffle(candidates)
     occupied = {entry, tuple(level.player_start)}
+    reserved_core_spawns = {
+        (CORE_ORIGIN.x + cell.x, CORE_ORIGIN.y + cell.y)
+        for cell in PLAZA_NPC_CELLS
+    }
+    reserved_vendor_spawns = {
+        (CORE_ORIGIN.x + stall.vendor_cell.x,
+         CORE_ORIGIN.y + stall.vendor_cell.y)
+        for stall in MARKET_STALLS
+    }
+    core_activity_cells = [
+        (CORE_ORIGIN.x + cell.x, CORE_ORIGIN.y + cell.y)
+        for cell in CORE_ROAD_CELLS
+        if level.grid[CORE_ORIGIN.y + cell.y][CORE_ORIGIN.x + cell.x] == ROAD
+        and (CORE_ORIGIN.x + cell.x, CORE_ORIGIN.y + cell.y) not in occupied
+        and (CORE_ORIGIN.x + cell.x, CORE_ORIGIN.y + cell.y)
+        not in reserved_core_spawns
+        and (CORE_ORIGIN.x + cell.x, CORE_ORIGIN.y + cell.y)
+        not in reserved_vendor_spawns
+    ]
+    RNG.shuffle(core_activity_cells)
 
     def reserve_activity_cell(origin, min_distance=5, max_distance=22,
                               activity_cells=None):
@@ -977,6 +997,7 @@ def _populate_city(level):
             # Vendors remain at their stalls during business hours.
             entity.home_pos = reserve_daily_destination(
                 spawn_position, min_distance=5, max_distance=24,
+                activity_cells=core_activity_cells,
             )
             entity.work_pos = spawn_position
         else:
