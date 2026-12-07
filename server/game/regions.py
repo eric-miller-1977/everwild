@@ -769,17 +769,32 @@ def _make_city_terrain(building_records=None):
     """Build a dense 240×240 capital with avenues, blocks and a central square."""
     if building_records is None:
         building_records = []
-    grid = [[ROAD for _ in range(WORLD_W)] for _ in range(WORLD_H)]
+    grid = [[GRASS for _ in range(WORLD_W)] for _ in range(WORLD_H)]
     street_lines = (36, 80, 124, 168, 212)
 
-    # Five-tile local streets form a grid; the central avenues are wider.
+    # Keep the street hierarchy readable: neighbourhood carriageways are
+    # three tiles wide, while the central distributor is five tiles wide.
+    # Dirt shoulders form continuous pedestrian space between each road and
+    # the one-tile paved perimeter around the surrounding courtyard blocks.
+    road_cells = set()
+    sidewalk_cells = set()
     for center in street_lines:
-        half = 3 if center == 124 else 2
-        for offset in range(-half, half + 1):
+        road_half = 2 if center == 124 else 1
+        shoulder_width = 1 if center == 124 else 2
+        outer_half = road_half + shoulder_width
+        for offset in range(-outer_half, outer_half + 1):
+            target = road_cells if abs(offset) <= road_half else sidewalk_cells
             for x in range(1, WORLD_W - 1):
-                grid[center + offset][x] = ROAD
+                target.add((x, center + offset))
             for y in range(1, WORLD_H - 1):
-                grid[y][center + offset] = ROAD
+                target.add((center + offset, y))
+
+    # Paint pedestrian shoulders first so intersecting carriageways always
+    # retain their full width at junctions.
+    for x, y in sidewalk_cells - road_cells:
+        grid[y][x] = DIRT
+    for x, y in road_cells:
+        grid[y][x] = ROAD
 
     # Dense neighbourhood blocks between the streets.  Their footprints
     # are kept, but the space between them becomes yards, green courts and
