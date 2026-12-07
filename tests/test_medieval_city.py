@@ -6,8 +6,8 @@ GAME_DIR = Path(__file__).resolve().parents[1] / "server" / "game"
 sys.path.insert(0, str(GAME_DIR))
 
 from config import (  # noqa: E402
-    DIRT, DOOR, FARMLAND, FENCE, FENCE_GATE, GRASS, HOUSE, RNG, ROAD, REGION_GATE,
-    WALKABLE, WATER, WORLD_H, WORLD_W,
+    CITY_TOWER, CITY_WALL, DIRT, DOOR, FARMLAND, FENCE, FENCE_GATE, GRASS,
+    HOUSE, RNG, ROAD, REGION_GATE, WALKABLE, WATER, WORLD_H, WORLD_W,
 )
 from mechanics import reachable_from  # noqa: E402
 from regions import REGIONS, generate_region  # noqa: E402
@@ -26,15 +26,25 @@ def test_wall_has_corner_and_intermediate_towers():
     grid = _city().grid
     for x0 in (0, WORLD_W - 3):
         for y0 in (0, WORLD_H - 3):
-            assert all(
-                grid[y][x] == HOUSE
-                for y in range(y0, y0 + 3) for x in range(x0, x0 + 3)
-            )
+            footprint = [
+                grid[y][x]
+                for y in range(y0, y0 + 3)
+                for x in range(x0, x0 + 3)
+            ]
+            assert all(tile in {CITY_WALL, CITY_TOWER} for tile in footprint)
+            assert grid[y0 + 1][x0 + 1] == CITY_TOWER
+
     for centre in (58, 102, 146, 190):
-        assert grid[1][centre] == HOUSE and grid[2][centre] == HOUSE
-        assert grid[WORLD_H - 3][centre] == HOUSE
-        assert grid[centre][1] == HOUSE and grid[centre][2] == HOUSE
-        assert grid[centre][WORLD_W - 3] == HOUSE
+        assert grid[1][centre] == CITY_TOWER
+        assert grid[WORLD_H - 2][centre] == CITY_TOWER
+        assert grid[centre][1] == CITY_TOWER
+        assert grid[centre][WORLD_W - 2] == CITY_TOWER
+
+    # Curtain-wall runs between towers use their own opaque tile, not house walls.
+    assert grid[0][10] == CITY_WALL
+    assert grid[WORLD_H - 1][10] == CITY_WALL
+    assert grid[100][0] == CITY_WALL
+    assert grid[100][WORLD_W - 1] == CITY_WALL
 
 
 def test_gatehouse_flanks_an_open_five_wide_approach():
@@ -47,7 +57,8 @@ def test_gatehouse_flanks_an_open_five_wide_approach():
         )
     for y in (*range(gate_y - 6, gate_y - 2), *range(gate_y + 3, gate_y + 7)):
         assert all(
-            city.grid[y][x] == HOUSE for x in range(gate_x - 2, gate_x + 1)
+            city.grid[y][x] in {CITY_WALL, CITY_TOWER}
+            for x in range(gate_x - 2, gate_x + 1)
         )
     assert (gate_x - 1, gate_y) in reachable_from(city.grid, city.player_start)
 

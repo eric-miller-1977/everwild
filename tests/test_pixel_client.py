@@ -173,6 +173,20 @@ def test_client_config_mirrors_server_city_furniture_tile():
     assert 27 not in client_config.WALKABLE
     assert 27 not in client_config.OPAQUE
 
+def test_client_config_mirrors_server_fortification_tiles():
+    import game_support.config as client_config
+    server_config = _load_server_config()
+
+    assert client_config.CITY_WALL == server_config.CITY_WALL == 28
+    assert client_config.CITY_TOWER == server_config.CITY_TOWER == 29
+    assert client_config.GLYPH[28] == server_config.GLYPH[28] == "╬"
+    assert client_config.GLYPH[29] == server_config.GLYPH[29] == "▣"
+    assert client_config.WALKABLE == server_config.WALKABLE
+    assert client_config.OPAQUE == server_config.OPAQUE
+    assert {28, 29}.isdisjoint(client_config.WALKABLE)
+    assert {28, 29} <= client_config.OPAQUE
+
+
 
 def test_pixel_map_decoder_preserves_coordinates_and_fog_state():
     state = {
@@ -2274,7 +2288,14 @@ def test_city_furniture_sprites_can_be_created():
 def test_map_decoder_accepts_extended_region_tile_ids():
     state = {
         "level": {"region_id": "swamp"},
-        "view": {"x0": 7, "y0": 9, "rows": ["pZ{[" + "|" + chr(ord("A") + 27)]},
+        "view": {
+            "x0": 7, "y0": 9,
+            "rows": [
+                "pZ{[" + "|" + chr(ord("A") + 27)
+                + chr(ord("a") + 28) + chr(ord("A") + 28)
+                + chr(ord("a") + 29) + chr(ord("A") + 29)
+            ],
+        },
     }
 
     _level, cells = PixelGame._map_data(state)
@@ -2286,11 +2307,25 @@ def test_map_decoder_accepts_extended_region_tile_ids():
         (10, 9, 26, "remembered"),
         (11, 9, 27, "visible"),
         (12, 9, 27, "remembered"),
+        (13, 9, 28, "visible"),
+        (14, 9, 28, "remembered"),
+        (15, 9, 29, "visible"),
+        (16, 9, 29, "remembered"),
     ]
 
 
 
 def test_city_cats_have_eight_distinct_coat_sprites():
+def test_city_fortification_tiles_have_dedicated_sprites():
+    from pixel_assets import make_sprite
+
+    keys = ("city_wall_15", "city_tower_15", "city_gate", "city_house_wall_15")
+    sprites = [make_sprite(key) for key in keys]
+    assert all(sprite.get_size() == (16, 16) for sprite in sprites)
+    assert all(sprite.get_flags() & pygame.SRCALPHA for sprite in sprites)
+    assert len({pygame.image.tostring(sprite, "RGBA") for sprite in sprites}) == len(keys)
+
+
     from pixel_assets import entity_sprite_key, make_sprite
 
     keys = [

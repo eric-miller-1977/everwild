@@ -19,7 +19,9 @@ TILE_COLORS = {
     "dungeon_floor": (76, 77, 75), "mountain_rock": (59, 69, 65),
     "dungeon_wall": (43, 50, 56), "house_wall": (150, 104, 66),
     "forest_floor": (57, 91, 57), "path": (164, 126, 83),
-    "region_gate": (127, 125, 163), "snow": (205, 224, 231),
+    "region_gate": (127, 125, 163), "city_wall": (126, 132, 133),
+    "city_tower": (141, 145, 138), "city_gate": (148, 111, 68),
+    "snow": (205, 224, 231),
     "snow_tree": (80, 120, 130), "ice": (118, 184, 202),
     "sand": (218, 190, 128), "dune": (192, 157, 96),
     "desert_rock": (145, 103, 67), "mud": (91, 91, 62),
@@ -1152,6 +1154,93 @@ def _draw_city_wall(image: pygame.Surface, edge_mask: int, variant: int = 0) -> 
 
 
 def _draw_city_door(image: pygame.Surface, side: str) -> None:
+def _draw_fortification_wall(image: pygame.Surface, edge_mask: int,
+                             variant: int = 0) -> None:
+    """Draw a heavy crenellated limestone curtain wall."""
+    stones = (
+        (126, 132, 134), (136, 139, 135),
+        (120, 128, 131), (132, 130, 124),
+    )
+    stone = stones[variant % len(stones)]
+    dark = (55, 60, 62)
+    shade = (83, 91, 93)
+    light = (181, 184, 173)
+    image.fill(dark)
+    horizontal = bool(edge_mask & (EDGE_E | EDGE_W))
+    vertical = bool(edge_mask & (EDGE_N | EDGE_S))
+
+    if horizontal and not vertical:
+        pygame.draw.rect(image, shade, (0, 3, 16, 10))
+        pygame.draw.rect(image, stone, (0, 4, 16, 8))
+        pygame.draw.line(image, light, (0, 4), (15, 4), 1)
+        pygame.draw.line(image, dark, (0, 8), (15, 8), 1)
+        pygame.draw.line(image, light, (0, 11), (15, 11), 1)
+        for x in (3 + variant % 2, 10 + variant % 2):
+            pygame.draw.line(image, dark, (x, 5), (x, 7), 1)
+            pygame.draw.line(image, dark, (x + 2, 9), (x + 2, 10), 1)
+        for x in (2, 7, 12):
+            pygame.draw.rect(image, light, (x, 2, 2, 2))
+    elif vertical and not horizontal:
+        pygame.draw.rect(image, shade, (3, 0, 10, 16))
+        pygame.draw.rect(image, stone, (4, 0, 8, 16))
+        pygame.draw.line(image, light, (4, 0), (4, 15), 1)
+        pygame.draw.line(image, dark, (8, 0), (8, 15), 1)
+        pygame.draw.line(image, light, (11, 0), (11, 15), 1)
+        for y in (3 + variant % 2, 10 + variant % 2):
+            pygame.draw.line(image, dark, (5, y), (7, y), 1)
+            pygame.draw.line(image, dark, (9, y + 2), (10, y + 2), 1)
+        for y in (2, 7, 12):
+            pygame.draw.rect(image, light, (2, y, 2, 2))
+    else:
+        pygame.draw.rect(image, stone, (1, 1, 14, 14))
+        pygame.draw.rect(image, shade, (3, 3, 10, 10))
+        pygame.draw.line(image, light, (3, 3), (12, 3), 1)
+        pygame.draw.line(image, dark, (3, 8), (12, 8), 1)
+        pygame.draw.line(image, light, (3, 12), (12, 12), 1)
+
+
+def _draw_fortification_tower(image: pygame.Surface, edge_mask: int,
+                              variant: int = 0) -> None:
+    """Draw the stone keep roof and its crenellated parapet."""
+    stones = (
+        (137, 143, 142), (146, 148, 140),
+        (129, 138, 140), (140, 137, 129),
+    )
+    stone = stones[variant % len(stones)]
+    image.fill((48, 53, 55))
+    pygame.draw.rect(image, (75, 82, 83), (1, 1, 14, 14))
+    pygame.draw.rect(image, stone, (2, 2, 12, 12))
+    pygame.draw.rect(image, (84, 91, 92), (4, 4, 8, 8))
+    pygame.draw.rect(image, (164, 166, 153), (5, 5, 6, 6))
+    pygame.draw.rect(image, (61, 67, 68), (7, 7, 2, 2))
+    # Four short merlons make the tile read as a tower rather than a house wall.
+    for x in (3, 7, 11):
+        pygame.draw.rect(image, (190, 190, 174), (x, 2, 2, 2))
+        pygame.draw.rect(image, (190, 190, 174), (x, 12, 2, 2))
+    for y in (3, 7, 11):
+        pygame.draw.rect(image, (190, 190, 174), (2, y, 2, 2))
+        pygame.draw.rect(image, (190, 190, 174), (12, y, 2, 2))
+    if edge_mask & EDGE_N:
+        pygame.draw.line(image, (82, 89, 90), (1, 0), (14, 0), 1)
+    if edge_mask & EDGE_S:
+        pygame.draw.line(image, (82, 89, 90), (1, 15), (14, 15), 1)
+
+
+def _draw_city_gate(image: pygame.Surface) -> None:
+    """Draw the capital's open timber gate beneath a stone arch."""
+    image.fill((49, 54, 56))
+    pygame.draw.rect(image, (113, 119, 118), (1, 0, 14, 16))
+    pygame.draw.rect(image, (178, 179, 164), (2, 1, 12, 3))
+    pygame.draw.arc(image, (210, 205, 181), (3, -2, 10, 13), 0, 3.14, 2)
+    pygame.draw.rect(image, (42, 38, 34), (4, 7, 8, 9))
+    pygame.draw.rect(image, (128, 82, 48), (4, 8, 3, 7))
+    pygame.draw.rect(image, (128, 82, 48), (9, 8, 3, 7))
+    for x in (5, 10):
+        pygame.draw.line(image, (66, 43, 31), (x, 8), (x, 14), 1)
+        pygame.draw.line(image, (190, 145, 84), (x, 9), (x, 13), 1)
+    pygame.draw.line(image, (213, 188, 131), (3, 6), (12, 6), 1)
+
+
     """Heavy oak door set into a stone lintel."""
     _draw_city_wall(
         image, EDGE_E | EDGE_W if side in ("n", "s") else EDGE_N | EDGE_S, 1,
@@ -1304,6 +1393,14 @@ def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surfac
     elif kind == "forest_floor":
         _draw_forest_ground(image, variant)
     elif kind.startswith("city_house_wall_"):
+    elif kind.startswith("city_wall_"):
+        edge_mask = int(kind.rsplit("_", 1)[1]) & 15
+        _draw_fortification_wall(image, edge_mask, variant)
+    elif kind.startswith("city_tower_"):
+        edge_mask = int(kind.rsplit("_", 1)[1]) & 15
+        _draw_fortification_tower(image, edge_mask, variant)
+    elif kind == "city_gate":
+        _draw_city_gate(image)
         edge_mask = int(kind.rsplit("_", 1)[1]) & 15
         _draw_city_wall(image, edge_mask, variant)
     elif kind.startswith("city_house_door_"):

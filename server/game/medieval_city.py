@@ -6,8 +6,8 @@ from collections import deque
 
 from capital_layout import CORE_ORIGIN
 from config import (
-    DIRT, FARMLAND, FENCE, FENCE_GATE, GRASS, HOUSE, ROAD, TREE, WALKABLE,
-    WATER, WORLD_H, WORLD_W,
+    CITY_TOWER, CITY_WALL, DIRT, FARMLAND, FENCE, FENCE_GATE, GRASS,
+    ROAD, TREE, WALKABLE, WATER, WORLD_H, WORLD_W,
 )
 
 STREET_LINES = (36, 80, 124, 168, 212)
@@ -40,31 +40,39 @@ def _fill(grid, x0, y0, x1, y1, tile):
             grid[y][x] = tile
 
 
+def _tower_block(grid, x0, y0, x1, y1):
+    """Create a stone tower footprint with a clearly marked central keep tile."""
+    _fill(grid, x0, y0, x1, y1, CITY_WALL)
+    center_x = (x0 + x1) // 2
+    center_y = (y0 + y1) // 2
+    grid[center_y][center_x] = CITY_TOWER
+
+
 def add_wall_towers(grid, gate):
-    """Place solid 3×3 towers along the perimeter without narrowing the gate."""
+    """Place corner and intermediate towers without narrowing the eastern gate."""
     height, width = len(grid), len(grid[0])
     for x0 in (0, width - TOWER_SIZE):
         for y0 in (0, height - TOWER_SIZE):
-            _fill(
+            _tower_block(
                 grid, x0, y0, x0 + TOWER_SIZE - 1,
-                y0 + TOWER_SIZE - 1, HOUSE,
+                y0 + TOWER_SIZE - 1,
             )
 
     _gate_x, gate_y = gate
     for center in MID_TOWER_CENTERS:
         lo, hi = center - 1, center + 1
-        _fill(grid, lo, 0, hi, TOWER_SIZE - 1, HOUSE)
-        _fill(grid, lo, height - TOWER_SIZE, hi, height - 1, HOUSE)
-        _fill(grid, 0, lo, TOWER_SIZE - 1, hi, HOUSE)
+        _tower_block(grid, lo, 0, hi, TOWER_SIZE - 1)
+        _tower_block(grid, lo, height - TOWER_SIZE, hi, height - 1)
+        _tower_block(grid, 0, lo, TOWER_SIZE - 1, hi)
         if abs(center - gate_y) > 8:
-            _fill(grid, width - TOWER_SIZE, lo, width - 1, hi, HOUSE)
+            _tower_block(grid, width - TOWER_SIZE, lo, width - 1, hi)
 
 
 def add_gatehouse(grid, gate):
     """Two gate towers flank the eastern road, leaving its approach open."""
     gate_x, gate_y = gate
-    _fill(grid, gate_x - 2, gate_y - 6, gate_x, gate_y - 3, HOUSE)
-    _fill(grid, gate_x - 2, gate_y + 3, gate_x, gate_y + 6, HOUSE)
+    _tower_block(grid, gate_x - 2, gate_y - 6, gate_x, gate_y - 3)
+    _tower_block(grid, gate_x - 2, gate_y + 3, gate_x, gate_y + 6)
 
 
 def add_block_alleys(grid, building_records):

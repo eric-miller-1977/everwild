@@ -60,6 +60,7 @@ TILE_NAMES = {
     19: "sand", 20: "dune", 21: "desert_rock", 22: "mud",
     23: "swamp_water", 24: "reeds", 25: "swamp_tree",
     26: "low_object", 27: "furniture",
+    28: "city_wall", 29: "city_tower",
 }
 
 
@@ -626,6 +627,14 @@ class PixelGame:
                     if level.get("region_id") == "capital"
                     else f"house_wall_{wall_mask}"
                 )
+            elif tile_id in (28, 29):
+                wall_mask = neighbor_mask(wx, wy, {28, 29})
+                tile_key = (
+                    f"city_wall_{wall_mask}"
+                    if tile_id == 28 else f"city_tower_{wall_mask}"
+                )
+            elif tile_id == 15 and level.get("region_id") == "capital":
+                tile_key = "city_gate"
             elif tile_id == 6:
                 # The adjacent interior floor tells which side of the wall the
                 # doorway opens onto. This keeps all four house orientations right.

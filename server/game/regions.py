@@ -1,6 +1,6 @@
 """Generation and routing for the arctic, desert, marsh and capital regions."""
 from config import (
-    DESERT_ROCK, DIRT, DOOR, DUNE, FLOOR, FURNITURE, GRASS, HOUSE, ICE, MUD, REGION_GATE,
+    DESERT_ROCK, DIRT, DOOR, DUNE, FLOOR, FURNITURE, GRASS, HOUSE, CITY_WALL, ICE, MUD, REGION_GATE,
     REEDS, ROAD, ROCK, SAND, SNOW, SNOW_TREE, SWAMP_TREE, SWAMP_WATER, TREE,
     SIGHT, WALKABLE, WATER, WORLD_H, WORLD_W, RNG,
 )
@@ -902,9 +902,9 @@ def _make_city_terrain(building_records=None):
 
     # Perimeter walls; the eastern gate is opened after terrain generation.
     for x in range(WORLD_W):
-        grid[0][x] = grid[WORLD_H - 1][x] = HOUSE
+        grid[0][x] = grid[WORLD_H - 1][x] = CITY_WALL
     for y in range(WORLD_H):
-        grid[y][0] = grid[y][WORLD_W - 1] = HOUSE
+        grid[y][0] = grid[y][WORLD_W - 1] = CITY_WALL
 
     gate = REGIONS["capital"]["gate"]
     add_wall_towers(grid, gate)
