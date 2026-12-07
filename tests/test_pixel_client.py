@@ -31,7 +31,9 @@ def _load_server_config():
     spec.loader.exec_module(module)
     return module
 
-from pixel_client import Network, PixelGame, PROTOCOL_VERSION, TILE_SIZE
+from pixel_client import (
+    HUD_MAP_GAP, HUD_MAP_TOP, Network, PixelGame, PROTOCOL_VERSION, TILE_SIZE,
+)
 from pixel_ui import PixelUI
 from keymap import normalize_pygame_event, pygame_hud_controls
 
