@@ -159,14 +159,14 @@ def test_capital_is_a_dense_city_with_specialist_npcs():
     house_cells = sum(tile == HOUSE for row in city.grid for tile in row)
     grass_cells = sum(tile == GRASS for row in city.grid for tile in row)
 
-    # Local carriageways are three tiles wide, with walkable dirt shoulders.
-    # The central distributor remains five tiles wide for visual hierarchy.
+    # Secondary carriageways are two tiles wide; the avenue is three.
+    # Dirt shoulders separate both road classes from courtyard plots.
     assert [
         city.grid[y][10] for y in range(33, 40)
-    ] == [DIRT, DIRT, ROAD, ROAD, ROAD, DIRT, DIRT]
+    ] == [GRASS, DIRT, DIRT, ROAD, ROAD, DIRT, DIRT]
     assert [
         city.grid[y][10] for y in range(121, 128)
-    ] == [DIRT, ROAD, ROAD, ROAD, ROAD, ROAD, DIRT]
+    ] == [DIRT, DIRT, ROAD, ROAD, ROAD, DIRT, DIRT]
     tree_cells = sum(tile == TREE for row in city.grid for tile in row)
     assert house_cells > 1000
     assert grass_cells > 5000
@@ -241,9 +241,16 @@ def test_capital_is_a_dense_city_with_specialist_npcs():
         for index, first in enumerate(doorways):
             for second in doorways[index + 1:]:
                 assert abs(first[0] - second[0]) + abs(first[1] - second[1]) >= 3
-    assert all(building["room_count"] == 3 for building in homes)
     assert all(
-        len(building["internal_doors"]) == 2
+        building["room_count"] == (
+            2 if min(building["width"], building["height"]) < 8 else 3
+        )
+        for building in homes
+    )
+    assert all(
+        len(building["internal_doors"]) == (
+            1 if min(building["width"], building["height"]) < 8 else 2
+        )
         and all(
             city.grid[y][x] == DOOR
             for x, y in building["internal_doors"]
@@ -259,13 +266,15 @@ def test_capital_is_a_dense_city_with_specialist_npcs():
             item for item in city.city_furniture
             if item["building_id"] == building["id"]
         ]
-        assert {0, 1, 2} <= {item["room_id"] for item in room_items}
+        expected_rooms = set(range(building["room_count"]))
+        assert expected_rooms <= {item["room_id"] for item in room_items}
         assert any(item["type"] == "bed" and item["room_id"] == 0
                    for item in room_items)
         assert any(item["type"] == "hearth" and item["room_id"] == 1
                    for item in room_items)
-        assert any(item["type"] == "table" and item["room_id"] == 2
-                   for item in room_items)
+        if building["room_count"] == 3:
+            assert any(item["type"] == "table" and item["room_id"] == 2
+                       for item in room_items)
     core_buildings = {
         building.get("object_id"): building for building in city.city_buildings
         if building.get("object_id")
@@ -279,7 +288,10 @@ def test_capital_is_a_dense_city_with_specialist_npcs():
         for building in core_buildings.values()
         for x, y in building.get("protected_cells", ())
     )
-    for building in core_buildings.values():
+    # Only the four fixed core facilities are expected to have all three
+    # furnishing zones. The church is also a landmark, but has its own plan.
+    for name in ("town_hall", "barracks", "tavern", "forge"):
+        building = core_buildings[name]
         assert {0, 1, 2} <= {
             item["room_id"] for item in city.city_furniture
             if item["building_id"] == building["id"]

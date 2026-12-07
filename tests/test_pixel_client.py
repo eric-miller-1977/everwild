@@ -2274,7 +2274,14 @@ def test_city_furniture_sprites_can_be_created():
 def test_map_decoder_accepts_extended_region_tile_ids():
     state = {
         "level": {"region_id": "swamp"},
-        "view": {"x0": 7, "y0": 9, "rows": ["pZ{[" + "|" + chr(ord("A") + 27)]},
+        "view": {
+            "x0": 7, "y0": 9,
+            "rows": [
+                "pZ{[|" + chr(ord("A") + 27)
+                + chr(ord("a") + 28) + chr(ord("A") + 28)
+                + chr(ord("a") + 29) + chr(ord("A") + 29)
+            ],
+        },
     }
 
     _level, cells = PixelGame._map_data(state)
@@ -2286,6 +2293,10 @@ def test_map_decoder_accepts_extended_region_tile_ids():
         (10, 9, 26, "remembered"),
         (11, 9, 27, "visible"),
         (12, 9, 27, "remembered"),
+        (13, 9, 28, "visible"),
+        (14, 9, 28, "remembered"),
+        (15, 9, 29, "visible"),
+        (16, 9, 29, "remembered"),
     ]
 
 
@@ -2346,3 +2357,14 @@ def test_city_trade_modal_only_offers_specialty_actions(category, expected_actio
             {"shop_category": category}
         )
     ) == expected_actions
+
+
+
+def test_city_fortification_tiles_have_dedicated_sprites():
+    from pixel_assets import make_sprite
+
+    keys = ("city_wall_15", "city_tower_15", "city_gate", "city_house_wall_15")
+    sprites = [make_sprite(key) for key in keys]
+    assert all(sprite.get_size() == (16, 16) for sprite in sprites)
+    assert all(sprite.get_flags() & pygame.SRCALPHA for sprite in sprites)
+    assert len({pygame.image.tostring(sprite, "RGBA") for sprite in sprites}) == len(keys)
