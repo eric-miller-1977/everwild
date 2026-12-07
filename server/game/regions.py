@@ -1,6 +1,8 @@
 """Generation and routing for the arctic, desert, marsh and capital regions."""
+from math import atan2, cos, hypot, pi, sin
+
 from config import (
-    DESERT_ROCK, DIRT, DOOR, DUNE, FLOOR, FURNITURE, GRASS, HOUSE, ICE, MUD, REGION_GATE,
+    DESERT_ROCK, DIRT, DOOR, DUNE, FENCE_GATE, FLOOR, FURNITURE, GRASS, HOUSE, ICE, MUD, REGION_GATE,
     REEDS, ROAD, ROCK, SAND, SNOW, SNOW_TREE, SWAMP_TREE, SWAMP_WATER, TREE,
     SIGHT, WALKABLE, WATER, WORLD_H, WORLD_W, RNG,
 )
@@ -12,6 +14,12 @@ from capital_layout import (
     CORE_ORIGIN, CORE_ROAD_CELLS, CORE_SIZE, MARKET_STALLS, PLAZA_NPC_CELLS,
     build_capital_core,
 )
+
+
+CITY_CENTER = (120, 120)
+CITY_INNER_WALL_RADIUS = 24
+CITY_MIDDLE_WALL_RADIUS = 92
+CITY_CASTLE_CLEARANCE = (96, 96, 144, 144)
 
 
 REGIONS = {
@@ -68,6 +76,19 @@ def _city_building(grid, x, y, width, height, door_side="south",
     if (x <= core_right and x + width - 1 >= core_left
             and y <= core_bottom and y + height - 1 >= core_top):
         return None
+    castle_left, castle_top, castle_right, castle_bottom = CITY_CASTLE_CLEARANCE
+    if (building_type != "castle"
+            and x <= castle_right and x + width - 1 >= castle_left
+            and y <= castle_bottom and y + height - 1 >= castle_top):
+        return None
+    cx, cy = CITY_CENTER
+    for py in range(y, y + height):
+        for px in range(x, x + width):
+            distance = hypot(px - cx, py - cy)
+            if (distance < CITY_INNER_WALL_RADIUS - 4
+                    or abs(distance - CITY_INNER_WALL_RADIUS) <= 3
+                    or abs(distance - CITY_MIDDLE_WALL_RADIUS) <= 3):
+                return None
     for py in range(y, y + height):
         for px in range(x, x + width):
             boundary = (px in (x, x + width - 1)
@@ -143,13 +164,13 @@ def _add_interior_rooms(grid, building, entry):
     y1, y2 = y + 1, y + height - 2
     kind = building["kind"]
     object_id = building.get("object_id")
-    three_room_kinds = {"residential", "civic", "barracks", "tavern"}
+    three_room_kinds = {"residential", "civic", "barracks", "tavern", "castle"}
     make_three = (
         kind in three_room_kinds
         or (kind == "workshop" and width >= 12 and height >= 12)
     )
     make_two = kind in {
-        "residential", "shop", "workshop", "civic", "barracks", "tavern",
+        "residential", "shop", "workshop", "civic", "barracks", "tavern", "castle",
     }
     doors = []
 
@@ -461,6 +482,14 @@ def _furnish_city_building(grid, building):
             (("counter", True), ("table", True), ("chair", True),
              ("plant", True), ("rug", False)),
         ),
+        "castle": (
+            (("table", True), ("chair", True), ("bookcase", True),
+             ("wardrobe", True), ("rug", False)),
+            (("hearth", True), ("bed", True), ("wardrobe", True),
+             ("table", True), ("mat", False)),
+            (("bookcase", True), ("table", True), ("chair", True),
+             ("bench", True), ("rug", False)),
+        ),
     }
     room_layouts = layouts.get(building["kind"], layouts["shop"])
     furniture = []
@@ -550,15 +579,26 @@ def _furnish_city_building(grid, building):
     return furniture
 
 
-def _city_district_for_block(row, column, block_count):
-    """Give each city edge a readable social and architectural identity."""
-    if column == 0:
+def _city_district_for_block(bounds):
+    """Assign city classes by distance and direction from the castle."""
+    x0, y0, x1, y1 = bounds
+    cx, cy = CITY_CENTER
+    dx = (x0 + x1) / 2 - cx
+    dy = (y0 + y1) / 2 - cy
+    distance = hypot(dx, dy)
+    angle = atan2(dy, dx)
+
+    if distance >= 98:
         return "poor"
-    if row == block_count - 1:
+    if distance >= 82:
         return "artisan"
-    if column == block_count - 1:
+    if distance <= 70 and -3 * pi / 4 <= angle <= -pi / 4:
+        return "civic"
+    if -pi / 4 <= angle < pi / 4:
         return "wealthy"
-    if row == 0:
+    if pi / 4 <= angle < 3 * pi / 4:
+        return "artisan"
+    if angle >= 3 * pi / 4 or angle < -3 * pi / 4:
         return "residential"
     return "mixed"
 
@@ -585,10 +625,7 @@ def _shape_city_block(grid, bounds, buildings, district):
         for x in range(x0, x1 + 1):
             if (x, y) in building_cells:
                 continue
-            if x in (x0, x1) or y in (y0, y1):
-                grid[y][x] = ROAD
-            else:
-                grid[y][x] = GRASS
+            grid[y][x] = GRASS
 
     # A modest shared hard-standing gives each block a visible centre.
     court_cx = (x0 + x1) // 2
@@ -765,57 +802,197 @@ def _populate_city_outdoor_furniture(level):
             placed.append((x, y))
 
 
+def _city_wall_radius(radius, angle):
+    """Return a slightly irregular curtain-wall radius."""
+    return radius + 1.25 * sin(4 * angle) + 0.65 * sin(7 * angle + 0.4)
+
+
+def _paint_city_wall_ring(grid, radius, gate_angles):
+    """Paint an opaque stone curtain, leaving broad openings at its gates."""
+    cx, cy = CITY_CENTER
+    extent = radius + 4
+    for y in range(max(1, cy - extent), min(WORLD_H - 1, cy + extent + 1)):
+        for x in range(max(1, cx - extent), min(WORLD_W - 1, cx + extent + 1)):
+            dx, dy = x - cx, y - cy
+            distance = hypot(dx, dy)
+            angle = atan2(dy, dx)
+            if abs(distance - _city_wall_radius(radius, angle)) > 1.35:
+                continue
+            if any(
+                abs((angle - gate + pi) % (2 * pi) - pi) * radius <= 4.0
+                for gate in gate_angles
+            ):
+                continue
+            if grid[y][x] not in (HOUSE, FLOOR, DOOR, FURNITURE):
+                grid[y][x] = HOUSE
+
+
+def _paint_city_ring_road(grid, radius, phase):
+    """Lay a narrow, subtly winding road around the castle."""
+    cx, cy = CITY_CENTER
+    extent = radius + 4
+    for y in range(max(1, cy - extent), min(WORLD_H - 1, cy + extent + 1)):
+        for x in range(max(1, cx - extent), min(WORLD_W - 1, cx + extent + 1)):
+            dx, dy = x - cx, y - cy
+            angle = atan2(dy, dx)
+            target = radius + 1.6 * sin(3 * angle + phase)
+            if abs(hypot(dx, dy) - target) > 0.9:
+                continue
+            if grid[y][x] not in (HOUSE, FLOOR, DOOR, FURNITURE):
+                grid[y][x] = ROAD
+
+
+def _paint_city_defences(grid):
+    """Build the castle ward, the walled high town, and their winding streets."""
+    cx, cy = CITY_CENTER
+    inner_gates = (0, pi / 2, pi, 3 * pi / 2)
+    outer_gates = tuple(index * pi / 4 for index in range(8))
+
+    _paint_city_wall_ring(grid, CITY_INNER_WALL_RADIUS, inner_gates)
+    _paint_city_wall_ring(grid, CITY_MIDDLE_WALL_RADIUS, outer_gates)
+
+    # Eight spokes form the old roads between gates and boroughs. They gently
+    # bend instead of creating a modern, ruler-straight grid.
+    for index, angle in enumerate(outer_gates):
+        start = 12 if index % 2 == 0 else CITY_INNER_WALL_RADIUS + 7
+        ux, uy = cos(angle), sin(angle)
+        px, py = -uy, ux
+        for distance in range(start, 119):
+            bend = 1.8 * sin(distance / 13.0 + index * 1.7)
+            for lateral in (-1, 0, 1):
+                x = round(cx + ux * distance + px * (bend + lateral))
+                y = round(cy + uy * distance + py * (bend + lateral))
+                if 1 <= x < WORLD_W - 1 and 1 <= y < WORLD_H - 1:
+                    if grid[y][x] not in (HOUSE, FLOOR, DOOR, FURNITURE):
+                        grid[y][x] = ROAD
+
+    # Broken ring roads connect neighbouring spokes and form irregular blocks.
+    for radius, phase in ((36, 0.2), (58, 0.9), (78, 0.4), (106, 1.3)):
+        _paint_city_ring_road(grid, radius, phase)
+
+    # The gate throat is kept fully walkable through the entire wall thickness.
+    for radius, gates in (
+        (CITY_INNER_WALL_RADIUS, inner_gates),
+        (CITY_MIDDLE_WALL_RADIUS, outer_gates),
+    ):
+        for angle in gates:
+            gate_radius = _city_wall_radius(radius, angle)
+            ux, uy = cos(angle), sin(angle)
+            px, py = -uy, ux
+            for distance in range(round(gate_radius - 4), round(gate_radius + 5)):
+                for lateral in range(-3, 4):
+                    x = round(cx + ux * distance + px * lateral)
+                    y = round(cy + uy * distance + py * lateral)
+                    if 1 <= x < WORLD_W - 1 and 1 <= y < WORLD_H - 1:
+                        if grid[y][x] not in (HOUSE, FLOOR, DOOR, FURNITURE):
+                            grid[y][x] = ROAD
+            gx = round(cx + ux * gate_radius)
+            gy = round(cy + uy * gate_radius)
+            grid[gy][gx] = FENCE_GATE
+
+
+def _repair_city_building_paths(grid, buildings):
+    """Connect each generated doorway to a nearby road without crossing walls."""
+    for building in buildings:
+        if building.get("block_id") is None and building.get("kind") != "castle":
+            continue
+        door_x, door_y = building["door"]
+        side = building["door_side"]
+        start = {
+            "north": (door_x, door_y - 1),
+            "south": (door_x, door_y + 1),
+            "east": (door_x + 1, door_y),
+            "west": (door_x - 1, door_y),
+        }[side]
+        sx, sy = start
+        if not (1 <= sx < WORLD_W - 1 and 1 <= sy < WORLD_H - 1):
+            building["street_path"] = ()
+            continue
+        if grid[sy][sx] not in WALKABLE:
+            building["street_path"] = ()
+            continue
+
+        queue = [start]
+        parents = {start: None}
+        goal = None
+        cursor = 0
+        while cursor < len(queue):
+            current = queue[cursor]
+            cursor += 1
+            x, y = current
+            if current != start and grid[y][x] in (ROAD, FENCE_GATE):
+                goal = current
+                break
+            if len(parents) > 4000:
+                break
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                nxt = (x + dx, y + dy)
+                nx, ny = nxt
+                if (nxt in parents
+                        or not (1 <= nx < WORLD_W - 1 and 1 <= ny < WORLD_H - 1)
+                        or grid[ny][nx] not in WALKABLE):
+                    continue
+                parents[nxt] = current
+                queue.append(nxt)
+
+        if goal is None:
+            building["street_path"] = ()
+            continue
+        path = []
+        cell = goal
+        while cell is not None:
+            path.append(cell)
+            cell = parents[cell]
+        path.reverse()
+        for px, py in path[:-1]:
+            if grid[py][px] == GRASS:
+                grid[py][px] = DIRT
+        building["street_path"] = tuple(path)
+
+
 def _make_city_terrain(building_records=None):
-    """Build a dense 240×240 capital with avenues, blocks and a central square."""
+    """Build Esterholm around a castle, a walled high town and an outer borough."""
     if building_records is None:
         building_records = []
     grid = [[GRASS for _ in range(WORLD_W)] for _ in range(WORLD_H)]
-    street_lines = (36, 80, 124, 168, 212)
 
-    # Keep the street hierarchy readable: neighbourhood carriageways are
-    # three tiles wide, while the central distributor is five tiles wide.
-    # Dirt shoulders form continuous pedestrian space between each road and
-    # the one-tile paved perimeter around the surrounding courtyard blocks.
-    road_cells = set()
-    sidewalk_cells = set()
-    for center in street_lines:
-        road_half = 2 if center == 124 else 1
-        shoulder_width = 1 if center == 124 else 2
-        outer_half = road_half + shoulder_width
-        for offset in range(-outer_half, outer_half + 1):
-            target = road_cells if abs(offset) <= road_half else sidewalk_cells
-            for x in range(1, WORLD_W - 1):
-                target.add((x, center + offset))
-            for y in range(1, WORLD_H - 1):
-                target.add((center + offset, y))
-
-    # Paint pedestrian shoulders first so intersecting carriageways always
-    # retain their full width at junctions.
-    for x, y in sidewalk_cells - road_cells:
-        grid[y][x] = DIRT
-    for x, y in road_cells:
-        grid[y][x] = ROAD
-
-    # Dense neighbourhood blocks between the streets.  Their footprints
-    # are kept, but the space between them becomes yards, green courts and
-    # narrow service lanes rather than a carpet of paved road.
+    # The underlying building plots are deliberately offset within their blocks;
+    # the streets themselves are radial, curved and connected by broken rings.
     blocks = ((3, 32), (40, 76), (84, 120),
               (128, 164), (172, 208), (216, 236))
+    castle_clearance = CITY_CASTLE_CLEARANCE
+    core_clearance = (
+        CORE_ORIGIN.x - CORE_BUILDING_CLEARANCE,
+        CORE_ORIGIN.y - CORE_BUILDING_CLEARANCE,
+        CORE_ORIGIN.x + CORE_SIZE - 1 + CORE_BUILDING_CLEARANCE,
+        CORE_ORIGIN.y + CORE_SIZE - 1 + CORE_BUILDING_CLEARANCE,
+    )
+    reserved_rects = (
+        castle_clearance,
+        core_clearance,
+        (84, 40, 120, 76),   # library quarter
+        (40, 84, 76, 120),   # museum quarter
+        (128, 40, 164, 76),  # guild quarter
+    )
+
     for row, (y0, y1) in enumerate(blocks):
         for column, (x0, x1) in enumerate(blocks):
-            if (row, column) in {(0, 2), (2, 2), (2, 3), (3, 2)}:
+            bounds = (x0, y0, x1, y1)
+            if any(
+                x0 <= rx1 and x1 >= rx0 and y0 <= ry1 and y1 >= ry0
+                for rx0, ry0, rx1, ry1 in reserved_rects
+            ):
                 continue
-            district = _city_district_for_block(row, column, len(blocks))
+            if hypot((x0 + x1) / 2 - CITY_CENTER[0],
+                     (y0 + y1) / 2 - CITY_CENTER[1]) > 116:
+                continue
+            district = _city_district_for_block(bounds)
             x_slots = [x0 + 2]
             if x1 - x0 >= 24:
                 x_slots.append(x1 - 12)
             y_slots = [(y0 + 2, "north")]
             if y1 - y0 >= 24:
                 y_slots.append((y1 - 11, "south"))
-
-            # Large blocks get a third row and column of infill lots. Keep
-            # one- to three-tile service gaps between footprints so every
-            # entrance can still reach the perimeter street network.
             if x1 - x0 >= 34:
                 x_slots.insert(1, x0 + 13)
             if y1 - y0 >= 34:
@@ -828,12 +1005,15 @@ def _make_city_terrain(building_records=None):
             ]
             first_building_index = len(building_records)
             for slot_index, (bx, by, facing) in enumerate(RNG.sample(slots, len(slots))):
+                # A small lot offset breaks the repetitive row/column alignment.
+                bx += RNG.randint(-2, 2)
+                by += RNG.randint(-2, 2)
                 if district == "poor":
                     building_type = (
                         "shop" if slot_index == 0 else
                         "workshop" if slot_index == 2 else "residential"
                     )
-                    width, height = RNG.randint(8, 9), RNG.randint(7, 8)
+                    width, height = RNG.randint(7, 9), RNG.randint(6, 8)
                 elif district == "artisan":
                     building_type = (
                         "workshop" if slot_index in (0, 2) else
@@ -844,7 +1024,7 @@ def _make_city_terrain(building_records=None):
                     building_type = (
                         "shop" if slot_index == 0 else "residential"
                     )
-                    width, height = RNG.randint(9, 10), RNG.randint(8, 9)
+                    width, height = RNG.randint(9, 11), RNG.randint(8, 10)
                 else:
                     building_type = (
                         "workshop" if slot_index == 0 and district == "mixed"
@@ -852,6 +1032,7 @@ def _make_city_terrain(building_records=None):
                         else "residential"
                     )
                     width, height = RNG.randint(8, 10), RNG.randint(7, 9)
+
                 building = _city_building(
                     grid, bx, by, width, height, facing,
                     building_records=building_records, building_type=building_type,
@@ -859,63 +1040,59 @@ def _make_city_terrain(building_records=None):
                 if building is not None:
                     building["district"] = district
                     building["block_id"] = (row, column)
-                    building["block_bounds"] = (x0, y0, x1, y1)
+                    building["block_bounds"] = bounds
 
             block_buildings = building_records[first_building_index:]
-            _shape_city_block(
-                grid, (x0, y0, x1, y1), block_buildings, district,
-            )
+            if block_buildings:
+                _shape_city_block(grid, bounds, block_buildings, district)
 
-    # Larger civic buildings and guild halls form a recognizable central district.
-    _city_building(grid, 91, 91, 20, 16, "south",
-                   building_records=building_records, building_type="civic")
-    _city_building(grid, 137, 91, 16, 19, "south",
-                   building_records=building_records, building_type="civic")
-    _city_building(grid, 91, 137, 18, 16, "north",
-                   building_records=building_records, building_type="civic")
-
-    # Three civic blocks are intentionally anchored by larger public buildings.
-    # Landscape the leftover ground as forecourts and formal gardens rather
-    # than leaving each monument stranded in an empty paved field.
-    civic_blocks = (
-        (2, 2, (84, 84, 120, 120)),
-        (2, 3, (128, 84, 164, 120)),
-        (3, 2, (84, 128, 120, 164)),
+    # Cultural and trade institutions line the inner face of the high town.
+    landmarks = (
+        ("city_library", 87, 46, 17, 15, "south", (1, 2), (84, 40, 120, 76)),
+        ("city_museum", 47, 92, 17, 16, "east", (2, 1), (40, 84, 76, 120)),
+        ("city_guildhall", 133, 46, 19, 16, "south", (1, 3), (128, 40, 164, 76)),
     )
-    for row, column, bounds in civic_blocks:
-        x0, y0, x1, y1 = bounds
-        civic_buildings = [
-            building for building in building_records
-            if building["kind"] == "civic"
-            and x0 <= building["x"] <= x1
-            and y0 <= building["y"] <= y1
-        ]
-        for building in civic_buildings:
-            building["district"] = "civic"
-            building["block_id"] = (row, column)
-            building["block_bounds"] = bounds
-        _shape_city_block(grid, bounds, civic_buildings, "civic")
+    for object_id, x, y, width, height, facing, block_id, bounds in landmarks:
+        building = _city_building(
+            grid, x, y, width, height, facing,
+            building_records=building_records, building_type="civic",
+        )
+        if building is None:
+            raise ValueError(f"Unable to place Esterholm landmark {object_id}")
+        building.update({
+            "object_id": object_id,
+            "landmark": object_id,
+            "district": "civic",
+            "block_id": block_id,
+            "block_bounds": bounds,
+        })
+        _shape_city_block(grid, bounds, [building], "civic")
 
-    # Keep the narrow civic forecourt lane connected to the north-south avenue.
-    for x in range(118, 122):
-        grid[118][x] = ROAD
+    # The keep is centred in the map and has its own rooms and household furniture.
+    castle = _city_building(
+        grid, 108, 108, 24, 24, "south",
+        building_records=building_records, building_type="castle",
+    )
+    if castle is None:
+        raise ValueError("Unable to place Esterholm's central keep")
+    castle.update({
+        "object_id": "castle_keep",
+        "landmark": "castle_keep",
+        "district": "castle",
+    })
 
-    # A small public garden breaks up the stone streets.
-    for y in range(7, 25):
-        for x in range(105, 125):
-            grid[y][x] = GRASS
-    for x, y in ((108, 10), (120, 10), (108, 21), (120, 21)):
-        grid[y][x] = TREE
-
-    # Use the authored blockout for the fixed Esterholm core.
+    # Preserve the familiar market square, guild buildings, and east exit,
+    # but place this entire authored civic core inside the middle walled ring.
     build_capital_core(grid, gate=REGIONS["capital"]["gate"])
     _append_core_building_records(building_records)
+    _paint_city_defences(grid)
 
-    # Perimeter walls; the eastern gate is opened after terrain generation.
     for x in range(WORLD_W):
         grid[0][x] = grid[WORLD_H - 1][x] = HOUSE
     for y in range(WORLD_H):
         grid[y][0] = grid[y][WORLD_W - 1] = HOUSE
+
+    _repair_city_building_paths(grid, building_records)
     return grid
 
 
@@ -1004,6 +1181,12 @@ def _populate_city(level):
         entity.profession = job
         entity.profession_name = role
         entity.village = 2
+        city_distance = hypot(x - CITY_CENTER[0], y - CITY_CENTER[1])
+        entity.city_district = (
+            "castle" if city_distance < CITY_INNER_WALL_RADIUS
+            else "high_town" if city_distance < CITY_MIDDLE_WALL_RADIUS
+            else "slums"
+        )
         spawn_position = (x, y)
         if job in CITY_GUARD_PROFESSIONS:
             route = []
@@ -1047,6 +1230,36 @@ def _populate_city(level):
             entity.city_district = "plaza"
         level.entities.append(entity)
         return entity
+
+    slum_activity_cells = [
+        (x, y)
+        for y in range(4, WORLD_H - 4)
+        for x in range(4, WORLD_W - 4)
+        if level.grid[y][x] == ROAD
+        and 98 <= hypot(x - CITY_CENTER[0], y - CITY_CENTER[1]) <= 116
+    ]
+    RNG.shuffle(slum_activity_cells)
+    outlaws = (
+        ("Кривой Ганс", "Карманник"),
+        ("Три Пальца", "Вор"),
+        ("Рудый Кнехт", "Разбойник"),
+        ("Морвен", "Воровка"),
+        ("Старый Нокс", "Скупщик краденого"),
+        ("Бран", "Уличный головорез"),
+        ("Лиса", "Плутовка"),
+        ("Грим", "Бандит"),
+    )
+    for name, role in outlaws:
+        if not slum_activity_cells:
+            break
+        position = slum_activity_cells.pop()
+        outlaw = add(
+            name, "city_bandit", role, char="b",
+            position=position, activity_cells=slum_activity_cells,
+        )
+        if outlaw is not None:
+            outlaw.city_district = "slums"
+            outlaw.current_task = "промышляет в трущобах"
 
     merchants = (
         ("city_weapon_merchant", "Оружейник", "weapons", (
