@@ -1459,6 +1459,7 @@ def generate_region(region_id):
                 _furnish_city_building(level.grid, building)
             )
         _populate_city(level)
+        _populate_city_outdoor_furniture(level)
     else:
         _populate(level, region_id)
     return level
