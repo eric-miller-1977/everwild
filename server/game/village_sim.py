@@ -18,7 +18,6 @@ from mechanics import bfs_path, bfs_step, has_los, walkable
 from ai.performance import PathfindingBudget
 from ai.controller import decide_npc_action, perceive_target
 from ai.needs import update_energy
-from city_life import city_schedule, update_city_chatter
 from ai.states import FLEE, IDLE, PATROL, REST, RETURN, WORK
 from village_constants import (
     DAY_LENGTH_TICKS, TICKS_PER_GAME_MINUTE, START_MINUTES, PHASES,
@@ -27,7 +26,6 @@ from village_constants import (
     FARMER_SOW_INTERVAL, NPC_CROP_GROWTH_MULTIPLIER, NPC_CROP_MATURE_DELAY,
     VILLAGE_PRODUCT_TIME_MULTIPLIER, HERD_BREED_INTERVAL_DAYS,
     HERD_MATURITY_DAYS, TRADER_LOAD_INTERVAL, TRADER_LOAD_LIMIT,
-    CITY_GUARD_PROFESSIONS,
 )
 from village_data import ANIMAL_BY_CHAR
 from village_layout import (
@@ -89,33 +87,10 @@ def _schedule_for(entity, phase, day_tick):
     home = getattr(entity, 'home_pos', entity.home)
     work = getattr(entity, 'work_pos', entity.home)
 
-    # Capital citizens follow their own round of work, water, market and
-    # tavern; the village schedule below stays untouched for everyone else.
-    if getattr(entity, 'city_round', None):
-        planned = city_schedule(entity, phase, day_tick)
-        if planned is not None:
-            return planned
-
-    if role == 'guard' or role in CITY_GUARD_PROFESSIONS:
+    if role == 'guard':
         route = getattr(entity, 'patrol_route', None) or [work]
         index = (day_tick // GUARD_PATROL_TICKS) % len(route)
         return 'дежурит и патрулирует', route[index]
-
-    if role in {
-        'city_weapon_merchant', 'city_armor_merchant',
-        'city_food_merchant', 'city_material_merchant',
-        'city_tool_merchant', 'city_general_merchant',
-    } and phase in ('dawn', 'day'):
-        return 'торгует на рынке', work
-
-    if role == 'city_pet':
-        if phase in ('dawn', 'day'):
-            route = getattr(entity, 'patrol_route', None) or [work]
-            index = (day_tick // max(1, GUARD_PATROL_TICKS)) % len(route)
-            return 'гуляет по городу', route[index]
-        if phase == 'evening':
-            return 'возвращается домой', home
-        return 'спит дома', home
 
     if role == 'elder':
         if phase == 'day':
@@ -239,17 +214,7 @@ def update_villagers(state):
                 entity, 'home_pos', getattr(entity, 'home', position),
             ))
             clock = int(state.get('clock', day_tick))
-            if getattr(entity, 'city_round', None):
-                update_city_chatter(entity, clock)
-            play_target = getattr(entity, 'play_target', None)
-            play_until = int(getattr(entity, 'play_until_clock', -1))
-            if (getattr(entity, 'profession', None) == 'city_pet'
-                    and play_target is not None and clock <= play_until):
-                task, scheduled_target = 'играет с тобой', tuple(play_target)
-            else:
-                if getattr(entity, 'profession', None) == 'city_pet':
-                    entity.play_target = None
-                task, scheduled_target = _schedule_for(entity, phase, day_tick)
+            task, scheduled_target = _schedule_for(entity, phase, day_tick)
             scheduled_target = tuple(scheduled_target)
 
             visible_threat, _distance = perceive_target(
@@ -263,8 +228,7 @@ def update_villagers(state):
             )
             energy = update_energy(entity, clock, resting=resting_at_home)
 
-            if (getattr(entity, 'profession', None) == 'guard'
-                    or getattr(entity, 'profession', None) in CITY_GUARD_PROFESSIONS):
+            if getattr(entity, 'profession', None) == 'guard':
                 scheduled_state = PATROL
             elif scheduled_target == home and position != home:
                 scheduled_state = RETURN

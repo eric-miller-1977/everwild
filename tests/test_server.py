@@ -50,13 +50,13 @@ def session(game):
     return game.join("Tester", writer, half_w=10, half_h=8)
 
 
-def test_new_players_spawn_in_configured_region_by_default(monkeypatch):
-    monkeypatch.setattr(server_module.config, "START_REGION", "capital")
+def test_new_players_spawn_in_the_home_region_by_default(monkeypatch):
+    monkeypatch.setattr(server_module.config, "START_REGION", "heartlands")
     game = server_module.GameServer(tick=0.01)
-    session = game.join("CityStarter", FakeWriter(), half_w=10, half_h=8)
+    session = game.join("HomeStarter", FakeWriter(), half_w=10, half_h=8)
 
     assert session.level is game.start_level
-    assert session.level.region_id == "capital"
+    assert session.level.region_id == "heartlands"
     assert (session.player.x, session.player.y) == session.level.player_start
     assert server_module.walkable(
         session.level.grid, session.player.x, session.player.y,
@@ -64,16 +64,16 @@ def test_new_players_spawn_in_configured_region_by_default(monkeypatch):
 
 
 def test_respawn_returns_player_to_configured_start_region(monkeypatch):
-    monkeypatch.setattr(server_module.config, "START_REGION", "capital")
+    monkeypatch.setattr(server_module.config, "START_REGION", "heartlands")
     game = server_module.GameServer(tick=0.01)
-    session = game.join("CityRespawn", FakeWriter(), half_w=10, half_h=8)
+    session = game.join("HomeRespawn", FakeWriter(), half_w=10, half_h=8)
     session.view["current"] = game.world
     session.player.x, session.player.y = game.world.player_start
 
     game.respawn(session)
 
     assert session.level is game.start_level
-    assert session.level.region_id == "capital"
+    assert session.level.region_id == "heartlands"
     assert (session.player.x, session.player.y) == session.level.player_start
     assert session.player.hp == session.player.maxhp
 
@@ -144,7 +144,7 @@ def test_creative_chat_command_can_be_disabled_without_removing_items(game, sess
     assert state["me"]["creative"] is False
 
     original_level = session.level
-    game.handle(session, {"t": "chat", "text": ":tp city"})
+    game.handle(session, {"t": "chat", "text": ":tp snow"})
     assert session.level is original_level
 
 
@@ -178,7 +178,7 @@ def test_teleport_chat_command_is_rejected_outside_creative_mode(game, session):
     assert not any(message.get("t") == "chat" for message in observer_writer.messages)
 
 
-def test_creative_chat_teleport_supports_all_region_aliases_and_reuses_regions():
+def test_creative_chat_teleport_supports_remaining_region_aliases_and_reuses_regions():
     game = server_module.GameServer(tick=0.01)
     writer = FakeWriter()
     observer_writer = FakeWriter()
@@ -187,13 +187,12 @@ def test_creative_chat_teleport_supports_all_region_aliases_and_reuses_regions()
     game.handle(session, {"t": "chat", "text": ":creative on"})
 
     destinations = (
-        ("city", "capital"),
         ("snow", "frostlands"),
         ("swamp", "swamp"),
         ("sand", "desert"),
         ("forest", "heartlands"),
     )
-    city = None
+    saved_region = None
     saved_entity = None
     saved_hp = None
 
@@ -207,26 +206,26 @@ def test_creative_chat_teleport_supports_all_region_aliases_and_reuses_regions()
             session.level.grid, session.player.x, session.player.y,
         )
 
-        if alias == "city":
-            city = session.level
-            saved_entity = city.entities[0]
+        if alias == "snow":
+            saved_region = session.level
+            saved_entity = saved_region.entities[0]
             saved_entity.hp -= 1
             saved_hp = saved_entity.hp
 
-    game.handle(session, {"t": "chat", "text": ":TP   CITY"})
-    assert session.level is city
-    assert city.entities[0] is saved_entity
+    game.handle(session, {"t": "chat", "text": ":TP   SNOW"})
+    assert session.level is saved_region
+    assert saved_region.entities[0] is saved_entity
     assert saved_entity.hp == saved_hp
 
     assert not any(message.get("t") == "chat" for message in observer_writer.messages)
     assert any(
         message.get("t") == "log"
-        and any("Эстерхольм" in line for line in message.get("lines", []))
+        and any("Северные пустоши" in line for line in message.get("lines", []))
         for message in writer.messages
     )
 
 
-@pytest.mark.parametrize("text", [":tp", ":tp city extra", ":tp moon"])
+@pytest.mark.parametrize("text", [":tp", ":tp city", ":tp city extra", ":tp moon"])
 def test_creative_chat_teleport_rejects_invalid_arguments(text):
     game = server_module.GameServer(tick=0.01)
     writer = FakeWriter()
@@ -1200,7 +1199,7 @@ def test_build_command_places_station_and_includes_it_in_state_packet(game, sess
 
 
 
-def test_border_gates_connect_all_regions_and_return_to_homeworld(game, session):
+def test_three_border_gates_connect_remaining_regions_and_return_home(game, session):
     cases = (
         # home position, direction into the gate, region, region entry,
         # direction back, and the matching home-world return point.
@@ -1223,28 +1222,6 @@ def test_border_gates_connect_all_regions_and_return_to_homeworld(game, session)
         assert (session.player.x, session.player.y) == home_return
 
 
-def test_city_furniture_is_included_only_when_seen(game, session):
-    city = server_module.entities.Level(
-        "Эстерхольм",
-        [[server_module.GRASS for _ in range(40)] for _ in range(40)],
-        region_id="capital",
-    )
-    city.city_furniture = [
-        {"type": "bed", "x": 11, "y": 10},
-        {"type": "shelf", "x": 35, "y": 35},
-    ]
-    city.grid[10][11] = server_module.config.FURNITURE
-    city.grid[35][35] = server_module.config.FURNITURE
-    session.view["current"] = city
-    session.player.x, session.player.y = (10, 10)
-
-    state = game.build_state(session)
-
-    assert state["level"]["furniture"] == [
-        {"type": "bed", "x": 11, "y": 10},
-    ]
-
-
 def test_region_state_reports_region_identity(game, session):
     session.view["current"] = game.get_region("desert")
     session.player.x, session.player.y = session.level.player_start
@@ -1257,156 +1234,3 @@ def test_region_state_reports_region_identity(game, session):
 
 
 
-def test_western_border_gate_connects_to_capital_and_back(game, session):
-    session.view["current"] = game.world
-    session.player.x, session.player.y = (1, 120)
-
-    game.act_move(session, {"dx": -1, "dy": 0})
-
-    assert session.level.region_id == "capital"
-    assert (session.player.x, session.player.y) == (238, 120)
-
-    game.act_move(session, {"dx": 1, "dy": 0})
-
-    assert session.level is game.world
-    assert (session.player.x, session.player.y) == (1, 120)
-
-
-def test_city_merchant_shops_filter_and_enforce_specialties(game, session):
-    city = game.get_region("capital")
-    session.view["current"] = city
-    game.shared["day_phase"] = "day"
-    session.player.gold = 1000
-
-    cases = {
-        "weapons": ({"sword", "bow", "crossbow", "__upgrade_weapon__"}, {"potion", "wood"}),
-        "armor": ({"__upgrade_armor__"}, {"sword", "potion", "wood"}),
-        "food": ({"potion", "meat", "bread", "vegetable_stew"}, {"sword", "wood"}),
-        "materials": ({"wood", "board", "iron_ore", "hide"}, {"sword", "potion"}),
-        "tools": ({"pickaxe", "hatchet", "shovel"}, {"sword", "potion"}),
-    }
-
-    for category, (expected, forbidden) in cases.items():
-        merchant = next(
-            entity for entity in city.entities
-            if entity.shop_category == category
-        )
-        position = game.free_cell_near(
-            city, merchant.x - 1, merchant.y, exclude=session,
-        )
-        session.player.x, session.player.y = position
-        assert merchant in game.adjacent_entities(session)
-
-        npc_id = game.entity_target_id(city, merchant)
-        before_gold = session.player.gold
-        before_potions = session.player.inventory.count("potion")
-        game.act_trade(session, {"action": "shop", "npc_id": npc_id})
-        packet = session.writer.messages[-1]
-        assert packet["t"] == "shop"
-        offer_ids = {offer["id"] for offer in packet["items"]}
-        assert expected <= offer_ids
-        assert not (forbidden & offer_ids)
-
-        if category == "weapons":
-            game.act_trade(session, {
-                "action": "shop_buy", "item": "potion", "npc_id": npc_id,
-            })
-            assert session.player.inventory.count("potion") == before_potions
-            assert session.player.gold == before_gold
-
-            before_swords = session.player.inventory.count("sword")
-            game.act_trade(session, {
-                "action": "shop_buy", "item": "sword", "npc_id": npc_id,
-            })
-            assert session.player.inventory.count("sword") == before_swords + 1
-            assert session.player.gold == before_gold - server_module.ITEMS["sword"]["price"]
-
-        if category == "armor":
-            before_armor = session.player.armor
-            game.act_trade(session, {
-                "action": "shop_buy", "item": "__upgrade_armor__", "npc_id": npc_id,
-            })
-            assert session.player.armor == before_armor + 1
-
-
-def test_city_npc_roles_open_specialized_dialogues(game, session):
-    city = game.get_region("capital")
-    session.view["current"] = city
-    cases = (
-        ("city_guard", "city_guard"),
-        ("city_clerk", "city_official"),
-        ("city_blacksmith", "city_craftsman"),
-    )
-    for profession, dialogue_id in cases:
-        npc = next(entity for entity in city.entities if entity.profession == profession)
-        session.dialogue_id = session.dialogue_node = session.dialogue_npc = None
-        session.writer.messages.clear()
-        game._interact_with_entity(session, npc)
-        packet = session.writer.messages[-1]
-        assert packet["t"] == "dialog"
-        assert packet["dialogue_id"] == dialogue_id
-
-
-
-def test_trade_action_requires_the_exact_adjacent_city_merchant(game, session):
-    city = game.get_region("capital")
-    session.view["current"] = city
-    game.shared["day_phase"] = "day"
-    session.player.gold = 100
-    merchants = [
-        entity for entity in city.entities
-        if entity.shop_category in {"weapons", "food"}
-    ]
-    weapon_shop = next(entity for entity in merchants if entity.shop_category == "weapons")
-    food_shop = next(entity for entity in merchants if entity.shop_category == "food")
-
-    session.player.x, session.player.y = weapon_shop.x - 1, weapon_shop.y
-    assert weapon_shop in game.adjacent_entities(session)
-
-    before = session.player.inventory.count("potion")
-    game.act_trade(session, {
-        "action": "shop_buy", "item": "potion",
-        "npc_id": game.entity_target_id(city, weapon_shop),
-    })
-    assert session.player.inventory.count("potion") == before
-
-    session.player.x, session.player.y = food_shop.x - 1, food_shop.y
-    assert food_shop in game.adjacent_entities(session)
-    game.act_trade(session, {
-        "action": "shop_buy", "item": "potion",
-        "npc_id": game.entity_target_id(city, food_shop),
-    })
-    assert session.player.inventory.count("potion") == before + 1
-
-
-
-def test_capital_residents_move_when_the_capital_level_is_active(monkeypatch):
-    import village_sim
-
-    game = server_module.GameServer(tick=0.01)
-    session = game.join("CapitalWalker", FakeWriter(), half_w=8, half_h=8)
-    city = server_module.entities.Level(
-        "Эстерхольм",
-        [[server_module.GRASS for _ in range(12)] for _ in range(12)],
-        region_id="capital",
-    )
-    resident = server_module.entities.Entity(
-        5, 5, "v", "Горожанин", 10, 1, kind="peaceful",
-    )
-    resident.profession = "resident"
-    resident.home_pos = (5, 5)
-    resident.work_pos = (9, 5)
-    resident.patrol_route = []
-    city.entities.append(resident)
-
-    session.view["current"] = city
-    session.player.x, session.player.y = (1, 1)
-    game.shared["day_phase"] = "day"
-    game.shared["day_tick"] = 60
-    game.shared["clock"] = 60
-    monkeypatch.setattr(village_sim, "MOVE_CHANCE", 2.0)
-
-    game.tick()
-
-    assert resident.schedule_target == (9, 5)
-    assert (resident.x, resident.y) != (5, 5)

@@ -26,8 +26,8 @@ VIEW_WORLD = 22
 VIEW_DUNGEON = 12
 RNG = random.Random()
 
-# Начальная локация новых персонажей: heartlands, capital, frostlands, desert или swamp.
-START_REGION = "capital"
+# Новые персонажи начинают в Родных землях.
+START_REGION = "heartlands"
 
 # Тайлы поверхности и подземелий. DIRT и FARMLAND — новые тайлы инструментов.
 (GRASS, TREE, ROCK, CAVE, WATER, HOUSE, DOOR, ROAD, FLOOR,
