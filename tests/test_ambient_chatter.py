@@ -52,9 +52,9 @@ def test_quarry_guide_has_quarry_specific_lines():
     )
     lines = _speaker_lines(brann, "quarry")
 
-    assert "Камень здесь крепкий. Хорошая порода." in lines
-    assert "В глубине ещё осталось железо. И кое-что поинтереснее." in lines
-    assert any("выработках" in line or "каменоломен" in line for line in lines)
+    assert "Камень здесь крепкий." in lines
+    assert "В глубине есть железо." in lines
+    assert "Старый штрек уходит вглубь." in lines
 
 
 @pytest.mark.parametrize(
@@ -64,7 +64,7 @@ def test_quarry_guide_has_quarry_specific_lines():
         ("enemy", "W", "Полярный волк", "Ауу-у!"),
         ("enemy", "g", "Гоблин", "Грк-ва!"),
         ("enemy", "G", "Король гоблинов", "Грк-ва!"),
-        ("enemy", "b", "Разбойник", "Эй, кошелёк, сам не отдашь — заберём!"),
+        ("enemy", "b", "Разбойник", "Эй, кошелёк, гони злато!"),
         ("enemy", "r", "Крыса", "Пи-и!"),
         ("animal", "m", "Кошка", "Мяу."),
         ("animal", "j", "Собака", "Гав!"),
