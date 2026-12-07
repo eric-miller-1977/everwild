@@ -1289,11 +1289,13 @@ class PixelGame:
             sizes.append(font.get_linesize() if font is not None else fallback)
         return tuple(sizes)
 
-    def _hud_stack_layout(self, width, max_height=None, ping_w=0):
+    def _hud_stack_layout(
+        self, width, max_height=None, ping_w=0, compact_vertical=False,
+    ):
         """Return the coordinated event-feed and HUD layout."""
         return hud_stack_layout(
             *self._hud_line_sizes(), width, ping_w=ping_w,
-            max_height=max_height,
+            max_height=max_height, compact_vertical=compact_vertical,
         )
 
     def _hud_content_height(self, width, max_height=None):
@@ -1389,7 +1391,7 @@ class PixelGame:
                 surface.blit(meta_surface, meta_rect)
             bar_x = hp_label_rect.right + 8
             bar_right = meta_rect.left - 12 if meta else top_rect.right - 10
-            bar_width = max(20, bar_right - bar_x)
+            bar_width = min(260, max(20, bar_right - bar_x))
             hp_bar = pygame.Rect(
                 bar_x, top_rect.y + 17, bar_width, 9,
             )
@@ -1516,7 +1518,7 @@ class PixelGame:
         # Lower HUD: an objective area and a separate control legend.
         bottom_w = geo["bottom_w"]
         bottom_x = geo["bottom_x"]
-        bottom_y = h - HUD_BOTTOM_MARGIN - bottom_h
+        bottom_y = h - bottom_margin - bottom_h
         bottom_rect = pygame.Rect(bottom_x, bottom_y, bottom_w, bottom_h)
         self._draw_hud_card(surface, bottom_rect)
 
