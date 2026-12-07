@@ -419,7 +419,7 @@ def _place_gate_guards(level, gate):
             (x, y)
             for y in range(max(1, ty - 3), min(len(level.grid) - 1, ty + 4))
             for x in range(max(1, tx - 3), min(len(level.grid[0]) - 1, tx + 4))
-            if level.grid[y][x] in WALKABLE and (x, y) not in occupied
+            if level.grid[y][x] == ROAD and (x, y) not in occupied
         ]
         if not candidates:
             continue
@@ -435,7 +435,7 @@ def _place_gate_guards(level, gate):
             )
             if 1 <= cell[0] < len(level.grid[0]) - 1
             and 1 <= cell[1] < len(level.grid) - 1
-            and level.grid[cell[1]][cell[0]] in WALKABLE
+            and level.grid[cell[1]][cell[0]] == ROAD
             and (cell == (x, y) or cell not in occupied)
         ]
         guard.patrol_route = patrol[:4] or [(x, y)]

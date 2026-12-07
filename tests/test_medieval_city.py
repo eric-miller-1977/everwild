@@ -6,7 +6,7 @@ GAME_DIR = Path(__file__).resolve().parents[1] / "server" / "game"
 sys.path.insert(0, str(GAME_DIR))
 
 from config import (  # noqa: E402
-    DOOR, FARMLAND, FENCE, FENCE_GATE, GRASS, HOUSE, RNG, ROAD, REGION_GATE,
+    DIRT, DOOR, FARMLAND, FENCE, FENCE_GATE, GRASS, HOUSE, RNG, ROAD, REGION_GATE,
     WALKABLE, WATER, WORLD_H, WORLD_W,
 )
 from mechanics import reachable_from  # noqa: E402
@@ -166,3 +166,29 @@ def test_city_has_landmarks_and_a_river_bridge():
     assert {
         building.get("object_id") for building in city.city_buildings
     } >= {"guild_merchants", "guild_craftsmen", "guild_scribes"}
+
+
+
+def test_medieval_anchors_remain_reachable_across_seeds():
+    gate_x, gate_y = REGIONS["capital"]["gate"]
+    for seed in (20261228, 20261230):
+        city = _city(seed)
+        churches = [
+            building for building in city.city_buildings
+            if building.get("object_id") == "church"
+        ]
+        assert len(churches) == 1
+        door_x, door_y = churches[0]["door"]
+        reachable = reachable_from(city.grid, city.player_start)
+        assert (door_x, door_y + 1) in reachable
+        assert city.grid[gate_y][gate_x] == REGION_GATE
+        assert (gate_x - 1, gate_y) in reachable
+        gate_guards = [
+            entity for entity in city.entities
+            if entity.hp > 0
+            and entity.profession == "city_gate_guard"
+            and abs(entity.x - gate_x) <= 8
+            and abs(entity.y - gate_y) <= 5
+        ]
+        assert len(gate_guards) >= 2
+        assert all(city.grid[entity.y][entity.x] == ROAD for entity in gate_guards)

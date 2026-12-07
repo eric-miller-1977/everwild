@@ -159,14 +159,14 @@ def test_capital_is_a_dense_city_with_specialist_npcs():
     house_cells = sum(tile == HOUSE for row in city.grid for tile in row)
     grass_cells = sum(tile == GRASS for row in city.grid for tile in row)
 
-    # Local carriageways are three tiles wide, with walkable dirt shoulders.
-    # The central distributor remains five tiles wide for visual hierarchy.
+    # Secondary carriageways are two tiles wide; the avenue is three.
+    # Dirt shoulders separate both road classes from courtyard plots.
     assert [
         city.grid[y][10] for y in range(33, 40)
-    ] == [DIRT, DIRT, ROAD, ROAD, ROAD, DIRT, DIRT]
+    ] == [GRASS, DIRT, DIRT, ROAD, ROAD, DIRT, DIRT]
     assert [
         city.grid[y][10] for y in range(121, 128)
-    ] == [DIRT, ROAD, ROAD, ROAD, ROAD, ROAD, DIRT]
+    ] == [DIRT, DIRT, ROAD, ROAD, ROAD, DIRT, DIRT]
     tree_cells = sum(tile == TREE for row in city.grid for tile in row)
     assert house_cells > 1000
     assert grass_cells > 5000
