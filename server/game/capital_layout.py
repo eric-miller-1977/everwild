@@ -89,7 +89,7 @@ class MarketStallSpec:
         return frozenset({Cell(self.bounds.left + 1, self.bounds.bottom)})
 
 
-CORE_ORIGIN = Cell(160, 90)
+CORE_ORIGIN = Cell(148, 90)
 CORE_SIZE = 60
 CORE_BUILDING_CLEARANCE = 3
 AVENUE_CENTER = CORE_SIZE // 2
