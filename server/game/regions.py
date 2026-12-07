@@ -723,7 +723,9 @@ def _make_city_terrain(building_records=None):
     sidewalk_cells = set()
     for center in street_lines:
         road_offsets = (-1, 0, 1) if center == 124 else (0, 1)
-        shoulder_offsets = (-3, -2, 2, 3)
+        shoulder_offsets = (
+            (-3, -2, 2, 3) if center == 124 else (-2, -1, 2, 3)
+        )
         for offset in (*road_offsets, *shoulder_offsets):
             target = road_cells if offset in road_offsets else sidewalk_cells
             for x in range(1, WORLD_W - 1):
