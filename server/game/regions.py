@@ -647,46 +647,68 @@ def _in_gate_approach(x, y):
     return x >= WORLD_W - 9 and abs(y - gate_y) <= 2
 
 
-def _rear_lane_cells(bounds, gateway_side):
-    """Trace the service lane that links a block's gateway to its courtyard."""
+def _winding_lane(grid, bounds, start, end, blocked):
+    """Trace a crooked one-cell lane between two points inside a block.
+
+    Medieval service lanes rarely ran straight: they drifted behind plots,
+    dodged a well and bent around a shed. The walker keeps moving toward the
+    target but is allowed to sidestep, which gives a stepped, hand-drawn
+    looking alley instead of a ruled line.
+    """
     x0, y0, x1, y1 = bounds
-    centre_x = (x0 + x1) // 2
-    centre_y = (y0 + y1) // 2
-    inner_left, inner_top = x0 + 1, y0 + 1
-    inner_right, inner_bottom = x1 - 1, y1 - 1
-    if gateway_side == "north":
-        lane = [(centre_x, y) for y in range(inner_top, centre_y + 1)]
-        lane += [(x, centre_y) for x in range(inner_left + 1, inner_right)]
-    elif gateway_side == "south":
-        lane = [(centre_x, y) for y in range(inner_bottom, centre_y - 1, -1)]
-        lane += [(x, centre_y) for x in range(inner_left + 1, inner_right)]
-    elif gateway_side == "west":
-        lane = [(x, centre_y) for x in range(inner_left, centre_x + 1)]
-        lane += [(centre_x, y) for y in range(inner_top + 1, inner_bottom)]
-    else:
-        lane = [(x, centre_y) for x in range(inner_right, centre_x - 1, -1)]
-        lane += [(centre_x, y) for y in range(inner_top + 1, inner_bottom)]
-    return lane
+    x, y = start
+    path = [start]
+    seen = {start}
+    guard = 0
+    while (x, y) != end and guard < 400:
+        guard += 1
+        steps = []
+        dx = (end[0] > x) - (end[0] < x)
+        dy = (end[1] > y) - (end[1] < y)
+        if dx:
+            steps.append((dx, 0))
+        if dy:
+            steps.append((0, dy))
+        if RNG.random() < 0.22:
+            steps.append((0, 1) if RNG.random() < 0.5 else (0, -1))
+        RNG.shuffle(steps)
+        for ox, oy in steps:
+            nx, ny = x + ox, y + oy
+            if not (x0 + 1 <= nx <= x1 - 1 and y0 + 1 <= ny <= y1 - 1):
+                continue
+            if (nx, ny) in seen or (nx, ny) in blocked:
+                continue
+            if grid[ny][nx] not in (GRASS, DIRT):
+                continue
+            x, y = nx, ny
+            path.append((x, y))
+            seen.add((x, y))
+            break
+        else:
+            return []
+    return path if (x, y) == end else []
 
 
 def _pack_city_block(grid, bounds, building_records, district, block_id,
                      gateway_side):
-    """Line a block with burgage plots and keep a working court inside.
+    """Lay out an irregular block of burgage plots around crooked lanes.
 
-    Medieval blocks were built up along the street: narrow houses stood
-    shoulder to shoulder on the frontage, and everything behind them was a
-    back court with gardens, sheds and a service lane. The ring of houses
-    here replaces the scattered villas-in-a-lawn the district used to have.
+    Real medieval blocks were not rings of identical terraces. Plots met the
+    street at slightly different depths, corner houses closed the ends of a
+    row, and service lanes bent through the yard. This packs the block the
+    same way: ragged frontage depths, corner houses that turn the corner,
+    a crooked lane from the street gateway and often a second ginnel.
     """
     x0, y0, x1, y1 = bounds
     occupied = set()
     facades = []
 
-    depth_lat = RNG.randint(FACADE_MIN_DEPTH, FACADE_MAX_DEPTH)
-    depth_lon = RNG.randint(FACADE_MIN_DEPTH, FACADE_MAX_DEPTH)
+    # Each side sets its wall back a little differently, so facades across a
+    # street never line up into one long ruled edge.
+    setback = {side: RNG.choice((2, 2, 2, 3, 3)) for side in GATEWAY_SIDES}
 
     def fits(x, y, width, height):
-        if x < x0 + 2 or y < y0 + 2 or x + width > x1 - 1 or y + height > y1 - 1:
+        if x < x0 + 1 or y < y0 + 1 or x + width > x1 or y + height > y1:
             return False
         if any(
             _in_gate_approach(px, py)
@@ -700,8 +722,8 @@ def _pack_city_block(grid, bounds, building_records, district, block_id,
                     return False
         return True
 
-    def place(x, y, width, height, side, index):
-        kind = _facade_kind(district, index)
+    def place(x, y, width, height, side):
+        kind = _facade_kind(district, len(facades))
         record = _city_building(
             grid, x, y, width, height, side,
             building_records=building_records, building_type=kind,
@@ -719,87 +741,152 @@ def _pack_city_block(grid, bounds, building_records, district, block_id,
         facades.append(record)
         return record
 
-    def house_row(side, start, end, depth):
-        cursor = start
-        index = 0
-        while cursor + FACADE_MIN_WIDTH <= end + 1:
-            room = end + 1 - cursor
-            width = RNG.randint(
-                FACADE_MIN_WIDTH, min(FACADE_MAX_WIDTH, room),
-            )
-            # Medieval frontages were added piecemeal. Vary each plot's depth
-            # and allow an occasional one-cell setback instead of aligning
-            # every facade to a ruler-straight line.
-            facade_depth = max(
-                FACADE_MIN_DEPTH,
-                min(FACADE_MAX_DEPTH, depth + RNG.choice((-2, -1, 0, 1, 2))),
-            )
-            setback = 1 if RNG.random() < 0.22 else 0
-            if side == "north":
-                x, y, w, h = cursor, y0 + 2 + setback, width, facade_depth
-            elif side == "south":
-                x, y, w, h = (
-                    cursor, y1 - 1 - facade_depth - setback,
-                    width, facade_depth,
-                )
-            elif side == "west":
-                x, y, w, h = x0 + 2 + setback, cursor, facade_depth, width
+    def corner_house(vertical_side, horizontal_side):
+        """Close a block corner so the terraces wrap around instead of stopping."""
+        width = RNG.choice((5, 5, 6, 6, 7, 7, 8, 9))
+        height = RNG.choice((6, 7, 7, 8, 8, 9, 10))
+        if horizontal_side == "west":
+            x = x0 + setback["west"]
+        else:
+            x = x1 - setback["east"] - width + 1
+        if vertical_side == "north":
+            y = y0 + setback["north"]
+        else:
+            y = y1 - setback["south"] - height + 1
+        door_side = RNG.choice((vertical_side, horizontal_side))
+        if fits(x, y, width, height):
+            place(x, y, width, height, door_side)
+
+    for vertical_side, horizontal_side in (
+        ("north", "west"), ("north", "east"),
+        ("south", "east"), ("south", "west"),
+    ):
+        if RNG.random() < 0.82:
+            corner_house(vertical_side, horizontal_side)
+
+    # The gateway keeps a two-cell opening onto the street; its position drifts
+    # between blocks so lanes never line up across the city.
+    horizontal = gateway_side in ("north", "south")
+    if horizontal:
+        low, high = x0 + 2, x1 - 2 - (COURT_GATEWAY_WIDTH - 1)
+    else:
+        low, high = y0 + 2, y1 - 2 - (COURT_GATEWAY_WIDTH - 1)
+    gaps = list(range(low, max(low, high) + 1))
+    RNG.shuffle(gaps)
+    gateway = gaps[0] if gaps else (low + high) // 2
+
+    def gap_cells(start):
+        if not horizontal:
+            edge_x = x0 + 1 if gateway_side == "west" else x1 - 1
+            return [(edge_x, y) for y in range(start, start + COURT_GATEWAY_WIDTH)]
+        edge_y = y0 + 1 if gateway_side == "north" else y1 - 1
+        return [(x, edge_y) for x in range(start, start + COURT_GATEWAY_WIDTH)]
+
+    for candidate in gaps:
+        if all(cell not in occupied for cell in gap_cells(candidate)):
+            gateway = candidate
+            break
+
+    def gateway_blocks(side, start, end):
+        if side != gateway_side:
+            return False
+        return not (end < gateway or start >= gateway + COURT_GATEWAY_WIDTH)
+
+    def house_row(side, low, high):
+        cursor = low
+        while cursor + FACADE_MIN_WIDTH - 1 <= high:
+            room = high - cursor + 1
+            width = RNG.choice((5, 5, 6, 6, 6, 7, 7, 8, 9))
+            width = min(width, room)
+            if width < FACADE_MIN_WIDTH:
+                break
+            depth = RNG.choice((6, 7, 7, 8, 8, 9, 10, 11))
+            # A stray half-plot pushes a house one cell off the wall line.
+            push = RNG.choice((0, 0, 0, 1))
+            if side in ("north", "south"):
+                x = cursor
+                if side == "north":
+                    y = y0 + setback["north"] + push
+                else:
+                    y = y1 - setback["south"] - depth + 1 - push
+                w, h = width, depth
             else:
-                x, y, w, h = (
-                    x1 - 1 - facade_depth - setback, cursor,
-                    facade_depth, width,
-                )
-            if fits(x, y, w, h) and place(x, y, w, h, side, index):
-                index += 1
-            cursor += width
-            if RNG.random() < 0.12:
-                cursor += RNG.choice((1, 1, 2))
-        return index
-
-    # A two-cell gap in one frontage is the block's back lane; without it
-    # the courtyard would be sealed off from the street.
-    gateway_x = (x0 + x1) // 2
-    gateway_y = (y0 + y1) // 2
-    gateway = gateway_y if gateway_side in ("west", "east") else gateway_x
-
-    court_y0 = y0 + 2 + depth_lat
-    court_y1 = y1 - 2 - depth_lat
-    court_x0 = x0 + 2 + depth_lon
-    court_x1 = x1 - 2 - depth_lon
-
-    horizontal_spans = (
-        ((x0 + 2, gateway - 1), (gateway + COURT_GATEWAY_WIDTH, x1 - 2))
-        if gateway_side in ("north", "south")
-        else ((x0 + 2, x1 - 2),)
-    )
-    vertical_spans = (
-        ((court_y0, gateway - 1), (gateway + COURT_GATEWAY_WIDTH, court_y1))
-        if gateway_side in ("west", "east")
-        else ((court_y0, court_y1),)
-    )
+                y = cursor
+                if side == "west":
+                    x = x0 + setback["west"] + push
+                else:
+                    x = x1 - setback["east"] - depth + 1 - push
+                w, h = depth, width
+            if (side in ("north", "south") and gateway_blocks(side, x, x + w - 1)) or (
+                side in ("west", "east") and gateway_blocks(side, y, y + h - 1)
+            ):
+                cursor += 1
+                continue
+            if fits(x, y, w, h) and place(x, y, w, h, side):
+                cursor += width
+                if RNG.random() < 0.14:
+                    cursor += RNG.choice((1, 1, 2))
+            else:
+                cursor += 1
 
     for side in ("north", "south"):
-        spans = horizontal_spans if gateway_side == side else (
-            ((x0 + 2, x1 - 2),)
-        )
-        for start, end in spans:
-            house_row(side, start, end, depth_lat)
+        house_row(side, x0 + 1, x1 - 1)
     for side in ("west", "east"):
-        spans = vertical_spans if gateway_side == side else (
-            ((court_y0, court_y1),)
-        )
-        for start, end in spans:
-            house_row(side, start, end, depth_lon)
+        house_row(side, y0 + 1, y1 - 1)
 
-    # A rear lane leaves the gateway gap and runs into the courtyard. It is
-    # cut before the yard buildings so every shed and workshop can face it.
     lane_cells = set()
-    for x, y in _rear_lane_cells(bounds, gateway_side):
-        if (x, y) in occupied:
-            continue
-        if grid[y][x] in (GRASS, DIRT):
-            grid[y][x] = DIRT
+
+    def carve(start, end):
+        path = _winding_lane(grid, bounds, start, end, occupied)
+        if len(path) < 3:
+            return []
+        for x, y in path:
+            if grid[y][x] == GRASS:
+                grid[y][x] = DIRT
             lane_cells.add((x, y))
+        return path
+
+    entrance = (
+        (gateway, y0 + 1) if gateway_side == "north"
+        else (gateway, y1 - 1) if gateway_side == "south"
+        else (x0 + 1, gateway) if gateway_side == "west"
+        else (x1 - 1, gateway)
+    )
+    target = (
+        RNG.randint(x0 + 3, max(x0 + 3, x1 - 3)),
+        RNG.randint(y0 + 3, max(y0 + 3, y1 - 3)),
+    )
+    if grid[entrance[1]][entrance[0]] == GRASS:
+        carve(entrance, target)
+
+    # Bigger blocks are also cut by a through-lane linking two streets, so the
+    # yard reads as two uneven parcels instead of one sealed block.
+    if (x1 - x0) >= 30 and (y1 - y0) >= 30 and RNG.random() < 0.7:
+        def edge_entrance(side):
+            if side == "north":
+                return (RNG.randint(x0 + 3, max(x0 + 3, x1 - 3)), y0 + 1)
+            if side == "south":
+                return (RNG.randint(x0 + 3, max(x0 + 3, x1 - 3)), y1 - 1)
+            if side == "west":
+                return (x0 + 1, RNG.randint(y0 + 3, max(y0 + 3, y1 - 3)))
+            return (x1 - 1, RNG.randint(y0 + 3, max(y0 + 3, y1 - 3)))
+
+        others = [side for side in GATEWAY_SIDES if side != gateway_side]
+        RNG.shuffle(others)
+        for _ in range(8):
+            enter = edge_entrance(others[0])
+            leave = edge_entrance(others[1])
+            if grid[enter[1]][enter[0]] != GRASS:
+                continue
+            if grid[leave[1]][leave[0]] != GRASS:
+                continue
+            bend = (
+                RNG.randint(x0 + 5, max(x0 + 5, x1 - 5)),
+                RNG.randint(y0 + 5, max(y0 + 5, y1 - 5)),
+            )
+            first = carve(enter, bend)
+            if first and carve(first[-1], leave):
+                break
 
     def door_step(x, y, width, height, side):
         if side == "north":
@@ -810,39 +897,36 @@ def _pack_city_block(grid, bounds, building_records, district, block_id,
             return (x - 1, y + height // 2)
         return (x + width, y + height // 2)
 
-    # Back-court workshops open onto that lane, so the yard works as a yard.
-    court_width = court_x1 - court_x0 + 1
-    court_height = court_y1 - court_y0 + 1
-    if court_width >= 6 and court_height >= 7:
-        wanted = 2 if court_width >= 14 and court_height >= 14 else 1
-        made = 0
-        rows = sorted(
-            range(court_y0, court_y1 - 4),
-            key=lambda row: (row * 37 + gateway) % 101,
+    # Back-court workshops open onto a lane, so the yard works as a yard.
+    wanted = 2 if (x1 - x0) >= 30 and (y1 - y0) >= 30 else 1
+    made = 0
+    rows = sorted(
+        range(y0 + 2, y1 - 6),
+        key=lambda row: (row * 37 + gateway) % 101,
+    )
+    for y in rows:
+        if made >= wanted:
+            break
+        columns = sorted(
+            range(x0 + 2, x1 - 5),
+            key=lambda col: (col * 53 + gateway) % 97,
         )
-        for y in rows:
-            columns = sorted(
-                range(court_x0, court_x1 - 3),
-                key=lambda col: (col * 53 + gateway) % 97,
-            )
-            for x in columns:
-                if made >= wanted:
-                    break
-                if not fits(x, y, 5, 6):
-                    continue
-                side = next(
-                    (
-                        candidate for candidate in GATEWAY_SIDES
-                        if door_step(x, y, 5, 6, candidate) in lane_cells
-                    ),
-                    None,
-                )
-                if side is None:
-                    continue
-                if place(x, y, 5, 6, side, made):
-                    made += 1
+        for x in columns:
             if made >= wanted:
                 break
+            if not fits(x, y, 5, 6):
+                continue
+            side = next(
+                (
+                    candidate for candidate in GATEWAY_SIDES
+                    if door_step(x, y, 5, 6, candidate) in lane_cells
+                ),
+                None,
+            )
+            if side is None:
+                continue
+            if place(x, y, 5, 6, side):
+                made += 1
 
     return facades, lane_cells
 
@@ -894,7 +978,7 @@ def _craft_back_court(grid, bounds, buildings, lane_cells):
         ):
             continue
         plots.append(area)
-        if len(plots) >= 5:
+        if len(plots) >= 8:
             break
 
     for plot in plots:
@@ -953,6 +1037,24 @@ def _craft_back_court(grid, bounds, buildings, lane_cells):
         if len(trees) >= 12:
             break
 
+    # Some yards were trampled hard-standing rather than lawn: a well, a
+    # stack of firewood, carts waiting to be loaded. Patch a few of them so
+    # neighbouring blocks do not all read as the same green carpet.
+    if RNG.random() < 0.45:
+        pockets = [
+            (x, y)
+            for y in range(inner_top + 1, inner_bottom)
+            for x in range(inner_left + 1, inner_right)
+            if open_cell(x, y)
+            and not any(
+                (x + dx, y + dy) in lane_cells
+                for dx in (-1, 0, 1) for dy in (-1, 0, 1)
+            )
+        ]
+        RNG.shuffle(pockets)
+        for px, py in pockets[:RNG.randint(6, 16)]:
+            grid[py][px] = DIRT
+
 
 def _inside_core(x, y):
     """True inside the authored capital core, which overpaints the blocks."""
@@ -962,7 +1064,7 @@ def _inside_core(x, y):
     )
 
 
-def _shape_city_block(grid, bounds, buildings, district):
+def _shape_city_block(grid, bounds, buildings, district, lanes=()):
     """Shape a block as a planted courtyard with legible door-to-street paths.
 
     Ground is deliberately calm and deterministic: grass is the dominant
@@ -977,6 +1079,7 @@ def _shape_city_block(grid, bounds, buildings, district):
         for y in range(building["y"], building["y"] + building["height"])
         for x in range(building["x"], building["x"] + building["width"])
     }
+    lane_cells = set(lanes)
 
     # Keep a continuous paved perimeter. The inside is a coherent green court,
     # not a random mix of grass and dirt.
@@ -986,17 +1089,10 @@ def _shape_city_block(grid, bounds, buildings, district):
                 continue
             if x in (x0, x1) or y in (y0, y1):
                 grid[y][x] = ROAD
+            elif (x, y) in lane_cells:
+                grid[y][x] = DIRT
             else:
                 grid[y][x] = GRASS
-
-    # A modest shared hard-standing gives each block a visible centre.
-    court_cx = (x0 + x1) // 2
-    court_cy = (y0 + y1) // 2
-    for y in range(court_cy - 1, court_cy + 2):
-        for x in range(court_cx - 2, court_cx + 3):
-            if (x0 < x < x1 and y0 < y < y1
-                    and (x, y) not in building_cells):
-                grid[y][x] = DIRT
 
     street_paths = set()
     for building in buildings:
@@ -1270,7 +1366,7 @@ def _make_city_terrain(building_records=None):
 
             block_buildings = building_records[first_building_index:]
             _shape_city_block(
-                grid, (x0, y0, x1, y1), block_buildings, district,
+                grid, (x0, y0, x1, y1), block_buildings, district, lane_cells,
             )
             _craft_back_court(
                 grid, (x0, y0, x1, y1), block_buildings, lane_cells,
