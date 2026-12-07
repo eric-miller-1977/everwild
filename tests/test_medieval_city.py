@@ -293,3 +293,89 @@ def test_crowded_blocks_keep_the_population_and_gate_clear():
     for y in range(gate_y - 2, gate_y + 3):
         for x in range(WORLD_W - 9, WORLD_W - 1):
             assert city.grid[y][x] != HOUSE
+
+
+def test_secondary_carriageways_have_gentle_bends_but_main_avenue_stays_straight():
+    city = _city()
+    grid = city.grid
+
+    # The northern secondary street shifts one tile between its junctions.
+    assert grid[37][44] == ROAD
+    assert grid[38][44] == ROAD
+    # The bend returns to the original alignment before the next junction.
+    assert grid[80][60] == ROAD
+    assert grid[81][60] == ROAD
+    # The principal north-south avenue remains a straight three-tile route.
+    assert all(
+        grid[y][x] == ROAD
+        for y in range(80, 201)
+        for x in (123, 124, 125)
+    )
+
+def _road_surface_component(grid, start):
+    """Return the ROAD/DIRT component reachable from a known connected street."""
+    from collections import deque
+
+    width, height = len(grid[0]), len(grid)
+    seen = {start}
+    queue = deque([start])
+    while queue:
+        x, y = queue.popleft()
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nx, ny = x + dx, y + dy
+            cell = (nx, ny)
+            if (
+                0 <= nx < width and 0 <= ny < height
+                and cell not in seen and grid[ny][nx] in (ROAD, DIRT)
+            ):
+                seen.add(cell)
+                queue.append(cell)
+    return seen
+
+
+def test_every_building_street_path_connects_to_the_main_road_network():
+    for seed in (20261227, 20261228, 20261230):
+        city = _city(seed)
+        connected = _road_surface_component(city.grid, city.player_start)
+        assert (WORLD_W - 2, WORLD_H // 2) in connected
+        buildings = [
+            building for building in city.city_buildings
+            if building.get("street_path")
+        ]
+        assert len(buildings) >= 80
+        for building in buildings:
+            path = building["street_path"]
+            assert all(
+                city.grid[y][x] in (ROAD, DIRT) and (x, y) in connected
+                for x, y in path
+            ), f"disconnected street path for building {building['id']}"
+
+
+def test_residential_frontages_have_irregular_depths_and_setbacks():
+    city = _city()
+    grouped = {}
+    setback_values = set()
+    for building in city.city_buildings:
+        if building.get("block_id") is None:
+            continue
+        x0, y0, x1, y1 = building["block_bounds"]
+        side = building["door_side"]
+        if side in ("north", "south"):
+            depth = building["height"]
+        else:
+            depth = building["width"]
+        grouped.setdefault((building["block_id"], side), set()).add(depth)
+
+        if side == "north":
+            setback_values.add(building["y"] - (y0 + 2))
+        elif side == "south":
+            setback_values.add(y1 - (building["y"] + building["height"] - 1) - 2)
+        elif side == "west":
+            setback_values.add(building["x"] - (x0 + 2))
+        else:
+            setback_values.add(x1 - (building["x"] + building["width"] - 1) - 2)
+
+    assert any(len(depths) > 1 for depths in grouped.values())
+    assert 0 in setback_values
+    assert 1 in setback_values
+
