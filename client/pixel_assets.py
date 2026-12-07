@@ -1785,3 +1785,50 @@ def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surfac
         image.fill((0, 0, 0, 0), (0, 10, 16, 6))
         image.blit(lower_body, (1, 10))
     return image
+
+_CHATTER_BG = (24, 20, 18, 214)
+_CHATTER_BORDER = (196, 176, 138)
+_CHATTER_TEXT = (243, 232, 207)
+CHATTER_MAX_CHARS = 28
+
+
+def draw_chatter_bubble(surface, font, text, center_x, bottom_y, clip_rect=None):
+    """Draw a small speech bubble above a citizen and return its rect.
+
+    The bubble is deliberately tiny: the map is busy, and a single short line
+    reads better than a paragraph.  Long lines are truncated instead of
+    overflowing the viewport.
+    """
+    if font is None:
+        return None
+    text = str(text or "").strip()
+    if not text:
+        return None
+    if len(text) > CHATTER_MAX_CHARS:
+        text = text[:CHATTER_MAX_CHARS - 1].rstrip() + "…"
+    label = font.render(text, True, _CHATTER_TEXT)
+    if clip_rect is not None:
+        # A narrow viewport must never clip a line into unreadable fragments.
+        while label.get_width() + 10 > clip_rect.width and len(text) > 4:
+            text = text[:-2]
+            label = font.render(text.rstrip() + "…", True, _CHATTER_TEXT)
+    width, height = label.get_width() + 10, label.get_height() + 6
+    bubble = pygame.Surface((width, height), pygame.SRCALPHA)
+    pygame.draw.rect(bubble, _CHATTER_BG, bubble.get_rect(), border_radius=5)
+    pygame.draw.rect(
+        bubble, _CHATTER_BORDER, bubble.get_rect(), 1, border_radius=5,
+    )
+    bubble.blit(label, (5, 3))
+
+    x = int(center_x) - width // 2
+    y = int(bottom_y) - height
+    if clip_rect is not None:
+        # Slide the bubble back inside the map viewport instead of clipping it.
+        if x < clip_rect.left:
+            x = clip_rect.left
+        if x + width > clip_rect.right:
+            x = clip_rect.right - width
+        if y < clip_rect.top:
+            y = clip_rect.top
+    surface.blit(bubble, (x, y))
+    return pygame.Rect(x, y, width, height)

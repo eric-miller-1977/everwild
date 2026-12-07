@@ -397,6 +397,7 @@ class GameServer:
             'profession_name': getattr(e, 'profession_name', None),
             'shop_category': getattr(e, 'shop_category', None),
             'current_task': getattr(e, 'current_task', None),
+            'chatter': getattr(e, 'chatter', None),
             'elder': bool(getattr(e, 'elder', False)),
             'angry': bool(getattr(e, 'angry', False)),
             'owner': getattr(e, 'owner', None),

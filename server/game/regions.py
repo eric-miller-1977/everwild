@@ -12,6 +12,7 @@ from capital_layout import (
     CORE_ORIGIN, CORE_ROAD_CELLS, CORE_SIZE, MARKET_STALLS, PLAZA_NPC_CELLS,
     build_capital_core,
 )
+from city_life import prepare_city_life
 from medieval_city import (
     TEMPLE_ROOM_LAYOUTS, add_block_alleys, add_church, add_gatehouse,
     add_kitchen_gardens, add_wall_towers, place_medieval_props,
@@ -1545,6 +1546,8 @@ def generate_region(region_id):
             )
         _populate_city(level)
         _populate_city_outdoor_furniture(level)
+        # Give citizens a daily round of places so the streets have a rhythm.
+        prepare_city_life(level)
     else:
         _populate(level, region_id)
     return level
