@@ -14,7 +14,7 @@ os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 pygame = pytest.importorskip("pygame")
 
 from pixel_client import (  # noqa: E402
-    HUD_BG, HUD_CONTENT_X, HUD_LOG_LINES, HUD_LOG_PAD, HUD_MAP_GAP,
+    HUD_BG, HUD_BLOCK_GAP, HUD_CONTENT_X, HUD_LOG_LINES, HUD_LOG_PAD, HUD_MAP_GAP,
     HUD_MAP_TOP, HUD_PAD, TILE_SIZE, PixelGame, fit_text, hud_layout,
     hud_stack_layout,
 )
