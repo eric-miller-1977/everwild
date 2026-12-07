@@ -7,6 +7,7 @@ from dungeon import generate_dungeon
 from entities import Player
 from leveling import gain_xp
 from husbandry import advance_livestock
+from ambient_chatter import update_ambient_chatter
 from mechanics import (angle_of, bfs_path, bfs_step, entity_at, has_los, hit, in_reach,
                        melee_cells, melee_target, ray_path, ring_cells, walkable)
 from worldgen import generate_world
@@ -415,6 +416,7 @@ def monsters_turn(state):
         return
     occupied = {(e.x, e.y) for e in lvl.entities}
     tick = state.get('clock', state.get('combat_turn', 0))
+    update_ambient_chatter(lvl, (player,), tick, RNG)
     for m in list(lvl.entities):
         if m.hp <= 0 or m.kind in ('chest', 'livestock'):
             continue
@@ -918,6 +920,7 @@ def world_tick(state):
     occupied = VersionedSet((e.x, e.y) for e in lvl.entities)
     occupied.add((player.x, player.y))
     tick = state['clock']
+    update_ambient_chatter(lvl, (player,), tick, RNG)
     _share_wildlife_alarm(lvl.entities, (player,), grid, tick)
     path_budget = PathfindingBudget(
         bfs_step, max_requests=max(16, min(64, 8 + len(lvl.entities) // 8)),

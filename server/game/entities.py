@@ -20,6 +20,11 @@ class Entity:
         self.concealed = False
         self.shop_category = None
 
+        # World-wide ambient speech; the server controls both cooldowns and expiry.
+        self.chatter = None
+        self.chatter_until_tick = 0
+        self.chatter_next_tick = 0
+
         # State used by Esterholm's domestic cats. Defaults live on every
         # entity so snapshots and rejected interactions remain safe for
         # ordinary wildlife and test-created entities too.
