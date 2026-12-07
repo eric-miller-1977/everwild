@@ -802,7 +802,7 @@ def _make_city_terrain(building_records=None):
             # Keep it centered between the four corner lots and away from
             # the authored core's clearance buffer.
             if row in (1, 4) and 1 <= column <= 4:
-                slots.append((x0 + 14, y0 + 14, "south"))
+                slots.append((x0 + 13, y0 + 14, "south"))
             first_building_index = len(building_records)
             for slot_index, (bx, by, facing) in enumerate(RNG.sample(slots, len(slots))):
                 if district == "poor":
