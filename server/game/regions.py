@@ -236,6 +236,41 @@ def _add_interior_rooms(grid, building, entry):
                 "access": (guest_door_x, divider_y + 1),
             },
         ]
+    elif building["door_side"] in ("north", "south") and width == 5 and make_two:
+        # Very narrow five-cell houses use a front/back split. A lateral
+        # internal doorway keeps it at least three steps from the street door
+        # without placing a wall directly in the entrance cell.
+        divider_y = y + height // 2
+        internal_door_x = x + 1
+        paint_partition(
+            "horizontal", divider_y, x1, x2, internal_door_x,
+        )
+        if building["door_side"] == "north":
+            rooms = [
+                {
+                    "id": 0, "name": "Передняя комната",
+                    "bounds": (x1, y1, x2, divider_y - 1),
+                    "access": entry,
+                },
+                {
+                    "id": 1, "name": "Задняя комната",
+                    "bounds": (x1, divider_y + 1, x2, y2),
+                    "access": (internal_door_x, divider_y + 1),
+                },
+            ]
+        else:
+            rooms = [
+                {
+                    "id": 0, "name": "Передняя комната",
+                    "bounds": (x1, divider_y + 1, x2, y2),
+                    "access": entry,
+                },
+                {
+                    "id": 1, "name": "Задняя комната",
+                    "bounds": (x1, y1, x2, divider_y - 1),
+                    "access": (internal_door_x, divider_y - 1),
+                },
+            ]
     elif building["door_side"] in ("north", "south"):
         # Bias the partition one tile off the exterior door's centerline.
         # The offset creates a small foyer turn before the first room.
