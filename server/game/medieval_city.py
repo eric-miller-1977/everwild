@@ -333,41 +333,60 @@ def _add_river_bridge(level, used):
         buildings |= _cells(record)
         paths |= set(record.get("street_path", ()))
 
+    # Precompute exclusion halos once. Testing each candidate against every
+    # building/path cell made generation unnecessarily expensive.
+    building_halo = {
+        (x + dx, y + dy)
+        for x, y in buildings
+        for dx in (-1, 0, 1)
+        for dy in (-1, 0, 1)
+    }
+    path_halo = {
+        (x + dx, y + dy)
+        for x, y in paths
+        for dx in (-1, 0, 1)
+        for dy in (-1, 0, 1)
+    }
     offsets = (0, 0, 0, 1, 1, 1, 0, 0, 0)
-    candidates = []
+    found = None
+
+    # Prefer a southern yard; fall back to the rest of the city if necessary.
     for orientation in ("vertical", "horizontal"):
-        for y in range(8, height - 17):
+        for y in range(150, height - 17):
             for x in range(8, width - 17):
                 if orientation == "vertical":
                     path = [(x + delta, y + index) for index, delta in enumerate(offsets)]
-                    banks = [(px + 1, py) for px, py in path] + [(px - 1, py) for px, py in path]
+                    banks = (
+                        [(px + 1, py) for px, py in path]
+                        + [(px - 1, py) for px, py in path]
+                    )
                 else:
                     path = [(x + index, y + delta) for index, delta in enumerate(offsets)]
-                    banks = [(px, py + 1) for px, py in path] + [(px, py - 1) for px, py in path]
+                    banks = (
+                        [(px, py + 1) for px, py in path]
+                        + [(px, py - 1) for px, py in path]
+                    )
                 if any(
-                    grid[py][px] != GRASS or (px, py) in used
+                    grid[py][px] != GRASS
+                    or (px, py) in used
+                    or (px, py) in building_halo
+                    or (px, py) in path_halo
                     for px, py in path
                 ):
                     continue
-                blocked = False
-                for px, py in path:
-                    if any(
-                        max(abs(px - bx), abs(py - by)) <= 1
-                        for bx, by in buildings
-                    ) or any(
-                        max(abs(px - sx), abs(py - sy)) <= 1
-                        for sx, sy in paths
-                    ):
-                        blocked = True
-                        break
-                if not blocked:
-                    candidates.append((path, banks))
-        if candidates:
+                found = (path, banks)
+                break
+            if found:
+                break
+        if found:
             break
 
-    if not candidates:
+    if not found:
+        # A small green strip may be absent in unusually dense layouts.
+        # Do not damage a house or its path just to force a water feature.
         return False
-    path, banks = candidates[0]
+
+    path, banks = found
     middle = len(path) // 2
     bridge_x, bridge_y = path[middle]
     for index, (x, y) in enumerate(path):
@@ -377,7 +396,6 @@ def _add_river_bridge(level, used):
             grid[y][x] = DIRT
     _put(level, used, "bridge", bridge_x, bridge_y, "river", (ROAD,))
     return True
-
 
 def _place_gate_guards(level, gate):
     guards = [
