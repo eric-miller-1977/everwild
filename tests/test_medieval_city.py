@@ -1,0 +1,123 @@
+"""Regression tests for Esterholm's medieval character pass."""
+from pathlib import Path
+import sys
+
+GAME_DIR = Path(__file__).resolve().parents[1] / "server" / "game"
+sys.path.insert(0, str(GAME_DIR))
+
+from config import (  # noqa: E402
+    DOOR, FARMLAND, FENCE, FENCE_GATE, GRASS, HOUSE, RNG, ROAD, REGION_GATE,
+    WALKABLE, WORLD_H, WORLD_W,
+)
+from mechanics import reachable_from  # noqa: E402
+from regions import REGIONS, generate_region  # noqa: E402
+
+
+def _city(seed=20261227):
+    previous = RNG.getstate()
+    try:
+        RNG.seed(seed)
+        return generate_region("capital")
+    finally:
+        RNG.setstate(previous)
+
+
+def test_wall_has_corner_and_intermediate_towers():
+    grid = _city().grid
+    for x0 in (0, WORLD_W - 3):
+        for y0 in (0, WORLD_H - 3):
+            assert all(
+                grid[y][x] == HOUSE
+                for y in range(y0, y0 + 3) for x in range(x0, x0 + 3)
+            )
+    for centre in (58, 102, 146, 190):
+        assert grid[1][centre] == HOUSE and grid[2][centre] == HOUSE
+        assert grid[WORLD_H - 3][centre] == HOUSE
+        assert grid[centre][1] == HOUSE and grid[centre][2] == HOUSE
+        assert grid[centre][WORLD_W - 3] == HOUSE
+
+
+def test_gatehouse_flanks_an_open_five_wide_approach():
+    city = _city()
+    gate_x, gate_y = REGIONS["capital"]["gate"]
+    assert city.grid[gate_y][gate_x] == REGION_GATE
+    for y in range(gate_y - 2, gate_y + 3):
+        assert all(
+            city.grid[y][x] == ROAD for x in range(WORLD_W - 9, WORLD_W - 1)
+        )
+    for y in (*range(gate_y - 6, gate_y - 2), *range(gate_y + 3, gate_y + 7)):
+        assert all(
+            city.grid[y][x] == HOUSE for x in range(gate_x - 2, gate_x + 1)
+        )
+    assert (gate_x - 1, gate_y) in reachable_from(city.grid, city.player_start)
+
+
+def test_church_is_a_furnished_reachable_landmark():
+    city = _city()
+    churches = [
+        b for b in city.city_buildings if b.get("object_id") == "church"
+    ]
+    assert len(churches) == 1
+    church = churches[0]
+    door_x, door_y = church["door"]
+    assert city.grid[door_y][door_x] == DOOR
+    assert (door_x, door_y + 1) in reachable_from(city.grid, city.player_start)
+    furniture = [
+        item for item in city.city_furniture
+        if item["building_id"] == church["id"]
+    ]
+    assert sum(item["type"] == "bench" for item in furniture) >= 4
+    assert church["door"] not in {(i["x"], i["y"]) for i in furniture}
+    assert any(
+        item["type"] == "well" and item.get("medieval")
+        for item in city.city_furniture
+    )
+
+
+def test_kitchen_gardens_are_fenced_and_leave_paths_open():
+    city = _city()
+    grid = city.grid
+    assert sum(t == FENCE_GATE for row in grid for t in row) >= 8
+    assert sum(t == FARMLAND for row in grid for t in row) >= 40
+    assert sum(t == FENCE for row in grid for t in row) >= 80
+    for y in range(WORLD_H):
+        for x in range(WORLD_W):
+            if grid[y][x] == FENCE_GATE:
+                assert grid[y - 1][x] == FARMLAND
+    for building in city.city_buildings:
+        if building.get("block_id") is None:
+            continue
+        path = building.get("street_path", ())
+        assert all(grid[y][x] in WALKABLE for x, y in path)
+        assert grid[path[-1][1]][path[-1][0]] == ROAD
+
+
+def test_street_props_are_rule_based_and_never_block():
+    city = _city()
+    props = [i for i in city.city_furniture if i.get("medieval")]
+    lamps = [i for i in props if i["type"] == "lamp_post"]
+    assert len(lamps) >= 60
+    assert all(not item["blocking"] for item in props)
+    occupied = {(e.x, e.y) for e in city.entities if e.hp > 0}
+    assert not any((i["x"], i["y"]) in occupied for i in props)
+    assert len({(i["x"], i["y"]) for i in props}) == len(props)
+    # Lamps stand on the dirt shoulder beside a road, not on the carriageway.
+    assert all(
+        city.grid[i["y"]][i["x"]] != ROAD
+        for i in lamps if i["district"] == "street"
+    )
+    assert {i["type"] for i in props} >= {
+        "lamp_post", "well", "barrel", "cart", "woodpile", "notice_board",
+    }
+
+
+def test_medieval_pass_is_deterministic():
+    first, second = _city(20261230), _city(20261230)
+    assert first.grid == second.grid
+    assert [
+        (i["type"], i["x"], i["y"])
+        for i in first.city_furniture if i.get("medieval")
+    ] == [
+        (i["type"], i["x"], i["y"])
+        for i in second.city_furniture if i.get("medieval")
+    ]

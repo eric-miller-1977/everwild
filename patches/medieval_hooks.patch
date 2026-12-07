@@ -1,0 +1,44 @@
+--- a/server/game/regions.py
++++ b/server/game/regions.py
+@@ -11,6 +11,10 @@
+     BUILDINGS as CORE_BUILDINGS, CAPITAL_START, CORE_BUILDING_CLEARANCE,
+     CORE_ORIGIN, CORE_ROAD_CELLS, CORE_SIZE, MARKET_STALLS, PLAZA_NPC_CELLS,
+     build_capital_core,
++)
++from medieval_city import (
++    TEMPLE_ROOM_LAYOUTS, add_church, add_gatehouse, add_kitchen_gardens,
++    add_wall_towers, place_medieval_props,
+ )
+ 
+ 
+@@ -462,6 +466,7 @@
+              ("plant", True), ("rug", False)),
+         ),
+     }
++    layouts["temple"] = TEMPLE_ROOM_LAYOUTS
+     room_layouts = layouts.get(building["kind"], layouts["shop"])
+     furniture = []
+     protected = set(building.get("protected_cells", ()))
+@@ -916,6 +921,13 @@
+         grid[0][x] = grid[WORLD_H - 1][x] = HOUSE
+     for y in range(WORLD_H):
+         grid[y][0] = grid[y][WORLD_W - 1] = HOUSE
++
++    # Medieval character: towers, gatehouse, church, kitchen gardens.
++    gate = REGIONS["capital"]["gate"]
++    add_wall_towers(grid, gate)
++    add_gatehouse(grid, gate)
++    add_kitchen_gardens(grid, building_records)
++    add_church(grid, building_records, _city_building)
+     return grid
+ 
+ 
+@@ -1550,6 +1562,7 @@
+             )
+         _populate_city(level)
+         _populate_city_outdoor_furniture(level)
++        place_medieval_props(level, cfg["gate"])
+     else:
+         _populate(level, region_id)
+     return level
+\ No newline at end of file
