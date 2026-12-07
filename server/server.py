@@ -209,35 +209,6 @@ class GameServer:
             self.regions[region_id] = generate_region(region_id)
         return self.regions[region_id]
 
-    def _update_region_villagers(self, level, group):
-        """Run the shared resident simulation for an active capital level."""
-        if getattr(level, 'region_id', None) != 'capital':
-            return
-
-        active_sessions = [
-            session for session in group if session.player.hp > 0
-        ]
-        if not active_sessions:
-            return
-
-        region_state = dict(self.shared)
-        region_state.update({
-            'world': level,
-            'current': level,
-            'player': active_sessions[0].player,
-            'player_cells': {
-                (session.player.x, session.player.y)
-                for session in active_sessions
-            },
-            'dialogue_npc_ids': {
-                id(session.dialogue_npc)
-                for session in active_sessions
-                if (session.dialogue_id is not None
-                    and session.dialogue_npc is not None)
-            },
-        })
-        update_villagers(region_state)
-
     def _use_region_exit(self, s, position):
         """Transfer a player between connected surface regions."""
         destination = getattr(s.level, 'exits', {}).get(position)
@@ -666,10 +637,9 @@ class GameServer:
         elif s.player.hp <= 0:
             s.say('Сначала возродись, затем используй телепорт.')
         elif len(arguments) != 1:
-            s.say('Использование: :tp city|snow|swamp|sand|forest')
+            s.say('Использование: :tp snow|swamp|sand|forest')
         else:
             aliases = {
-                'city': 'capital',
                 'snow': 'frostlands',
                 'swamp': 'swamp',
                 'sand': 'desert',
@@ -678,7 +648,7 @@ class GameServer:
             alias = arguments[0].casefold()
             region_id = aliases.get(alias)
             if region_id is None:
-                s.say('Неизвестная локация. Используй: :tp city|snow|swamp|sand|forest')
+                s.say('Неизвестная локация. Используй: :tp snow|swamp|sand|forest')
             else:
                 self._teleport_region(s, region_id)
 
@@ -1494,13 +1464,6 @@ class GameServer:
             for session in list(self.sessions.values()):
                 levels.setdefault(id(session.level), (session.level, []))[1].append(session)
             for lvl, group in levels.values():
-                try:
-                    self._update_region_villagers(lvl, group)
-                except Exception:
-                    log.exception(
-                        'ошибка расписания жителей уровня %s',
-                        getattr(lvl, 'name', '?'),
-                    )
                 try:
                     self.step_level(lvl, group)
                 except Exception:
