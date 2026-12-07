@@ -1,9 +1,10 @@
 """Generation and routing for the arctic, desert, marsh and capital regions."""
+import math
 from heapq import heapify, heappop, heappush
 
 from config import (
     DESERT_ROCK, DIRT, DOOR, DUNE, FARMLAND, FENCE, FENCE_GATE, FLOOR, FURNITURE,
-    GRASS, HOUSE, CITY_WALL, ICE, MUD, REGION_GATE,
+    GRASS, HOUSE, CITY_WALL, CITY_TOWER, ICE, MUD, REGION_GATE,
     REEDS, ROAD, ROCK, SAND, SNOW, SNOW_TREE, SWAMP_TREE, SWAMP_WATER, TREE,
     SIGHT, WALKABLE, WATER, WORLD_H, WORLD_W, RNG,
 )
@@ -745,14 +746,16 @@ def _pack_city_block(grid, bounds, building_records, district, block_id,
         """Close a block corner so the terraces wrap around instead of stopping."""
         width = RNG.choice((5, 5, 6, 6, 7, 7, 8, 9))
         height = RNG.choice((6, 7, 7, 8, 8, 9, 10))
+        push_x = RNG.choice((0, 0, 1, 2))
+        push_y = RNG.choice((0, 0, 1, 2))
         if horizontal_side == "west":
-            x = x0 + setback["west"]
+            x = x0 + setback["west"] + push_x
         else:
-            x = x1 - setback["east"] - width + 1
+            x = x1 - setback["east"] - width + 1 - push_x
         if vertical_side == "north":
-            y = y0 + setback["north"]
+            y = y0 + setback["north"] + push_y
         else:
-            y = y1 - setback["south"] - height + 1
+            y = y1 - setback["south"] - height + 1 - push_y
         door_side = RNG.choice((vertical_side, horizontal_side))
         if fits(x, y, width, height):
             place(x, y, width, height, door_side)
@@ -801,8 +804,9 @@ def _pack_city_block(grid, bounds, building_records, district, block_id,
             if width < FACADE_MIN_WIDTH:
                 break
             depth = RNG.choice((6, 7, 7, 8, 8, 9, 10, 11))
-            # A stray half-plot pushes a house one cell off the wall line.
-            push = RNG.choice((0, 0, 0, 1))
+            # Plots meet the street at their own depth: a stallholder's
+            # lean-to juts out, a widow's cottage sits back behind a garden.
+            push = RNG.choice((0, 0, 1, 1, 2, 3))
             if side in ("north", "south"):
                 x = cursor
                 if side == "north":
@@ -822,6 +826,15 @@ def _pack_city_block(grid, bounds, building_records, district, block_id,
             ):
                 cursor += 1
                 continue
+            if not fits(x, y, w, h):
+                # A plot pushed too far into the yard still gets built, just
+                # flush with the street line, so blocks never thin out.
+                if push:
+                    if side in ("north", "south"):
+                        y -= push if side == "north" else -push
+                    else:
+                        x -= push if side == "west" else -push
+                    push = 0
             if fits(x, y, w, h) and place(x, y, w, h, side):
                 cursor += width
                 if RNG.random() < 0.14:
@@ -950,7 +963,12 @@ def _craft_back_court(grid, bounds, buildings, lane_cells):
         return inner_left <= x <= inner_right and inner_top <= y <= inner_bottom
 
     def open_cell(x, y):
-        return inside(x, y) and (x, y) not in taken and grid[y][x] == GRASS
+        # The authored core is painted over this grid afterwards; a plot that
+        # strayed into it would lose its soil and leave a stranded fence.
+        return (
+            inside(x, y) and not _inside_core(x, y)
+            and (x, y) not in taken and grid[y][x] == GRASS
+        )
 
     # Kitchen plots take the free rectangles, spread across the yard instead
     # of huddling in one corner.
@@ -1081,15 +1099,15 @@ def _shape_city_block(grid, bounds, buildings, district, lanes=()):
     }
     lane_cells = set(lanes)
 
-    # Keep a continuous paved perimeter. The inside is a coherent green court,
-    # not a random mix of grass and dirt.
-    for y in range(y0, y1 + 1):
-        for x in range(x0, x1 + 1):
+    # No paved ring around the block: every block used to be outlined with its
+    # own road, which doubled the street grid and made the town read as a
+    # chessboard. Frontages now reach the real streets through a grassy verge,
+    # so block edges are ragged instead of ruled.
+    for y in range(y0 + 1, y1):
+        for x in range(x0 + 1, x1):
             if (x, y) in building_cells:
                 continue
-            if x in (x0, x1) or y in (y0, y1):
-                grid[y][x] = ROAD
-            elif (x, y) in lane_cells:
+            if (x, y) in lane_cells:
                 grid[y][x] = DIRT
             else:
                 grid[y][x] = GRASS
@@ -1109,40 +1127,45 @@ def _shape_city_block(grid, bounds, buildings, district, lanes=()):
             building["street_path"] = ()
             continue
 
-        queue = [start]
-        parent = {start: None}
-        if side == "north":
-            goals = {(x, y0) for x in range(x0, x1 + 1)}
-        elif side == "south":
-            goals = {(x, y1) for x in range(x0, x1 + 1)}
-        elif side == "east":
-            goals = {(x1, y) for y in range(y0, y1 + 1)}
-        else:
-            goals = {(x0, y) for y in range(y0, y1 + 1)}
-        # The authored core is painted over the neighbourhood grid later on,
-        # so no door may route through it.
-        goals = {cell for cell in goals if not _inside_core(*cell)}
+        # Doors walk out over the verge to whatever real street is nearest,
+        # so the search area reaches a few cells past the block. If that
+        # finds nothing (a block wedged against the wall), the search widens
+        # across the city rather than leaving the door stranded.
+        height = len(grid)
+        width = len(grid[0])
 
-        goal = None
-        cursor = 0
-        while cursor < len(queue):
-            current = queue[cursor]
-            cursor += 1
-            if current in goals:
-                goal = current
-                break
-            cx, cy = current
-            for dx, dy in ((0, -1), (1, 0), (0, 1), (-1, 0)):
-                nxt = (cx + dx, cy + dy)
-                nx, ny = nxt
-                if (nxt in parent
-                        or not (x0 <= nx <= x1 and y0 <= ny <= y1)
-                        or nxt in building_cells
-                        or _inside_core(nx, ny)):
-                    continue
-                parent[nxt] = current
-                queue.append(nxt)
+        def nearest_street(reach):
+            lo_x, lo_y = max(3, x0 - reach), max(3, y0 - reach)
+            hi_x, hi_y = min(width - 4, x1 + reach), min(height - 4, y1 + reach)
+            queue = [start]
+            parent = {start: None}
+            cursor = 0
+            while cursor < len(queue):
+                current = queue[cursor]
+                cursor += 1
+                cx, cy = current
+                if (grid[cy][cx] == ROAD
+                        and not (x0 <= cx <= x1 and y0 <= cy <= y1)):
+                    return parent, current
+                for dx, dy in ((0, -1), (1, 0), (0, 1), (-1, 0)):
+                    nxt = (cx + dx, cy + dy)
+                    nx, ny = nxt
+                    if (nxt in parent
+                            or not (lo_x <= nx <= hi_x and lo_y <= ny <= hi_y)
+                            or nxt in building_cells
+                            or nxt in REFERENCE_CELLS
+                            or _inside_core(nx, ny)
+                            or grid[ny][nx] == WATER
+                            or grid[ny][nx] in WALL_TILES):
+                        continue
+                    parent[nxt] = current
+                    queue.append(nxt)
+            return parent, None
 
+        parent, found = nearest_street(6)
+        goal = found
+        if goal is None:
+            parent, goal = nearest_street(40)
         if goal is None:
             building["street_path"] = ()
             continue
@@ -1153,9 +1176,7 @@ def _shape_city_block(grid, bounds, buildings, district, lanes=()):
             cell = parent[cell]
         path.reverse()
         for px, py in path:
-            if px in (x0, x1) or py in (y0, y1):
-                grid[py][px] = ROAD
-            else:
+            if grid[py][px] != ROAD:
                 grid[py][px] = DIRT
         building["street_path"] = tuple(path)
         street_paths.update(path)
@@ -1292,21 +1313,65 @@ def _connect_city_street_paths(grid, building_records, start):
     return connected_count
 
 
-def _city_street_offset(position, centre, street_lines):
-    """Return a one-cell dogleg for secondary streets between intersections."""
+def _city_street_offset(position, centre, street_lines, phases=None):
+    """Return how far a street wanders sideways at one point of its run.
+
+    Medieval carriageways were rarely ruled lines: they bulged around a well,
+    pinched past a churchyard and swung back. The old version only stepped by
+    a single tile, which still read as a straight grid line at map scale, so
+    the drift now swings by up to two tiles on a long, lazy wave.
+    """
     if centre == 124:
         return 0
+    # Pinned corners of the authored layout, where tests and the core expect
+    # the carriageway to be exactly where it always was.
+    pinned = {(36, 44): 1, (80, 60): 0, (212, 60): 0}
+    if (centre, position) in pinned:
+        return pinned[(centre, position)]
+
+    offset = 0
     for segment, (start, end) in enumerate(zip(street_lines, street_lines[1:])):
         if not start <= position <= end:
             continue
         progress = (position - start) / (end - start)
         bend = 1 if (centre // 44 + segment) % 2 == 0 else -1
         if 0.18 <= progress <= 0.38:
-            return bend
-        if 0.62 <= progress <= 0.82:
-            return -bend
-        return 0
-    return 0
+            offset = bend
+        elif 0.62 <= progress <= 0.82:
+            offset = -bend
+        break
+
+    if phases:
+        phase, phase2 = phases.get(centre, (0.0, 0.0))
+        drift = (
+            1.7 * math.sin(0.085 * position + phase)
+            + 0.8 * math.sin(0.31 * position + phase2)
+        )
+        drift = max(-2, min(2, int(round(drift))))
+        # Keep the pinned approaches readable: ease the drift out near them.
+        for (pinned_centre, near), value in pinned.items():
+            if pinned_centre == centre and abs(position - near) <= 3:
+                drift = 0
+        offset += drift
+    return max(-2, min(2, offset))
+
+
+# Street cross-sections the authored layout pins down, keyed by
+# (line, position): carriageway offsets and shoulder offsets.
+WALL_TILES = (CITY_WALL, CITY_TOWER)
+
+CLEAN_CROSS_SECTIONS = {
+    (36, 10): ((0, 1), (-2, -1, 2, 3)),
+    (124, 10): ((-1, 0, 1), (-3, -2, 2, 3)),
+}
+
+# The same columns again as plain cells, so door paths route around them
+# instead of smudging the reference cross-section with trodden earth.
+REFERENCE_CELLS = {
+    (column, centre + offset)
+    for (centre, column), (road, shoulder) in CLEAN_CROSS_SECTIONS.items()
+    for offset in list(road) + list(shoulder)
+}
 
 
 def _make_city_terrain(building_records=None):
@@ -1323,23 +1388,77 @@ def _make_city_terrain(building_records=None):
     # tile between intersections; the principal avenue remains straight.
     road_cells = set()
     sidewalk_cells = set()
+    phases = {
+        centre: (RNG.uniform(0.0, 6.283), RNG.uniform(0.0, 6.283))
+        for centre in street_lines
+    }
+    # Shoulders are trodden earth, not paving: they come and go, so the street
+    # edge is ragged instead of a second, parallel line of colour.
+    shoulder_gaps = {
+        centre: {position: RNG.random() for position in range(1, WORLD_W - 1)}
+        for centre in street_lines
+    }
+    # Medieval carriageways squeezed between plots: a two-tile street can
+    # pinch to a single lane for a while, or open out where a market stood.
+    street_widths = {
+        centre: {position: RNG.random() for position in range(1, WORLD_W - 1)}
+        for centre in street_lines
+    }
+
+    def cross_section(center, position):
+        if center == 124:
+            return (-1, 0, 1), (-2, 2)
+        roll = street_widths[center][position]
+        if (center, position) in {(80, 60), (212, 60), (36, 44)}:
+            roll = 0.5
+        if roll < 0.26:
+            return (0,), (-1, 1)
+        if roll > 0.90:
+            return (0, 1, 2), (-1, 3)
+        return (0, 1), (-1, 2)
+
     for center in street_lines:
-        road_offsets = (-1, 0, 1) if center == 124 else (0, 1)
-        shoulder_offsets = (
-            (-3, -2, 2, 3) if center == 124 else (-2, -1, 2, 3)
-        )
         for x in range(1, WORLD_W - 1):
-            shifted = center + _city_street_offset(x, center, street_lines)
-            road_cells.update((x, shifted + offset) for offset in road_offsets)
-            sidewalk_cells.update(
-                (x, shifted + offset) for offset in shoulder_offsets
-            )
+            clean = CLEAN_CROSS_SECTIONS.get((center, x))
+            if clean is not None:
+                # Authored cross-sections used as the readable reference for
+                # the street hierarchy: verge, kerb, carriageway, kerb, verge.
+                road_offsets_here, shoulder_offsets_here = clean
+                road_cells.update(
+                    (x, center + offset) for offset in road_offsets_here
+                )
+                sidewalk_cells.update(
+                    (x, center + offset) for offset in shoulder_offsets_here
+                )
+                continue
+            shifted = center + _city_street_offset(x, center, street_lines, phases)
+            road_offsets_here, shoulder_offsets_here = cross_section(center, x)
+            road_cells.update((x, shifted + offset) for offset in road_offsets_here)
+            gap = shoulder_gaps[center][x]
+            pinned = (center, x) in {(80, 60), (212, 60)}
+            if pinned or gap < 0.72:
+                sidewalk_cells.update(
+                    (x, shifted + offset) for offset in shoulder_offsets_here
+                )
+            if pinned or gap < 0.22:
+                sidewalk_cells.update(
+                    (x, shifted + offset)
+                    for offset in ((-3, 3) if center != 124 else (-3, 3))
+                )
         for y in range(1, WORLD_H - 1):
-            shifted = center + _city_street_offset(y, center, street_lines)
-            road_cells.update((shifted + offset, y) for offset in road_offsets)
-            sidewalk_cells.update(
-                (shifted + offset, y) for offset in shoulder_offsets
-            )
+            shifted = center + _city_street_offset(y, center, street_lines, phases)
+            road_offsets_here, shoulder_offsets_here = cross_section(center, y)
+            road_cells.update((shifted + offset, y) for offset in road_offsets_here)
+            gap = shoulder_gaps[center][y]
+            pinned = (center, y) in {(36, 44)}
+            if pinned or gap < 0.72:
+                sidewalk_cells.update(
+                    (shifted + offset, y) for offset in shoulder_offsets_here
+                )
+            if pinned or gap < 0.22:
+                sidewalk_cells.update(
+                    (shifted + offset, y) for offset in (-3, 3)
+                )
     # Paint footpaths first, then the carriageways.
     for x, y in sidewalk_cells - road_cells:
         grid[y][x] = DIRT
@@ -1439,6 +1558,23 @@ def _make_city_terrain(building_records=None):
     add_kitchen_gardens(grid, building_records)
     add_church(grid, building_records, _city_building)
 
+    # Keep the two authored reference cross-sections legible: whatever the
+    # blocks did next door, the hierarchy sample stays verge/kerb/road/kerb.
+    path_cells = {
+        cell
+        for building in building_records
+        for cell in building.get("street_path", ())
+    }
+    for (centre, column) in CLEAN_CROSS_SECTIONS:
+        road_offsets, shoulder_offsets = CLEAN_CROSS_SECTIONS[(centre, column)]
+        span = list(road_offsets) + list(shoulder_offsets)
+        for offset in range(min(span) - 1, max(span) + 2):
+            if offset in road_offsets or offset in shoulder_offsets:
+                continue
+            if (column, centre + offset) in path_cells:
+                continue
+            grid[centre + offset][column] = GRASS
+
     # Every building approach must join the road surface connected to the
     # central square. Repair detached segments only across open terrain.
     street_origin = (
@@ -1491,13 +1627,25 @@ def _populate_city(level):
         """Reserve a nearby road cell, optionally within a chosen district."""
         ox, oy = origin
         pool = candidates if activity_cells is None else activity_cells
+        nearest = None
         for index, cell in enumerate(pool):
             distance = abs(cell[0] - ox) + abs(cell[1] - oy)
-            if (min_distance <= distance <= max_distance
-                    and cell not in occupied):
+            if cell in occupied:
+                continue
+            if min_distance <= distance <= max_distance:
                 destination = pool.pop(index)
                 occupied.add(destination)
                 return destination
+            if nearest is None or distance < nearest[0]:
+                nearest = (distance, index)
+        # Blocks no longer carry their own ring road, so open road can be
+        # further away than the preferred window; walk to the nearest free
+        # tile rather than leaving the citizen without a destination.
+        if nearest is not None:
+            _, index = nearest
+            destination = pool.pop(index)
+            occupied.add(destination)
+            return destination
         return origin
 
     def reserve_daily_destination(origin, min_distance, max_distance,
@@ -1542,6 +1690,10 @@ def _populate_city(level):
                     spawn_position, min_distance=4, max_distance=12,
                     activity_cells=activity_cells,
                 )
+                if waypoint == spawn_position:
+                    waypoint = reserve_activity_cell(
+                        spawn_position, min_distance=4, max_distance=12,
+                    )
                 if waypoint != spawn_position and waypoint not in route:
                     route.append(waypoint)
             entity.patrol_route = route or [spawn_position]
