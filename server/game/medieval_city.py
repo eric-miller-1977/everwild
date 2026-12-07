@@ -7,7 +7,7 @@ from collections import deque
 from capital_layout import CORE_ORIGIN
 from config import (
     CITY_TOWER, CITY_WALL, DIRT, FARMLAND, FENCE, FENCE_GATE, GRASS,
-    ROAD, TREE, WALKABLE, WATER, WORLD_H, WORLD_W,
+    HOUSE, ROAD, TREE, WALKABLE, WATER, WORLD_H, WORLD_W,
 )
 
 STREET_LINES = (36, 80, 124, 168, 212)
