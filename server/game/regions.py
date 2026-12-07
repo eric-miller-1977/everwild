@@ -797,6 +797,12 @@ def _make_city_terrain(building_records=None):
                 for by, facing in y_slots
                 for bx in x_slots
             ]
+            # Large mixed-district blocks on the northern and southern
+            # residential belts have room for a fifth infill home.
+            # Keep it centered between the four corner lots and away from
+            # the authored core's clearance buffer.
+            if row in (1, 4) and 1 <= column <= 4:
+                slots.append((x0 + 14, y0 + 14, "south"))
             first_building_index = len(building_records)
             for slot_index, (bx, by, facing) in enumerate(RNG.sample(slots, len(slots))):
                 if district == "poor":
@@ -867,6 +873,10 @@ def _make_city_terrain(building_records=None):
             building["block_bounds"] = bounds
         _shape_city_block(grid, bounds, civic_buildings, "civic")
 
+    # Keep the narrow civic forecourt lane connected to the north-south avenue.
+    for x in range(118, 122):
+        grid[118][x] = ROAD
+
     # A small public garden breaks up the stone streets.
     for y in range(7, 25):
         for x in range(105, 125):
@@ -917,6 +927,19 @@ def _populate_city(level):
                 return destination
         return origin
 
+    def reserve_daily_destination(origin, min_distance, max_distance,
+                                  activity_cells=None):
+        """Prefer a local activity cell, but never turn a failed search into a fake schedule."""
+        destination = reserve_activity_cell(
+            origin, min_distance=min_distance, max_distance=max_distance,
+            activity_cells=activity_cells,
+        )
+        if destination == origin and activity_cells is not None:
+            destination = reserve_activity_cell(
+                origin, min_distance=min_distance, max_distance=max_distance,
+            )
+        return destination
+
     def add(name, job, role, *, char="v", shop_category=None, elder=False,
             position=None, allow_indoor=False, activity_cells=None):
         if position is None:
@@ -953,13 +976,13 @@ def _populate_city(level):
             entity.work_pos = entity.patrol_route[0]
         elif shop_category:
             # Vendors remain at their stalls during business hours.
-            entity.home_pos = reserve_activity_cell(
+            entity.home_pos = reserve_daily_destination(
                 spawn_position, min_distance=5, max_distance=24,
             )
             entity.work_pos = spawn_position
         else:
             entity.home_pos = spawn_position
-            entity.work_pos = reserve_activity_cell(
+            entity.work_pos = reserve_daily_destination(
                 spawn_position, min_distance=6, max_distance=24,
                 activity_cells=activity_cells,
             )
