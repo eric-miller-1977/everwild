@@ -6,7 +6,7 @@ GAME_DIR = Path(__file__).resolve().parents[1] / "server" / "game"
 sys.path.insert(0, str(GAME_DIR))
 
 from config import (  # noqa: E402
-    DOOR, FLOOR, FURNITURE, GRASS, HOUSE, RNG, ROAD, REGION_GATE,
+    DIRT, DOOR, FLOOR, FURNITURE, GRASS, HOUSE, RNG, ROAD, REGION_GATE,
     SIGHT, TREE,
     WALKABLE, WORLD_W, WORLD_H, DUNGEON_W, DUNGEON_H, DUNGEON_DEPTH,
 )
@@ -157,11 +157,18 @@ def test_capital_is_a_dense_city_with_specialist_npcs():
     # Streets stay continuous, but most block interiors are now courtyards,
     # paths and gardens instead of another sheet of paved road.
     house_cells = sum(tile == HOUSE for row in city.grid for tile in row)
-    road_cells = sum(tile == ROAD for row in city.grid for tile in row)
     grass_cells = sum(tile == GRASS for row in city.grid for tile in row)
+
+    # Local carriageways are three tiles wide, with walkable dirt shoulders.
+    # The central distributor remains five tiles wide for visual hierarchy.
+    assert [
+        city.grid[y][10] for y in range(33, 40)
+    ] == [DIRT, DIRT, ROAD, ROAD, ROAD, DIRT, DIRT]
+    assert [
+        city.grid[y][10] for y in range(121, 128)
+    ] == [DIRT, ROAD, ROAD, ROAD, ROAD, ROAD, DIRT]
     tree_cells = sum(tile == TREE for row in city.grid for tile in row)
     assert house_cells > 1000
-    assert road_cells > 20000
     assert grass_cells > 5000
     assert tree_cells > 40
 
