@@ -1279,25 +1279,6 @@ class PixelGame:
             map_bottom + HUD_MAP_GAP + geo["log_stack_h"],
             max(0, h - content_h),
         )
-        if geo["log_lines"]:
-            log_y = hud_y - HUD_BLOCK_GAP - geo["log_panel_h"]
-            log_rect = pygame.Rect(0, log_y, w, geo["log_panel_h"])
-            pygame.draw.rect(surface, (24, 33, 29), log_rect, border_radius=5)
-            pygame.draw.rect(surface, (75, 91, 66), log_rect, 1, border_radius=5)
-            log_step = tiny_ls + HUD_LINE_GAP
-            for i, line in enumerate(self.logs[-geo["log_lines"]:]):
-                bold_font = getattr(self, "bold_tiny_font", None)
-                log_font = (
-                    bold_font if self._log_bold(line) and bold_font
-                    else self.tiny_font
-                )
-                surface.blit(
-                    log_font.render(
-                        fit_text(log_font, line, geo["avail"]), True,
-                        self._log_color(line),
-                    ),
-                    (geo["left_x"], log_y + HUD_LOG_PAD + i * log_step),
-                )
         panel_h = h - hud_y
         pygame.draw.rect(surface, HUD_BG, (0, hud_y, w, panel_h))
         pygame.draw.line(surface, (157, 119, 65), (0, hud_y), (w, hud_y), 3)
@@ -1416,6 +1397,33 @@ class PixelGame:
                 ),
                 (geo["left_x"], hud_y + bands["controls2"][0]),
             )
+
+        # Paint the event feed last: it must remain a distinct, unobscured
+        # layer above the health panel, even if later HUD elements are added.
+        if geo["log_lines"]:
+            log_y = hud_y - HUD_BLOCK_GAP - geo["log_panel_h"]
+            log_rect = pygame.Rect(0, log_y, w, geo["log_panel_h"])
+            pygame.draw.rect(surface, (18, 25, 23), log_rect, border_radius=5)
+            pygame.draw.rect(surface, (110, 132, 86), log_rect, 1, border_radius=5)
+            pygame.draw.line(
+                surface, (190, 151, 84),
+                (log_rect.left + 1, log_rect.top + 1),
+                (log_rect.right - 2, log_rect.top + 1), 2,
+            )
+            log_step = tiny_ls + HUD_LINE_GAP
+            for i, line in enumerate(self.logs[-geo["log_lines"]:]):
+                bold_font = getattr(self, "bold_tiny_font", None)
+                log_font = (
+                    bold_font if self._log_bold(line) and bold_font
+                    else self.tiny_font
+                )
+                surface.blit(
+                    log_font.render(
+                        fit_text(log_font, line, geo["avail"]), True,
+                        self._log_color(line),
+                    ),
+                    (geo["left_x"], log_y + HUD_LOG_PAD + i * log_step),
+                )
 
 
 

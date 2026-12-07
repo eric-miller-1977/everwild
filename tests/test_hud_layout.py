@@ -236,6 +236,10 @@ def test_event_feed_and_hud_never_overlap_map_or_each_other(size):
         assert rect.bottom <= log_y + geo["log_panel_h"] - HUD_LOG_PAD
         assert rect.right <= w - HUD_PAD
     assert all(not a.colliderect(b) for a in hud_rects for b in log_rects)
+    if geo["log_lines"]:
+        # The feed is painted after the health HUD, so no later HUD drawing
+        # can cover its text.
+        assert rects[-geo["log_lines"]:] == log_rects
     assert surface.get_at((w // 2, h - 1))[:3] == HUD_BG
 
 
