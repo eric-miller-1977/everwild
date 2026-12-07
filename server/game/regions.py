@@ -798,9 +798,8 @@ def _make_city_terrain(building_records=None):
                 for bx in x_slots
             ]
             # Large mixed-district blocks on the northern and southern
-            # residential belts have room for a fifth infill home.
-            # Keep it centered between the four corner lots and away from
-            # the authored core's clearance buffer.
+            # belts have room for a fifth infill building. Keep it centered
+            # between the four corner lots and clear of the authored core.
             if row in (1, 4) and 1 <= column <= 4:
                 slots.append((x0 + 13, y0 + 14, "south"))
             first_building_index = len(building_records)
@@ -929,7 +928,7 @@ def _populate_city(level):
 
     def reserve_daily_destination(origin, min_distance, max_distance,
                                   activity_cells=None):
-        """Prefer a local activity cell, but never turn a failed search into a fake schedule."""
+        """Use a local work tile when possible, else fall back to a free city road."""
         destination = reserve_activity_cell(
             origin, min_distance=min_distance, max_distance=max_distance,
             activity_cells=activity_cells,
