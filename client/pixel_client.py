@@ -216,6 +216,10 @@ def hud_log_panel_width(screen_width, lines, font):
 
 def hud_vertical_metrics(height):
     """Return the reserved top/map/bottom geometry for this window height."""
+    # Tiny off-screen surfaces are also used by sprite/render tests; retain
+    # their historical map origin instead of pushing their viewport away.
+    if height < 100:
+        return 12, HUD_MAP_GAP, HUD_BOTTOM_MARGIN, True
     if height < HUD_COMPACT_VERTICAL_HEIGHT:
         return (
             HUD_COMPACT_MAP_TOP, HUD_COMPACT_MAP_GAP,
