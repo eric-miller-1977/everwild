@@ -1395,6 +1395,8 @@ def test_resize_viewport_remembers_requested_tile_dimensions():
             - HUD_MAP_GAP - HUD_BOTTOM_MARGIN
         ) // TILE_SIZE,
     )
+    render_h = min(81, render_h)
+    render_h -= (render_h + 1) % 2
     server_visible_h = max(11, render_h)
     half_h = max(5, min(40, (server_visible_h - 1) // 2))
 

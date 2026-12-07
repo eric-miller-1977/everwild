@@ -2022,6 +2022,9 @@ class PixelGame:
                 - HUD_MAP_GAP - HUD_BOTTOM_MARGIN
             ) // TILE_SIZE,
         )
+        # The centered camera requests a symmetric odd number of rows.
+        render_h = min(81, render_h)
+        render_h -= (render_h + 1) % 2
         server_visible_h = max(11, render_h)
         half_w = max(5, min(40, (visible_w - 1) // 2))
         half_h = max(5, min(40, (server_visible_h - 1) // 2))
