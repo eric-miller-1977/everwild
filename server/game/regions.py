@@ -12,6 +12,10 @@ from capital_layout import (
     CORE_ORIGIN, CORE_ROAD_CELLS, CORE_SIZE, MARKET_STALLS, PLAZA_NPC_CELLS,
     build_capital_core,
 )
+from medieval_city import (
+    TEMPLE_ROOM_LAYOUTS, add_block_alleys, add_church, add_gatehouse,
+    add_kitchen_gardens, add_wall_towers, place_medieval_props,
+)
 
 
 REGIONS = {
@@ -58,7 +62,7 @@ def _ellipse(grid, cx, cy, rx, ry, tile):
 def _city_building(grid, x, y, width, height, door_side="south",
                    building_records=None, building_type="residential"):
     """Lay out a city building and retain its entrance/interior metadata."""
-    if width < 6 or height < 6:
+    if width < 5 or height < 6:
         return None
     margin = CORE_BUILDING_CLEARANCE
     core_left = CORE_ORIGIN.x - margin
@@ -144,8 +148,10 @@ def _add_interior_rooms(grid, building, entry):
     kind = building["kind"]
     object_id = building.get("object_id")
     three_room_kinds = {"residential", "civic", "barracks", "tavern"}
+    # Compact 5×6–7×7 town houses keep two usable rooms; larger footprints
+    # can support a third room without creating sliver corridors.
     make_three = (
-        kind in three_room_kinds
+        (kind in three_room_kinds and min(width, height) >= 8)
         or (kind == "workshop" and width >= 12 and height >= 12)
     )
     make_two = kind in {
@@ -462,6 +468,7 @@ def _furnish_city_building(grid, building):
              ("plant", True), ("rug", False)),
         ),
     }
+    layouts["temple"] = TEMPLE_ROOM_LAYOUTS
     room_layouts = layouts.get(building["kind"], layouts["shop"])
     furniture = []
     protected = set(building.get("protected_cells", ()))
@@ -699,70 +706,8 @@ def _shape_city_block(grid, bounds, buildings, district):
         grid[ty][tx] = TREE
 
 def _populate_city_outdoor_furniture(level):
-    """Scatter non-blocking street and courtyard details by neighbourhood."""
-    props = {
-        "poor": ("barrel", "crate", "woodpile", "notice_board"),
-        "artisan": ("cart", "woodpile", "barrel", "crate", "bench"),
-        "wealthy": ("lamp_post", "flower_bed", "bench", "plant"),
-        "residential": ("well", "flower_bed", "bench", "plant"),
-        "mixed": ("notice_board", "barrel", "bench", "plant"),
-        "civic": ("lamp_post", "flower_bed", "bench", "notice_board"),
-    }
-    groups = {}
-    for building in level.city_buildings:
-        block_id = building.get("block_id")
-        if block_id is not None:
-            groups.setdefault(block_id, []).append(building)
-
-    used = {
-        (item["x"], item["y"])
-        for item in level.city_furniture
-        if isinstance(item.get("x"), int) and isinstance(item.get("y"), int)
-    }
-    used.update(
-        (entity.x, entity.y)
-        for entity in level.entities if entity.hp > 0
-    )
-    for _block_id, buildings in groups.items():
-        x0, y0, x1, y1 = buildings[0]["block_bounds"]
-        district = buildings[0]["district"]
-        building_cells = {
-            (x, y)
-            for building in buildings
-            for y in range(building["y"], building["y"] + building["height"])
-            for x in range(building["x"], building["x"] + building["width"])
-        }
-        candidates = [
-            (x, y)
-            for y in range(y0 + 1, y1)
-            for x in range(x0 + 1, x1)
-            if level.grid[y][x] in (GRASS, DIRT)
-            and (x, y) not in building_cells
-            and (x, y) not in used
-        ]
-        RNG.shuffle(candidates)
-        palette = props.get(district, props["mixed"])
-        placed = []
-        for _ in range(RNG.randint(3, 5)):
-            choice_index = next((
-                index for index, cell in enumerate(candidates)
-                if all(
-                    max(abs(cell[0] - other[0]), abs(cell[1] - other[1])) >= 3
-                    for other in placed
-                )
-            ), None)
-            if choice_index is None:
-                break
-            x, y = candidates.pop(choice_index)
-            prop_type = palette[len(placed) % len(palette)]
-            level.city_furniture.append({
-                "type": prop_type, "x": x, "y": y,
-                "building_id": None, "room_id": -1,
-                "blocking": False, "outdoor": True,
-                "district": district,
-            })
-            used.add((x, y))
-            placed.append((x, y))
+    """Place landmarks, street furniture and courtyard props by city rules."""
+    place_medieval_props(level, REGIONS["capital"]["gate"])
 
 
 def _make_city_terrain(building_records=None):
@@ -772,18 +717,15 @@ def _make_city_terrain(building_records=None):
     grid = [[GRASS for _ in range(WORLD_W)] for _ in range(WORLD_H)]
     street_lines = (36, 80, 124, 168, 212)
 
-    # Keep the street hierarchy readable: neighbourhood carriageways are
-    # three tiles wide, while the central distributor is five tiles wide.
-    # Dirt shoulders form continuous pedestrian space between each road and
-    # the one-tile paved perimeter around the surrounding courtyard blocks.
+    # The principal avenue is three tiles wide. Secondary carriageways are
+    # two tiles wide; dirt shoulders soften the transition to the courtyards.
     road_cells = set()
     sidewalk_cells = set()
     for center in street_lines:
-        road_half = 2 if center == 124 else 1
-        shoulder_width = 1 if center == 124 else 2
-        outer_half = road_half + shoulder_width
-        for offset in range(-outer_half, outer_half + 1):
-            target = road_cells if abs(offset) <= road_half else sidewalk_cells
+        road_offsets = (-1, 0, 1) if center == 124 else (0, 1)
+        shoulder_offsets = (-3, -2, 2, 3)
+        for offset in (*road_offsets, *shoulder_offsets):
+            target = road_cells if offset in road_offsets else sidewalk_cells
             for x in range(1, WORLD_W - 1):
                 target.add((x, center + offset))
             for y in range(1, WORLD_H - 1):
@@ -833,25 +775,25 @@ def _make_city_terrain(building_records=None):
                         "shop" if slot_index == 0 else
                         "workshop" if slot_index == 2 else "residential"
                     )
-                    width, height = RNG.randint(8, 9), RNG.randint(7, 8)
+                    width, height = RNG.randint(5, 8), RNG.randint(6, 8)
                 elif district == "artisan":
                     building_type = (
                         "workshop" if slot_index in (0, 2) else
                         "shop" if slot_index == 1 else "residential"
                     )
-                    width, height = RNG.randint(9, 10), RNG.randint(8, 9)
+                    width, height = RNG.randint(6, 9), RNG.randint(6, 10)
                 elif district == "wealthy":
                     building_type = (
                         "shop" if slot_index == 0 else "residential"
                     )
-                    width, height = RNG.randint(9, 10), RNG.randint(8, 9)
+                    width, height = RNG.randint(7, 9), RNG.randint(7, 10)
                 else:
                     building_type = (
                         "workshop" if slot_index == 0 and district == "mixed"
                         else "shop" if slot_index == 1
                         else "residential"
                     )
-                    width, height = RNG.randint(8, 10), RNG.randint(7, 9)
+                    width, height = RNG.randint(5, 9), RNG.randint(6, 9)
                 building = _city_building(
                     grid, bx, by, width, height, facing,
                     building_records=building_records, building_type=building_type,
@@ -873,6 +815,13 @@ def _make_city_terrain(building_records=None):
                    building_records=building_records, building_type="civic")
     _city_building(grid, 91, 137, 18, 16, "north",
                    building_records=building_records, building_type="civic")
+    for record, object_id, landmark in zip(
+        building_records[-3:],
+        ("guild_merchants", "guild_craftsmen", "guild_scribes"),
+        ("Торговая гильдия", "Цеховая палата", "Дом писцов"),
+    ):
+        record["object_id"] = object_id
+        record["landmark"] = landmark
 
     # Three civic blocks are intentionally anchored by larger public buildings.
     # Landscape the leftover ground as forecourts and formal gardens rather
@@ -896,6 +845,9 @@ def _make_city_terrain(building_records=None):
             building["block_bounds"] = bounds
         _shape_city_block(grid, bounds, civic_buildings, "civic")
 
+    # Add occasional bent one-cell service lanes and dead-end yard spurs.
+    add_block_alleys(grid, building_records)
+
     # Keep the narrow civic forecourt lane connected to the north-south avenue.
     for x in range(118, 122):
         grid[118][x] = ROAD
@@ -916,6 +868,12 @@ def _make_city_terrain(building_records=None):
         grid[0][x] = grid[WORLD_H - 1][x] = HOUSE
     for y in range(WORLD_H):
         grid[y][0] = grid[y][WORLD_W - 1] = HOUSE
+
+    gate = REGIONS["capital"]["gate"]
+    add_wall_towers(grid, gate)
+    add_gatehouse(grid, gate)
+    add_kitchen_gardens(grid, building_records)
+    add_church(grid, building_records, _city_building)
     return grid
 
 

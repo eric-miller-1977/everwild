@@ -1410,6 +1410,7 @@ def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surfac
         "bed", "table", "chair", "hearth", "shelf", "counter", "plant",
         "wardrobe", "bookcase", "barrel", "crate", "bench", "rug", "mat",
         "well", "cart", "woodpile", "flower_bed", "lamp_post", "notice_board",
+        "market_cross", "pillory", "windmill", "bridge",
     }:
         if kind in {"rug", "mat"}:
             # Soft floor dressing stays transparent around its woven center.
@@ -1573,6 +1574,37 @@ def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surfac
                 pygame.draw.line(image, (121, 75, 43), (4, 14), (12, 14), 1)
                 for px, py in ((5, 5), (8, 7), (10, 5)):
                     image.set_at((px, py), (148, 65, 53))
+            elif kind == "market_cross":
+                pygame.draw.ellipse(image, (24, 27, 24, 100), (2, 11, 12, 4))
+                pygame.draw.rect(image, (93, 67, 45), (6, 10, 4, 5))
+                pygame.draw.line(image, (138, 96, 57), (8, 1), (8, 12), 2)
+                pygame.draw.line(image, (138, 96, 57), (4, 4), (12, 4), 2)
+                pygame.draw.circle(image, (216, 183, 113), (8, 4), 1)
+            elif kind == "pillory":
+                pygame.draw.ellipse(image, (24, 27, 24, 100), (1, 12, 14, 3))
+                pygame.draw.rect(image, (96, 57, 35), (2, 2, 3, 12))
+                pygame.draw.rect(image, (96, 57, 35), (11, 2, 3, 12))
+                pygame.draw.rect(image, (151, 96, 54), (3, 3, 10, 3))
+                pygame.draw.rect(image, (112, 70, 42), (3, 7, 10, 2))
+                pygame.draw.circle(image, (67, 48, 35), (6, 8), 2)
+                pygame.draw.circle(image, (67, 48, 35), (10, 8), 2)
+                pygame.draw.line(image, (195, 147, 85), (3, 3), (12, 3), 1)
+            elif kind == "windmill":
+                pygame.draw.ellipse(image, (24, 27, 24, 100), (2, 12, 12, 3))
+                pygame.draw.polygon(image, (153, 119, 78), [(5, 7), (11, 7), (12, 14), (4, 14)])
+                pygame.draw.polygon(image, (93, 63, 43), [(4, 7), (8, 2), (12, 7)])
+                pygame.draw.circle(image, (221, 190, 133), (8, 5), 2)
+                pygame.draw.line(image, (212, 196, 158), (8, 0), (8, 10), 1)
+                pygame.draw.line(image, (212, 196, 158), (3, 5), (13, 5), 1)
+                pygame.draw.line(image, (212, 196, 158), (4, 1), (12, 9), 1)
+                pygame.draw.line(image, (212, 196, 158), (12, 1), (4, 9), 1)
+            elif kind == "bridge":
+                pygame.draw.ellipse(image, (24, 27, 24, 105), (1, 11, 14, 4))
+                pygame.draw.rect(image, (96, 58, 36), (1, 4, 14, 8))
+                pygame.draw.rect(image, (166, 111, 62), (2, 4, 12, 7))
+                for y in (5, 7, 9):
+                    pygame.draw.line(image, (93, 58, 37), (3, y), (12, y), 1)
+                pygame.draw.line(image, (207, 159, 99), (1, 3), (14, 3), 1)
             else:  # sturdy wooden bench
                 pygame.draw.rect(image, (72, 43, 29), (1, 4, 14, 8))
                 pygame.draw.rect(image, (161, 101, 54), (2, 4, 12, 5))

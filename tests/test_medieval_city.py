@@ -7,7 +7,7 @@ sys.path.insert(0, str(GAME_DIR))
 
 from config import (  # noqa: E402
     DOOR, FARMLAND, FENCE, FENCE_GATE, GRASS, HOUSE, RNG, ROAD, REGION_GATE,
-    WALKABLE, WORLD_H, WORLD_W,
+    WALKABLE, WATER, WORLD_H, WORLD_W,
 )
 from mechanics import reachable_from  # noqa: E402
 from regions import REGIONS, generate_region  # noqa: E402
@@ -121,3 +121,48 @@ def test_medieval_pass_is_deterministic():
         (i["type"], i["x"], i["y"])
         for i in second.city_furniture if i.get("medieval")
     ]
+
+
+def test_street_hierarchy_has_three_two_and_one_tile_routes():
+    city = _city()
+    grid = city.grid
+    # The principal north-south avenue is three tiles wide.
+    assert all(grid[y][x] == ROAD for y in range(80, 201) for x in (123, 124, 125))
+    # A secondary east-west carriageway is two tiles wide with dirt shoulders.
+    assert grid[80][60] == ROAD
+    assert grid[81][60] == ROAD
+    assert grid[79][60] == DIRT
+    assert grid[82][60] == DIRT
+    # One-cell service lanes are carved through selected courtyard blocks.
+    assert any(grid[y][x] == DIRT for y in range(40, 76) for x in range(3, 32))
+
+
+def test_two_gate_guards_are_stationed_at_the_eastern_gate():
+    city = _city()
+    gate_x, gate_y = REGIONS["capital"]["gate"]
+    guards = [
+        entity for entity in city.entities
+        if entity.hp > 0 and entity.profession == "city_gate_guard"
+    ]
+    assert len(guards) >= 2
+    near_gate = [
+        guard for guard in guards
+        if abs(guard.x - gate_x) <= 8 and abs(guard.y - gate_y) <= 5
+    ]
+    assert len(near_gate) >= 2
+    assert len({(guard.x, guard.y) for guard in near_gate}) == len(near_gate)
+
+
+def test_city_has_landmarks_and_a_river_bridge():
+    city = _city()
+    props = [item for item in city.city_furniture if item.get("medieval")]
+    prop_types = {item["type"] for item in props}
+    assert {"market_cross", "pillory", "windmill", "bridge"} <= prop_types
+    assert sum(tile == WATER for row in city.grid for tile in row) >= 17
+    assert any(
+        building.get("object_id") == "church"
+        for building in city.city_buildings
+    )
+    assert {
+        building.get("object_id") for building in city.city_buildings
+    } >= {"guild_merchants", "guild_craftsmen", "guild_scribes"}
