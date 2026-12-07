@@ -794,7 +794,7 @@ class PixelGame:
     def _draw_chatter_bubbles(
         self, surface, state, x0, y0, offset_x, offset_y, view_w, view_h,
     ):
-        """Show short ambient lines from citizens on screen."""
+        """Show short ambient lines from nearby world entities."""
         font = getattr(self, "tiny_font", None)
         if font is None:
             return

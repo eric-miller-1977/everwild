@@ -29,6 +29,7 @@ if not os.path.isfile(os.path.join(GAME_MODULES_DIR, 'config.py')):
 sys.path.insert(0, GAME_MODULES_DIR)
 
 import config
+from ambient_chatter import update_ambient_chatter
 from config import (BIOME_NAME, GLYPH, GRASS, OPAQUE, RNG, SIGHT,
                     STAIRS_DOWN, STAIRS_UP, WALKABLE)
 from data import (CRAFTING_STATIONS, CROP_SEED_TO_ID, CROPS, ITEMS, QUESTS,
@@ -1505,6 +1506,7 @@ class GameServer:
         occupied = self.occupied(lvl)
         tick = self.shared.get('clock', 0)
         players = tuple(session.player for session in alive)
+        update_ambient_chatter(lvl, players, tick)
         _share_wildlife_alarm(lvl.entities, players, grid, tick)
         path_budget = PathfindingBudget(
             bfs_step,
