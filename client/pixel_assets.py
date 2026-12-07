@@ -1153,7 +1153,6 @@ def _draw_city_wall(image: pygame.Surface, edge_mask: int, variant: int = 0) -> 
         pygame.draw.line(image, shade, (0, 0), (0, 15), 2)
 
 
-def _draw_city_door(image: pygame.Surface, side: str) -> None:
 def _draw_fortification_wall(image: pygame.Surface, edge_mask: int,
                              variant: int = 0) -> None:
     """Draw a heavy crenellated limestone curtain wall."""
@@ -1201,7 +1200,7 @@ def _draw_fortification_wall(image: pygame.Surface, edge_mask: int,
 
 def _draw_fortification_tower(image: pygame.Surface, edge_mask: int,
                               variant: int = 0) -> None:
-    """Draw the stone keep roof and its crenellated parapet."""
+    """Draw a stone keep roof and its crenellated parapet."""
     stones = (
         (137, 143, 142), (146, 148, 140),
         (129, 138, 140), (140, 137, 129),
@@ -1213,7 +1212,6 @@ def _draw_fortification_tower(image: pygame.Surface, edge_mask: int,
     pygame.draw.rect(image, (84, 91, 92), (4, 4, 8, 8))
     pygame.draw.rect(image, (164, 166, 153), (5, 5, 6, 6))
     pygame.draw.rect(image, (61, 67, 68), (7, 7, 2, 2))
-    # Four short merlons make the tile read as a tower rather than a house wall.
     for x in (3, 7, 11):
         pygame.draw.rect(image, (190, 190, 174), (x, 2, 2, 2))
         pygame.draw.rect(image, (190, 190, 174), (x, 12, 2, 2))
@@ -1241,6 +1239,7 @@ def _draw_city_gate(image: pygame.Surface) -> None:
     pygame.draw.line(image, (213, 188, 131), (3, 6), (12, 6), 1)
 
 
+def _draw_city_door(image: pygame.Surface, side: str) -> None:
     """Heavy oak door set into a stone lintel."""
     _draw_city_wall(
         image, EDGE_E | EDGE_W if side in ("n", "s") else EDGE_N | EDGE_S, 1,
@@ -1392,7 +1391,6 @@ def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surfac
         _draw_tree(image, variant)
     elif kind == "forest_floor":
         _draw_forest_ground(image, variant)
-    elif kind.startswith("city_house_wall_"):
     elif kind.startswith("city_wall_"):
         edge_mask = int(kind.rsplit("_", 1)[1]) & 15
         _draw_fortification_wall(image, edge_mask, variant)
@@ -1401,6 +1399,7 @@ def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surfac
         _draw_fortification_tower(image, edge_mask, variant)
     elif kind == "city_gate":
         _draw_city_gate(image)
+    elif kind.startswith("city_house_wall_"):
         edge_mask = int(kind.rsplit("_", 1)[1]) & 15
         _draw_city_wall(image, edge_mask, variant)
     elif kind.startswith("city_house_door_"):
