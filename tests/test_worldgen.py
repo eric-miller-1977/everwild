@@ -6,7 +6,7 @@ GAME_DIR = Path(__file__).resolve().parents[1] / "server" / "game"
 sys.path.insert(0, str(GAME_DIR))
 
 from config import (  # noqa: E402
-    DIRT, DOOR, FLOOR, FURNITURE, GRASS, HOUSE, RNG, ROAD, REGION_GATE,
+    DOOR, FLOOR, FURNITURE, GRASS, HOUSE, RNG, ROAD, REGION_GATE,
     SIGHT, TREE,
     WALKABLE, WORLD_W, WORLD_H, DUNGEON_W, DUNGEON_H, DUNGEON_DEPTH,
 )
