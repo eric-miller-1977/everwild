@@ -174,7 +174,7 @@ def test_capital_is_a_dense_city_with_specialist_npcs():
     assert len(block_buildings) >= 100
     assert {
         building["district"] for building in block_buildings
-    } >= {"poor", "artisan", "wealthy", "residential", "mixed"}
+    } >= {"poor", "artisan", "wealthy", "residential", "mixed", "civic"}
     for building in block_buildings:
         path = building.get("street_path", ())
         assert len(path) >= 2
