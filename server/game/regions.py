@@ -1627,28 +1627,44 @@ def _populate_city(level):
         pet_char = "m" if is_cat else "j"
         route = [position]
         for _ in range(2):
-            choices = [
-                cell for cell in plaza_roads
-                if cell not in occupied
-                and 2 <= abs(cell[0] - position[0]) + abs(cell[1] - position[1]) <= 5
-                and all(
+            free = [cell for cell in plaza_roads if cell not in occupied]
+
+            def stride(cell):
+                return abs(cell[0] - position[0]) + abs(cell[1] - position[1])
+
+            def spaced(cell):
+                return all(
                     max(abs(cell[0] - used[0]), abs(cell[1] - used[1])) >= 2
                     for used in route
                 )
-            ]
+
+            # A densely built town can crowd the square, so the waypoint rules
+            # relax in stages instead of leaving a pet without a route.
+            choices = next(
+                (
+                    tier for tier in (
+                        [c for c in free if 2 <= stride(c) <= 5 and spaced(c)],
+                        [c for c in free if 2 <= stride(c) <= 5],
+                        [c for c in free if 2 <= stride(c)],
+                        [c for c in free if c not in route],
+                        [
+                            (x, y) for x, y in visible_cells
+                            if level.grid[y][x] == ROAD and (x, y) not in route
+                        ],
+                    )
+                    if tier
+                ),
+                [],
+            )
             if not choices:
                 break
-            waypoint = min(
-                choices,
-                key=lambda cell: (
-                    abs(cell[0] - position[0]) + abs(cell[1] - position[1]),
-                    cell[1], cell[0],
-                ),
-            )
+            waypoint = min(choices, key=lambda cell: (stride(cell), not spaced(cell), cell[1], cell[0]))
             route.append(waypoint)
             occupied.add(waypoint)
         if len(route) < 2:
-            raise ValueError("Unable to create a short visible plaza-pet route")
+            # Every plaza tile is taken by props or other pets: keep the pet
+            # stationary rather than failing the whole region.
+            route.append(position)
 
         pet = spawn(position[0], position[1], pet_char)
         pet.name = (
