@@ -797,16 +797,20 @@ def _make_city_terrain(building_records=None):
             y_slots = [(y0 + 2, "north")]
             if y1 - y0 >= 24:
                 y_slots.append((y1 - 11, "south"))
+
+            # Large blocks get a third row and column of infill lots. Keep
+            # one- to three-tile service gaps between footprints so every
+            # entrance can still reach the perimeter street network.
+            if x1 - x0 >= 34:
+                x_slots.insert(1, x0 + 13)
+            if y1 - y0 >= 34:
+                y_slots.insert(1, (y0 + 13, "north"))
+
             slots = [
                 (bx, by, facing)
                 for by, facing in y_slots
                 for bx in x_slots
             ]
-            # Large mixed-district blocks on the northern and southern
-            # belts have room for a fifth infill building. Keep it centered
-            # between the four corner lots and clear of the authored core.
-            if row in (1, 4) and 1 <= column <= 4:
-                slots.append((x0 + 13, y0 + 14, "south"))
             first_building_index = len(building_records)
             for slot_index, (bx, by, facing) in enumerate(RNG.sample(slots, len(slots))):
                 if district == "poor":
