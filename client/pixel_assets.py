@@ -1409,6 +1409,7 @@ def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surfac
     elif kind in {
         "bed", "table", "chair", "hearth", "shelf", "counter", "plant",
         "wardrobe", "bookcase", "barrel", "crate", "bench", "rug", "mat",
+        "well", "cart", "woodpile", "flower_bed", "lamp_post", "notice_board",
     }:
         if kind in {"rug", "mat"}:
             # Soft floor dressing stays transparent around its woven center.
@@ -1522,6 +1523,56 @@ def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surfac
                 pygame.draw.line(image, (91, 56, 35), (11, 5), (4, 12), 2)
                 pygame.draw.rect(image, (188, 174, 140), (2, 3, 12, 1))
                 pygame.draw.rect(image, (188, 174, 140), (2, 13, 12, 1))
+            elif kind == "well":
+                pygame.draw.ellipse(image, (34, 39, 37), (1, 4, 14, 11))
+                pygame.draw.ellipse(image, (112, 112, 104), (2, 4, 12, 10))
+                pygame.draw.ellipse(image, (38, 86, 113), (4, 6, 8, 6))
+                pygame.draw.arc(image, (193, 185, 159), (2, 4, 12, 10), 0, 3.14, 2)
+                pygame.draw.rect(image, (100, 63, 39), (3, 1, 2, 5))
+                pygame.draw.rect(image, (100, 63, 39), (11, 1, 2, 5))
+                pygame.draw.line(image, (169, 116, 68), (4, 2), (12, 2), 2)
+                pygame.draw.line(image, (177, 132, 85), (8, 2), (8, 5), 1)
+            elif kind == "cart":
+                pygame.draw.ellipse(image, (62, 43, 31), (1, 8, 6, 6))
+                pygame.draw.ellipse(image, (62, 43, 31), (10, 8, 6, 6))
+                pygame.draw.ellipse(image, (161, 115, 67), (2, 9, 4, 4), 1)
+                pygame.draw.ellipse(image, (161, 115, 67), (11, 9, 4, 4), 1)
+                pygame.draw.rect(image, (102, 61, 37), (3, 4, 10, 6))
+                pygame.draw.rect(image, (160, 100, 53), (4, 3, 8, 6))
+                pygame.draw.line(image, (204, 153, 89), (4, 4), (11, 4), 1)
+                pygame.draw.line(image, (107, 68, 43), (12, 6), (15, 8), 2)
+                pygame.draw.rect(image, (180, 131, 75), (6, 2, 4, 2))
+            elif kind == "woodpile":
+                for offset, shade in ((0, (99, 59, 36)), (3, (145, 88, 49)), (6, (111, 68, 42))):
+                    pygame.draw.ellipse(image, (66, 43, 29), (2, 3 + offset, 12, 5))
+                    pygame.draw.rect(image, shade, (3, 4 + offset, 10, 3))
+                    pygame.draw.ellipse(image, (202, 155, 98), (3, 4 + offset, 3, 3))
+                    pygame.draw.line(image, (75, 48, 34), (7, 4 + offset), (12, 6 + offset), 1)
+            elif kind == "flower_bed":
+                pygame.draw.rect(image, (91, 57, 39), (1, 6, 14, 8))
+                pygame.draw.rect(image, (125, 80, 49), (2, 7, 12, 6))
+                for px, py, petal in (
+                    (4, 8, (224, 181, 101)), (8, 10, (174, 101, 121)),
+                    (12, 8, (226, 217, 168)), (6, 12, (180, 110, 132)),
+                ):
+                    pygame.draw.line(image, (54, 104, 57), (px, py + 2), (px, py), 1)
+                    pygame.draw.circle(image, petal, (px, py), 2)
+            elif kind == "lamp_post":
+                pygame.draw.ellipse(image, (24, 27, 24, 100), (2, 11, 12, 4))
+                pygame.draw.line(image, (69, 54, 42), (8, 6), (8, 14), 2)
+                pygame.draw.rect(image, (75, 62, 48), (5, 3, 6, 4))
+                pygame.draw.rect(image, (213, 174, 96), (6, 4, 4, 3))
+                pygame.draw.rect(image, (99, 74, 48), (4, 2, 8, 1))
+                pygame.draw.polygon(image, (177, 140, 77), [(4, 3), (8, 0), (12, 3)])
+                pygame.draw.line(image, (184, 153, 99), (5, 14), (11, 14), 1)
+            elif kind == "notice_board":
+                pygame.draw.rect(image, (74, 47, 32), (2, 2, 12, 10))
+                pygame.draw.rect(image, (173, 128, 77), (3, 3, 10, 8))
+                pygame.draw.rect(image, (220, 198, 151), (4, 4, 8, 6))
+                pygame.draw.line(image, (121, 75, 43), (8, 12), (8, 15), 2)
+                pygame.draw.line(image, (121, 75, 43), (4, 14), (12, 14), 1)
+                for px, py in ((5, 5), (8, 7), (10, 5)):
+                    image.set_at((px, py), (148, 65, 53))
             else:  # sturdy wooden bench
                 pygame.draw.rect(image, (72, 43, 29), (1, 4, 14, 8))
                 pygame.draw.rect(image, (161, 101, 54), (2, 4, 12, 5))
