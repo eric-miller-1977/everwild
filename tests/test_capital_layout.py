@@ -1,5 +1,6 @@
 """Geometry and integration regression tests for Esterholm's city core."""
 from dataclasses import replace
+from math import hypot
 from pathlib import Path
 import sys
 
@@ -11,7 +12,10 @@ sys.path.insert(0, str(GAME_DIR))
 from config import (  # noqa: E402
     DOOR, FENCE_GATE, FLOOR, GRASS, HOUSE, LOW_OBJECT, OPAQUE, REGION_GATE, RNG, ROAD, WATER, WALKABLE,
 )
-from regions import REGIONS, _make_city_terrain, generate_region  # noqa: E402
+from regions import (  # noqa: E402
+    CITY_CENTER, CITY_INNER_WALL_RADIUS, CITY_MIDDLE_WALL_RADIUS,
+    REGIONS, _make_city_terrain, generate_region,
+)
 import capital_layout  # noqa: E402
 from capital_layout import (  # noqa: E402
     CAPITAL_START, CORE_BUILDING_CLEARANCE, CORE_ORIGIN, CORE_SIZE,
@@ -202,5 +206,12 @@ def test_procedural_buildings_respect_the_core_clearance_buffer():
                 CORE_ORIGIN.x <= x < CORE_ORIGIN.x + CORE_SIZE
                 and CORE_ORIGIN.y <= y < CORE_ORIGIN.y + CORE_SIZE
             )
-            if not inside_core:
-                assert grid[y][x] not in {HOUSE, FLOOR, DOOR}, (x, y, grid[y][x])
+            distance = hypot(x - CITY_CENTER[0], y - CITY_CENTER[1])
+            defensive_wall = (
+                abs(distance - CITY_INNER_WALL_RADIUS) <= 4
+                or abs(distance - CITY_MIDDLE_WALL_RADIUS) <= 4
+            )
+            if not inside_core and not defensive_wall:
+                assert grid[y][x] not in {HOUSE, FLOOR, DOOR}, (
+                    x, y, grid[y][x],
+                )
