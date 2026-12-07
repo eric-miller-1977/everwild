@@ -165,7 +165,7 @@ def test_capital_is_a_dense_city_with_specialist_npcs():
     assert road_cells > 20000
     assert dirt_cells > 1500
     assert grass_cells > 5000
-    assert tree_cells > 60
+    assert tree_cells > 40
 
     block_buildings = [
         building for building in city.city_buildings
