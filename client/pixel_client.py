@@ -45,6 +45,7 @@ HUD_LINE_GAP = 2
 HUD_COL_GAP = 24
 HUD_BAR_H = 14
 HUD_LOG_LINES = 3
+HUD_LOG_PAD = 6
 HUD_MIN_RIGHT_W = 220
 HUD_MAP_TOP = 12
 HUD_MAP_GAP = 10
@@ -100,8 +101,8 @@ def fit_text(font, text, max_width):
 
 
 def hud_layout(title_ls, small_ls, tiny_ls, width, *,
-               ping_w=0, log_lines=HUD_LOG_LINES, max_height=None):
-    """Return non-overlapping HUD bands and the selected responsive geometry."""
+               ping_w=0, log_lines=0, max_height=None):
+    """Return non-overlapping bands for the main HUD panel."""
     avail = max(0, width - 2 * HUD_CONTENT_X)
     bar_w_wide = min(260, max(96, avail // 3))
     wide = avail - bar_w_wide - HUD_COL_GAP >= HUD_MIN_RIGHT_W
@@ -109,7 +110,7 @@ def hud_layout(title_ls, small_ls, tiny_ls, width, *,
     right_x = HUD_CONTENT_X + bar_w + HUD_COL_GAP if wide else None
     right_w = avail - bar_w - HUD_COL_GAP if wide else avail
 
-    def assemble(show_location, show_controls, show_controls2, n_logs):
+    def assemble(show_location, show_controls, show_controls2):
         bands = {}
         y = HUD_PAD
         bands["title"] = (y, title_ls)
@@ -146,24 +147,16 @@ def hud_layout(title_ls, small_ls, tiny_ls, width, *,
                 y += HUD_LINE_GAP
                 bands["controls2"] = (y, tiny_ls)
                 y += tiny_ls
-        if n_logs:
-            if show_controls:
-                y += HUD_BLOCK_GAP
-            logs_h = n_logs * tiny_ls + (n_logs - 1) * HUD_LINE_GAP
-            bands["logs"] = (y, logs_h)
-            y += logs_h
         return bands, y + HUD_PAD
 
     ladder = [
-        (True, True, True, n) for n in range(max(0, int(log_lines)), -1, -1)
-    ] + [
-        (True, True, False, 0),
-        (True, False, False, 0),
-        (False, False, False, 0),
+        (True, True, True),
+        (True, True, False),
+        (True, False, False),
+        (False, False, False),
     ]
-    if max_height is None:
-        chosen = (True, True, True, max(0, int(log_lines)))
-    else:
+    chosen = ladder[0]
+    if max_height is not None:
         chosen = ladder[-1]
         for candidate in ladder:
             if assemble(*candidate)[1] <= max_height:
@@ -178,12 +171,45 @@ def hud_layout(title_ls, small_ls, tiny_ls, width, *,
         "right_w": max(0, right_w),
         "bar_w": bar_w,
         "avail": avail,
-        "log_lines": chosen[3],
+        "log_lines": 0,
         "title_max": max(0, avail - ping_w - HUD_COL_GAP),
         "over_budget": max_height is not None and content_h > max_height,
     }
     return bands, content_h, geo
 
+
+def hud_stack_layout(title_ls, small_ls, tiny_ls, width, *,
+                     ping_w=0, log_lines=HUD_LOG_LINES, max_height=None):
+    """Fit a separate event feed above the HUD without covering the map."""
+    max_lines = max(0, int(log_lines))
+    candidates = range(max_lines, -1, -1) if max_height is not None else (max_lines,)
+    fallback = None
+    for count in candidates:
+        text_h = (
+            count * tiny_ls + max(0, count - 1) * HUD_LINE_GAP
+            if count else 0
+        )
+        panel_h = text_h + 2 * HUD_LOG_PAD if count else 0
+        stack_gap = HUD_BLOCK_GAP if count else 0
+        stack_h = panel_h + stack_gap
+        hud_budget = None if max_height is None else max_height - stack_h
+        bands, content_h, geo = hud_layout(
+            title_ls, small_ls, tiny_ls, width, ping_w=ping_w,
+            max_height=hud_budget,
+        )
+        total_h = content_h + stack_h
+        geo.update({
+            "log_lines": count,
+            "log_panel_h": panel_h,
+            "log_stack_h": stack_h,
+            "total_h": total_h,
+        })
+        fallback = (bands, content_h, geo)
+        if max_height is None or (
+            total_h <= max_height and not geo["over_budget"]
+        ):
+            return fallback
+    return fallback
 
 class Network:
     """Thread-safe JSON-lines socket with a single reader thread."""
@@ -1208,11 +1234,16 @@ class PixelGame:
             sizes.append(font.get_linesize() if font is not None else fallback)
         return tuple(sizes)
 
+    def _hud_stack_layout(self, width, max_height=None, ping_w=0):
+        """Return the coordinated event-feed and HUD layout."""
+        return hud_stack_layout(
+            *self._hud_line_sizes(), width, ping_w=ping_w,
+            max_height=max_height,
+        )
+
     def _hud_content_height(self, width, max_height=None):
-        """Return the selected HUD content height for a width and height budget."""
-        return hud_layout(
-            *self._hud_line_sizes(), width, max_height=max_height,
-        )[1]
+        """Return the selected main HUD panel height for a width and budget."""
+        return self._hud_stack_layout(width, max_height=max_height)[1]
 
     def draw_hud(self, surface, map_bottom, state):
         h, w = surface.get_height(), surface.get_width()
@@ -1229,11 +1260,32 @@ class PixelGame:
 
         # Keep the same one-tile map reserve as resize_viewport().
         hud_budget = h - HUD_MAP_TOP - HUD_MAP_GAP - TILE_SIZE
-        bands, content_h, geo = hud_layout(
-            title_ls, small_ls, tiny_ls, w,
-            ping_w=ping_text.get_width(), max_height=hud_budget,
+        bands, content_h, geo = self._hud_stack_layout(
+            w, max_height=hud_budget, ping_w=ping_text.get_width(),
         )
-        hud_y = min(map_bottom + HUD_MAP_GAP, max(0, h - content_h))
+        hud_y = min(
+            map_bottom + HUD_MAP_GAP + geo["log_stack_h"],
+            max(0, h - content_h),
+        )
+        if geo["log_lines"]:
+            log_y = hud_y - HUD_BLOCK_GAP - geo["log_panel_h"]
+            log_rect = pygame.Rect(0, log_y, w, geo["log_panel_h"])
+            pygame.draw.rect(surface, (24, 33, 29), log_rect, border_radius=5)
+            pygame.draw.rect(surface, (75, 91, 66), log_rect, 1, border_radius=5)
+            log_step = tiny_ls + HUD_LINE_GAP
+            for i, line in enumerate(self.logs[-geo["log_lines"]:]):
+                bold_font = getattr(self, "bold_tiny_font", None)
+                log_font = (
+                    bold_font if self._log_bold(line) and bold_font
+                    else self.tiny_font
+                )
+                surface.blit(
+                    log_font.render(
+                        fit_text(log_font, line, geo["avail"]), True,
+                        self._log_color(line),
+                    ),
+                    (geo["left_x"], log_y + HUD_LOG_PAD + i * log_step),
+                )
         panel_h = h - hud_y
         pygame.draw.rect(surface, HUD_BG, (0, hud_y, w, panel_h))
         pygame.draw.line(surface, (157, 119, 65), (0, hud_y), (w, hud_y), 3)
@@ -1353,28 +1405,7 @@ class PixelGame:
                 (geo["left_x"], hud_y + bands["controls2"][0]),
             )
 
-        if "logs" in bands:
-            log_count = geo["log_lines"]
-            rule_y = hud_y + bands["logs"][0] - HUD_BLOCK_GAP // 2
-            pygame.draw.line(
-                surface, (75, 91, 66),
-                (geo["left_x"], rule_y),
-                (w - HUD_CONTENT_X, rule_y), 1,
-            )
-            log_step = tiny_ls + HUD_LINE_GAP
-            for i, line in enumerate(self.logs[-log_count:]):
-                bold_font = getattr(self, "bold_tiny_font", None)
-                log_font = (
-                    bold_font if self._log_bold(line) and bold_font
-                    else self.tiny_font
-                )
-                surface.blit(
-                    log_font.render(
-                        fit_text(log_font, line, geo["avail"]),
-                        True, self._log_color(line),
-                    ),
-                    (geo["left_x"], hud_y + bands["logs"][0] + i * log_step),
-                )
+
 
     def _direction(self, event):
         char = getattr(event, "unicode", "") or ""
@@ -1824,11 +1855,16 @@ class PixelGame:
     def resize_viewport(self, width: int, height: int):
         """Keep the server tile window within the map area reserved above the HUD."""
         visible_w = max(1, width // TILE_SIZE)
-        hud_budget = height - HUD_MAP_TOP - HUD_MAP_GAP - TILE_SIZE
-        content_h = self._hud_content_height(width, max_height=hud_budget)
+        map_budget = height - HUD_MAP_TOP - HUD_MAP_GAP - TILE_SIZE
+        _bands, content_h, geo = self._hud_stack_layout(
+            width, max_height=map_budget,
+        )
         render_h = max(
             1,
-            (height - content_h - HUD_MAP_TOP - HUD_MAP_GAP) // TILE_SIZE,
+            (
+                height - content_h - geo["log_stack_h"]
+                - HUD_MAP_TOP - HUD_MAP_GAP
+            ) // TILE_SIZE,
         )
         server_visible_h = max(11, render_h)
         half_w = max(5, min(40, (visible_w - 1) // 2))
