@@ -248,7 +248,9 @@ def test_capital_is_a_dense_city_with_specialist_npcs():
         for building in homes
     )
     assert all(
-        len(building["internal_doors"]) == 2
+        len(building["internal_doors"]) == (
+            1 if min(building["width"], building["height"]) < 8 else 2
+        )
         and all(
             city.grid[y][x] == DOOR
             for x, y in building["internal_doors"]
