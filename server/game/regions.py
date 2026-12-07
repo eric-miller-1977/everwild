@@ -564,11 +564,12 @@ def _city_district_for_block(row, column, block_count):
 
 
 def _shape_city_block(grid, bounds, buildings, district):
-    """Turn a paved block into a walkable yard network with fronts and alleys.
+    """Shape a block as a planted courtyard with legible door-to-street paths.
 
-    The outer ring remains paved and connected to the surrounding streets.
-    House entrances receive a one-cell path to the correct street edge, while
-    the remaining block becomes a varied yard surface rather than more road.
+    Ground is deliberately calm and deterministic: grass is the dominant
+    surface, dirt marks only circulation and the shared court, and trees are
+    placed in small separated groups. This avoids the noisy checkerboard
+    produced by per-tile random terrain.
     """
     x0, y0, x1, y1 = bounds
     building_cells = {
@@ -577,26 +578,26 @@ def _shape_city_block(grid, bounds, buildings, district):
         for y in range(building["y"], building["y"] + building["height"])
         for x in range(building["x"], building["x"] + building["width"])
     }
-    if district == "poor":
-        dirt_chance = 0.62
-    elif district == "artisan":
-        dirt_chance = 0.48
-    elif district == "wealthy":
-        dirt_chance = 0.08
-    elif district == "residential":
-        dirt_chance = 0.16
-    else:
-        dirt_chance = 0.25
 
+    # Keep a continuous paved perimeter. The inside is a coherent green court,
+    # not a random mix of grass and dirt.
     for y in range(y0, y1 + 1):
         for x in range(x0, x1 + 1):
             if (x, y) in building_cells:
                 continue
-            boundary = x in (x0, x1) or y in (y0, y1)
-            if boundary:
+            if x in (x0, x1) or y in (y0, y1):
                 grid[y][x] = ROAD
             else:
-                grid[y][x] = DIRT if RNG.random() < dirt_chance else GRASS
+                grid[y][x] = GRASS
+
+    # A modest shared hard-standing gives each block a visible centre.
+    court_cx = (x0 + x1) // 2
+    court_cy = (y0 + y1) // 2
+    for y in range(court_cy - 1, court_cy + 2):
+        for x in range(court_cx - 2, court_cx + 3):
+            if (x0 < x < x1 and y0 < y < y1
+                    and (x, y) not in building_cells):
+                grid[y][x] = DIRT
 
     street_paths = set()
     for building in buildings:
@@ -636,7 +637,8 @@ def _shape_city_block(grid, bounds, buildings, district):
             for dx, dy in ((0, -1), (1, 0), (0, 1), (-1, 0)):
                 nxt = (cx + dx, cy + dy)
                 nx, ny = nxt
-                if (nxt in parent or not (x0 <= nx <= x1 and y0 <= ny <= y1)
+                if (nxt in parent
+                        or not (x0 <= nx <= x1 and y0 <= ny <= y1)
                         or nxt in building_cells):
                     continue
                 parent[nxt] = current
@@ -659,11 +661,11 @@ def _shape_city_block(grid, bounds, buildings, district):
         building["street_path"] = tuple(path)
         street_paths.update(path)
 
-    # A few trees make the shared yards feel like courtyards and pocket gardens.
-    # Keep them away from buildings and all door-to-street paths.
+    # Plant a few trees in deliberate, separated garden positions. Exclude
+    # house edges, the shared court, and every access path.
     tree_candidates = []
-    for y in range(y0 + 1, y1):
-        for x in range(x0 + 1, x1):
+    for y in range(y0 + 2, y1 - 1):
+        for x in range(x0 + 2, x1 - 1):
             cell = (x, y)
             if grid[y][x] != GRASS or cell in building_cells:
                 continue
@@ -678,12 +680,16 @@ def _shape_city_block(grid, bounds, buildings, district):
             ):
                 continue
             tree_candidates.append(cell)
-    RNG.shuffle(tree_candidates)
+
+    # Coordinate ordering makes the same block look the same on every run.
+    tree_candidates.sort(
+        key=lambda cell: ((cell[0] * 17 + cell[1] * 31) % 97, cell[1], cell[0])
+    )
     tree_cells = []
-    desired_trees = RNG.randint(2, 4)
+    desired_trees = 3 if district in ("wealthy", "civic", "residential") else 2
     for cell in tree_candidates:
         if all(
-            max(abs(cell[0] - other[0]), abs(cell[1] - other[1])) >= 3
+            max(abs(cell[0] - other[0]), abs(cell[1] - other[1])) >= 4
             for other in tree_cells
         ):
             tree_cells.append(cell)
@@ -691,7 +697,6 @@ def _shape_city_block(grid, bounds, buildings, district):
                 break
     for tx, ty in tree_cells:
         grid[ty][tx] = TREE
-
 
 def _populate_city_outdoor_furniture(level):
     """Scatter non-blocking street and courtyard details by neighbourhood."""
