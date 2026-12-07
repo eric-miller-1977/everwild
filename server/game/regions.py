@@ -1,4 +1,6 @@
-"""Generation and routing for the frostlands, desert and swamp regions."""
+"""Generation and routing for the frostlands, desert, swamp and quarry regions."""
+import math
+
 from config import (
     DESERT_ROCK, DUNE, GRASS, ICE, MUD, REEDS, REGION_GATE, ROCK, SAND,
     SNOW, SNOW_TREE, SWAMP_TREE, SWAMP_WATER, WALKABLE, WATER,
@@ -29,6 +31,13 @@ REGIONS = {
         "entry": (WORLD_W // 2, 1),
         "home_entry": (WORLD_W // 2, WORLD_H - 2),
     },
+    "quarry": {
+        "name": "Старые каменоломни",
+        "ground": CAVE,
+        "gate": (WORLD_W - 1, WORLD_H // 2),
+        "entry": (WORLD_W - 2, WORLD_H // 2),
+        "home_entry": (1, WORLD_H // 2),
+    },
 }
 
 
@@ -38,6 +47,18 @@ def _ellipse(grid, cx, cy, rx, ry, tile):
         for x in range(max(2, cx - rx), min(WORLD_W - 2, cx + rx + 1)):
             if ((x - cx) / max(1, rx)) ** 2 + ((y - cy) / max(1, ry)) ** 2 <= 1:
                 grid[y][x] = tile
+
+
+def _quarry_ring(grid, cx, cy, rx, ry, thickness):
+    """Draw one rocky terrace around an open quarry floor."""
+    inner_rx = max(1, rx - thickness)
+    inner_ry = max(1, ry - thickness)
+    for y in range(max(2, cy - ry), min(WORLD_H - 2, cy + ry + 1)):
+        for x in range(max(2, cx - rx), min(WORLD_W - 2, cx + rx + 1)):
+            outer = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2
+            inner = ((x - cx) / inner_rx) ** 2 + ((y - cy) / inner_ry) ** 2
+            if outer <= 1.0 and inner >= 1.0:
+                grid[y][x] = ROCK
 
 
 def _make_terrain(region_id):
@@ -73,6 +94,35 @@ def _make_terrain(region_id):
             cx, cy = RNG.randint(22, WORLD_W - 23), RNG.randint(22, WORLD_H - 23)
             _ellipse(grid, cx, cy, RNG.randint(3, 5), RNG.randint(3, 5), WATER)
             _ellipse(grid, cx, cy, 2, 2, GRASS)
+
+    elif region_id == "quarry":
+        # Exposed rock fields lead into a terraced, abandoned open pit.
+        for _ in range(24):
+            _ellipse(grid, RNG.randint(18, WORLD_W - 18),
+                     RNG.randint(16, WORLD_H - 16),
+                     RNG.randint(2, 7), RNG.randint(2, 6), ROCK)
+        _quarry_ring(grid, 126, 120, 70, 51, 6)
+        _quarry_ring(grid, 126, 120, 48, 35, 5)
+        _quarry_ring(grid, 126, 120, 27, 20, 4)
+        _quarry_ring(grid, 58, 120, 19, 15, 4)
+
+        # A winding service track connects the entrance camp, open pit and adit.
+        span = WORLD_W - 34
+        for x in range(WORLD_W - 4, 30, -1):
+            progress = (WORLD_W - 4 - x) / span
+            center_y = WORLD_H // 2 + round(
+                8 * math.sin(progress * math.pi * 2.2)
+                + 3 * math.sin(progress * math.pi * 5.1)
+            )
+            for dx in (-1, 0, 1):
+                for dy in range(-2, 3):
+                    px, py = x + dx, center_y + dy
+                    if 1 <= px < WORLD_W - 1 and 1 <= py < WORLD_H - 1:
+                        grid[py][px] = CAVE
+        # A compact, quiet camp at the entrance.
+        for y in range(112, 129):
+            for x in range(199, 221):
+                grid[y][x] = CAVE
 
     else:
         # Dark pools, reed beds and twisted trees make routes hard to read.
@@ -116,6 +166,10 @@ def _open_approach(grid, region_id):
         for py in range(1, 9):
             for px in range(x - 2, x + 3):
                 grid[py][px] = MUD
+    elif region_id == "quarry":
+        for px in range(WORLD_W - 9, WORLD_W - 1):
+            for py in range(y - 3, y + 4):
+                grid[py][px] = CAVE
     grid[y][x] = REGION_GATE
 
 
@@ -176,6 +230,46 @@ def _populate(level, region_id):
             ("J", "desert_trader", "Караванный торговец", "Сборщик пошлин"),
         ):
             add(char, name=name, profession=job, profession_name=role)
+    elif region_id == "quarry":
+        guide = spawn(206, 118, "v")
+        guide.name = "Бран, бывший каменотёс"
+        guide.profession = "quarry_guide"
+        guide.profession_name = "Старый каменотёс"
+        level.entities.append(guide)
+        occupied.add((guide.x, guide.y))
+        level.structures.extend((
+            {"type": "campfire", "x": 210, "y": 121,
+             "name": "Костёр", "glyph": "🔥"},
+            {"type": "workbench", "x": 214, "y": 121,
+             "name": "Верстак", "glyph": "🛠"},
+        ))
+
+        def add_quarry_group(char, count, x_min, x_max, tier=None):
+            cells = [
+                point for point in candidates
+                if x_min <= point[0] <= x_max and point not in occupied
+                and not (199 <= point[0] <= 221 and 110 <= point[1] <= 129)
+            ]
+            RNG.shuffle(cells)
+            for x, y in cells[:count]:
+                occupied.add((x, y))
+                entity = spawn(x, y, char)
+                if tier is not None:
+                    entity.tier = tier
+                level.entities.append(entity)
+
+        # The approach is quiet; the pit and old western adit grow dangerous.
+        add_quarry_group("r", 7, 160, 225)
+        add_quarry_group("g", 4, 160, 225)
+        add_quarry_group("g", 12, 92, 159)
+        add_quarry_group("b", 6, 92, 159)
+        add_quarry_group("g", 8, 30, 91)
+        add_quarry_group("b", 6, 30, 91)
+        add_quarry_group("z", 2, 30, 91)
+        add_quarry_group("C", 2, 160, 225, tier=1)
+        add_quarry_group("C", 3, 92, 159, tier=2)
+        add_quarry_group("C", 3, 30, 91, tier=3)
+
     else:
         for char, count in (("K", 22), ("T", 14), ("V", 15), ("X", 8)):
             for _ in range(count):

@@ -264,7 +264,7 @@ def generate_world():
     for y in range(WORLD_H):
         grid[y][0] = grid[y][WORLD_W - 1] = ROCK
 
-    # Three permanent border passages connect the heartlands to neighboring regions.
+    # Four permanent border passages connect the heartlands to neighboring regions.
     center = WORLD_W // 2
     grid[0][center] = REGION_GATE
     for y in range(1, 10):
@@ -273,6 +273,9 @@ def generate_world():
     for y in range(WORLD_H - 10, WORLD_H - 1):
         grid[y][center] = ROAD
     side = WORLD_H // 2
+    grid[side][0] = REGION_GATE
+    for x in range(1, 10):
+        grid[side][x] = ROAD
     grid[side][WORLD_W - 1] = REGION_GATE
     for x in range(WORLD_W - 10, WORLD_W - 1):
         grid[side][x] = ROAD
@@ -283,6 +286,7 @@ def generate_world():
     for portal_inside in (
         (center, 9),
         (center, WORLD_H - 10),
+        (9, side),
         (WORLD_W - 10, side),
     ):
         exit_routes.update(
@@ -320,6 +324,7 @@ def generate_world():
         (center, 0): ('frostlands', (center, WORLD_H - 2)),
         (WORLD_W - 1, side): ('desert', (1, side)),
         (center, WORLD_H - 1): ('swamp', (center, 1)),
+        (0, side): ('quarry', (WORLD_W - 2, side)),
     }
     lvl.entities = entities
     lvl.cave_pos = cave_pos

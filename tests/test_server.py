@@ -166,7 +166,7 @@ def test_teleport_chat_command_is_rejected_outside_creative_mode(game, session):
     original_level = session.level
     original_position = (session.player.x, session.player.y)
 
-    game.handle(session, {"t": "chat", "text": ":tp city"})
+    game.handle(session, {"t": "chat", "text": ":tp quarry"})
 
     assert session.level is original_level
     assert (session.player.x, session.player.y) == original_position
@@ -190,6 +190,7 @@ def test_creative_chat_teleport_supports_remaining_region_aliases_and_reuses_reg
         ("snow", "frostlands"),
         ("swamp", "swamp"),
         ("sand", "desert"),
+        ("quarry", "quarry"),
         ("forest", "heartlands"),
     )
     saved_region = None
@@ -250,7 +251,7 @@ def test_dead_creative_player_cannot_use_chat_teleport():
     original_level = session.level
     session.player.hp = 0
 
-    game.handle(session, {"t": "chat", "text": ":tp city"})
+    game.handle(session, {"t": "chat", "text": ":tp quarry"})
 
     assert session.level is original_level
     assert any(
@@ -550,6 +551,7 @@ def test_move_does_not_gather_resource_with_wrong_tool(
         ("crop_farmer", "crop_farmer"),
         ("herder", "herder"),
         ("resident", "resident"),
+        ("quarry_guide", "quarry_guide"),
         (None, "resident"),
     ],
 )
@@ -1234,3 +1236,34 @@ def test_region_state_reports_region_identity(game, session):
 
 
 
+
+
+
+def test_quarry_mining_improves_with_depth_and_can_find_crystals(
+    game, session, monkeypatch,
+):
+    quarry = game.get_region("quarry")
+    quarry.entities.clear()
+    session.view["current"] = quarry
+    session.player.equipped_tool = "pickaxe"
+    session.player.y = 120
+
+    roll = [0.50]
+    monkeypatch.setattr(server_module.RNG, "random", lambda: roll[0])
+    monkeypatch.setattr(
+        server_module.RNG, "randint", lambda low, _high: low,
+    )
+
+    for x, value, expected_item in (
+        (200, 0.50, "stone"),
+        (150, 0.10, "iron_ore"),
+        (80, 0.05, "crystal"),
+    ):
+        session.player.x = x - 1
+        quarry.grid[120][x] = server_module.config.ROCK
+        roll[0] = value
+        before = session.player.inventory.count(expected_item)
+
+        assert server_module.use_tool(session.view, 1, 0)
+        assert quarry.grid[120][x] == server_module.config.CAVE
+        assert session.player.inventory.count(expected_item) == before + 1

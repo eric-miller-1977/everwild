@@ -18,6 +18,8 @@ ITEMS = {
                 desc='Корм для кур, коров и овец. Одной порции хватает на один цикл продукции.'),
     'hide': dict(name='Шкура', kind='material', price=12, shop_tier=0,
                  desc='Трофей охоты. Можно продать торговцу.'),
+    'crystal': dict(name='Горный кристалл', kind='material', price=60, shop_tier=2,
+                    desc='Редкая находка из глубоких каменных жил. Ценится торговцами.'),
     'egg': dict(name='Яйцо', kind='consumable', heal=2, price=3, shop_tier=0,
                 desc='Продукт от курицы. Восстанавливает 2 HP.',
                 use_text='Ты съедаешь яйцо: +2 HP.'),
@@ -225,7 +227,7 @@ SELL_PRICES = {
     'carrot_seed': 2, 'potato_seed': 2,
     'carrot': 3, 'potato': 3, 'fertilizer': 3,
     'watering_can': 17, 'bread': 5, 'vegetable_stew': 8,
-    'hay': 2, 'egg': 3, 'milk': 5, 'wool': 8, 'hide': 7,
+    'hay': 2, 'egg': 3, 'milk': 5, 'wool': 8, 'hide': 7, 'crystal': 40,
 }
 
 # Рост идёт игровыми тиками мира (один тик примерно 0,6 секунды реального времени).
