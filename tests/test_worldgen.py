@@ -1,4 +1,5 @@
 """Regression tests for procedural world generation."""
+from math import hypot
 from pathlib import Path
 import sys
 
@@ -6,7 +7,7 @@ GAME_DIR = Path(__file__).resolve().parents[1] / "server" / "game"
 sys.path.insert(0, str(GAME_DIR))
 
 from config import (  # noqa: E402
-    DIRT, DOOR, FLOOR, FURNITURE, GRASS, HOUSE, RNG, ROAD, REGION_GATE,
+    DIRT, DOOR, FENCE_GATE, FLOOR, FURNITURE, GRASS, HOUSE, RNG, ROAD, REGION_GATE,
     SIGHT, TREE,
     WALKABLE, WORLD_W, WORLD_H, DUNGEON_W, DUNGEON_H, DUNGEON_DEPTH,
 )
@@ -141,6 +142,32 @@ def test_capital_is_a_dense_city_with_specialist_npcs():
     assert city.player_start == expected_city_start
     assert city.grid[city.player_start[1]][city.player_start[0]] == ROAD
 
+    castle = next(
+        building for building in city.city_buildings
+        if building.get("object_id") == "castle_keep"
+    )
+    assert (castle["x"], castle["y"], castle["width"], castle["height"]) == (
+        108, 108, 24, 24,
+    )
+    landmarks = {
+        building.get("object_id") for building in city.city_buildings
+    }
+    assert {"city_library", "city_museum", "city_guildhall"} <= landmarks
+    assert city.grid[120][144] == FENCE_GATE
+    assert city.grid[120][212] == FENCE_GATE
+
+    outlaws = [
+        entity for entity in city.entities
+        if entity.profession == "city_bandit"
+    ]
+    assert len(outlaws) >= 6
+    assert all(
+        entity.kind == "enemy"
+        and entity.city_district == "slums"
+        and 98 <= hypot(entity.x - 120, entity.y - 120) <= 116
+        for entity in outlaws
+    )
+
     plaza_npcs = [
         entity for entity in city.entities
         if getattr(entity, "city_district", None) == "plaza"
@@ -159,14 +186,13 @@ def test_capital_is_a_dense_city_with_specialist_npcs():
     house_cells = sum(tile == HOUSE for row in city.grid for tile in row)
     grass_cells = sum(tile == GRASS for row in city.grid for tile in row)
 
-    # Local carriageways are three tiles wide, with walkable dirt shoulders.
-    # The central distributor remains five tiles wide for visual hierarchy.
-    assert [
-        city.grid[y][10] for y in range(33, 40)
-    ] == [DIRT, DIRT, ROAD, ROAD, ROAD, DIRT, DIRT]
-    assert [
-        city.grid[y][10] for y in range(121, 128)
-    ] == [DIRT, ROAD, ROAD, ROAD, ROAD, ROAD, DIRT]
+    # The castle ward and prosperous town are separated by walkable gates.
+    assert city.grid[120][144] == FENCE_GATE
+    assert city.grid[120][212] == FENCE_GATE
+    assert city.grid[120][28] == FENCE_GATE
+    reachable = reachable_from(city.grid, city.player_start)
+    assert (144, 120) in reachable
+    assert (212, 120) in reachable
     tree_cells = sum(tile == TREE for row in city.grid for tile in row)
     assert house_cells > 1000
     assert grass_cells > 5000
