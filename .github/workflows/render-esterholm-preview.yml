@@ -1,9 +1,8 @@
 name: Render Esterholm preview
 
 on:
-  push:
-    branches:
-      - preview/esterholm-visual
+  pull_request:
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: read
