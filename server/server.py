@@ -637,12 +637,13 @@ class GameServer:
         elif s.player.hp <= 0:
             s.say('Сначала возродись, затем используй телепорт.')
         elif len(arguments) != 1:
-            s.say('Использование: :tp snow|swamp|sand|forest')
+            s.say('Использование: :tp snow|swamp|sand|quarry|forest')
         else:
             aliases = {
                 'snow': 'frostlands',
                 'swamp': 'swamp',
                 'sand': 'desert',
+                'quarry': 'quarry',
                 'forest': 'heartlands',
             }
             alias = arguments[0].casefold()
@@ -1025,6 +1026,7 @@ class GameServer:
             else:
                 dialogue_id = job if job in (
                     'guard', 'crop_farmer', 'herder', 'resident',
+                    'quarry_guide',
                 ) else 'resident'
             self.start_npc_dialogue(s, target, dialogue_id)
         else:

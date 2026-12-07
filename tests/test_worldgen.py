@@ -74,6 +74,7 @@ def test_new_regions_are_square_have_unique_exits_and_regional_creatures():
         "frostlands": "B",
         "desert": "Q",
         "swamp": "K",
+        "quarry": "g",
     }
     previous_rng_state = RNG.getstate()
     try:
@@ -108,12 +109,25 @@ def test_new_regions_are_square_have_unique_exits_and_regional_creatures():
                     if entity.char in {"K", "T", "V", "X"} and entity.concealed
                 ]
                 assert hidden
+
+            if region_id == "quarry":
+                guides = [
+                    entity for entity in level.entities
+                    if entity.profession == "quarry_guide"
+                ]
+                assert len(guides) == 1
+                assert guides[0].name == "Бран, бывший каменотёс"
+                assert {structure["type"] for structure in level.structures} == {
+                    "campfire", "workbench",
+                }
+                assert {entity.tier for entity in level.entities
+                        if entity.kind == "chest"} == {1, 2, 3}
     finally:
         RNG.setstate(previous_rng_state)
 
 
 
-def test_all_three_border_passages_are_reachable_from_the_starting_village():
+def test_all_four_border_passages_are_reachable_from_the_starting_village():
     previous_rng_state = RNG.getstate()
     try:
         RNG.seed(20261228)
@@ -124,8 +138,8 @@ def test_all_three_border_passages_are_reachable_from_the_starting_village():
     reachable = reachable_from(world.grid, world.player_start)
     assert set(world.exits) == {
         (WORLD_W // 2, 0),
+        (0, WORLD_H // 2),
         (WORLD_W - 1, WORLD_H // 2),
         (WORLD_W // 2, WORLD_H - 1),
     }
-    assert (0, WORLD_H // 2) not in world.exits
     assert set(world.exits) <= reachable

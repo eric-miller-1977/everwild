@@ -202,14 +202,32 @@ def use_tool(state, dx, dy):
             log.append('Край мира киркой не пробить.')
             return False
         lvl.grid[y][x] = CAVE
-        # Один вид ресурса за удар: камень встречается чаще руды.
-        if RNG.random() < 0.75:
-            resource_id = 'stone'
-            resource_name = 'камень'
+        # Deeper quarry rock is richer: iron becomes more common and rare
+        # crystals appear only beyond the old inner workings.
+        if getattr(lvl, 'region_id', None) == 'quarry':
+            depth = max(0, lvl.w - 2 - x)
+            roll = RNG.random()
+            if depth >= 120 and roll < 0.12:
+                resource_id, resource_name, amount = 'crystal', 'горный кристалл', 1
+            elif depth >= 120 and roll < 0.62:
+                resource_id, resource_name = 'iron_ore', 'железная руда'
+                amount = RNG.randint(1, 3)
+            elif 60 <= depth < 120 and roll < 0.04:
+                resource_id, resource_name, amount = 'crystal', 'горный кристалл', 1
+            elif 60 <= depth < 120 and roll < 0.39:
+                resource_id, resource_name = 'iron_ore', 'железная руда'
+                amount = RNG.randint(1, 2)
+            elif depth < 60 and roll < 0.25:
+                resource_id, resource_name = 'iron_ore', 'железная руда'
+                amount = RNG.randint(1, 2)
+            else:
+                resource_id, resource_name = 'stone', 'камень'
+                amount = RNG.randint(1, 3)
+        elif RNG.random() < 0.75:
+            resource_id, resource_name = 'stone', 'камень'
             amount = RNG.randint(1, 3)
         else:
-            resource_id = 'iron_ore'
-            resource_name = 'железная руда'
+            resource_id, resource_name = 'iron_ore', 'железная руда'
             amount = RNG.randint(1, 2)
         inv.add(resource_id, amount)
         log.append(f'Ты разбиваешь скалу киркой: {resource_name} x{amount}.')
