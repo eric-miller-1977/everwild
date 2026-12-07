@@ -986,16 +986,19 @@ def _make_city_terrain(building_records=None):
                      (y0 + y1) / 2 - CITY_CENTER[1]) > 116:
                 continue
             district = _city_district_for_block(bounds)
-            x_slots = [x0 + 2]
+            # Four-by-four lots in full blocks, three-by-three in medium
+            # blocks, and compact pairs along the map edge. One-tile service
+            # alleys remain between houses so entrances stay connected.
+            x_slots = [x0 + 1, x0 + 10]
             if x1 - x0 >= 24:
-                x_slots.append(x1 - 12)
-            y_slots = [(y0 + 2, "north")]
-            if y1 - y0 >= 24:
-                y_slots.append((y1 - 11, "south"))
+                x_slots.append(x0 + 19)
             if x1 - x0 >= 34:
-                x_slots.insert(1, x0 + 13)
+                x_slots.append(x0 + 28)
+            y_slots = [(y0 + 1, "north"), (y0 + 10, "south")]
+            if y1 - y0 >= 24:
+                y_slots.append((y0 + 19, "north"))
             if y1 - y0 >= 34:
-                y_slots.insert(1, (y0 + 13, "north"))
+                y_slots.append((y0 + 28, "south"))
 
             slots = [
                 (bx, by, facing)
@@ -1004,33 +1007,32 @@ def _make_city_terrain(building_records=None):
             ]
             first_building_index = len(building_records)
             for slot_index, (bx, by, facing) in enumerate(RNG.sample(slots, len(slots))):
-                # A small lot offset breaks the repetitive row/column alignment.
-                bx += RNG.randint(-2, 2)
-                by += RNG.randint(-2, 2)
+                # Narrow footprints and alternating entrances create a dense
+                # but passable medieval lane network inside each block.
                 if district == "poor":
                     building_type = (
-                        "shop" if slot_index == 0 else
-                        "workshop" if slot_index == 2 else "residential"
+                        "shop" if slot_index % 7 == 0 else
+                        "workshop" if slot_index % 4 == 2 else "residential"
                     )
-                    width, height = RNG.randint(7, 9), RNG.randint(6, 8)
+                    width, height = 8, RNG.randint(7, 8)
                 elif district == "artisan":
                     building_type = (
-                        "workshop" if slot_index in (0, 2) else
-                        "shop" if slot_index == 1 else "residential"
+                        "workshop" if slot_index % 4 in (0, 2) else
+                        "shop" if slot_index % 4 == 1 else "residential"
                     )
-                    width, height = RNG.randint(9, 10), RNG.randint(8, 9)
+                    width, height = 8, RNG.randint(7, 8)
                 elif district == "wealthy":
                     building_type = (
-                        "shop" if slot_index == 0 else "residential"
+                        "shop" if slot_index % 5 == 0 else "residential"
                     )
-                    width, height = RNG.randint(9, 11), RNG.randint(8, 10)
+                    width, height = 8, RNG.randint(7, 8)
                 else:
                     building_type = (
                         "workshop" if slot_index == 0 and district == "mixed"
-                        else "shop" if slot_index == 1
+                        else "shop" if slot_index % 7 == 1
                         else "residential"
                     )
-                    width, height = RNG.randint(8, 10), RNG.randint(7, 9)
+                    width, height = 8, RNG.randint(7, 8)
 
                 if any(
                     grid[py][px] != GRASS
