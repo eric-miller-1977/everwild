@@ -6,7 +6,8 @@ GAME_DIR = Path(__file__).resolve().parents[1] / "server" / "game"
 sys.path.insert(0, str(GAME_DIR))
 
 from config import (  # noqa: E402
-    DOOR, FLOOR, FURNITURE, GRASS, HOUSE, RNG, ROAD, REGION_GATE, SIGHT,
+    DIRT, DOOR, FLOOR, FURNITURE, GRASS, HOUSE, RNG, ROAD, REGION_GATE,
+    SIGHT, TREE,
     WALKABLE, WORLD_W, WORLD_H, DUNGEON_W, DUNGEON_H, DUNGEON_DEPTH,
 )
 from dungeon import generate_dungeon  # noqa: E402
@@ -153,11 +154,41 @@ def test_capital_is_a_dense_city_with_specialist_npcs():
     ]
     assert len(visible_npcs) >= 8
 
-    # City blocks contain many walkable interiors and continuous paved streets.
+    # Streets stay continuous, but most block interiors are now courtyards,
+    # paths and gardens instead of another sheet of paved road.
     house_cells = sum(tile == HOUSE for row in city.grid for tile in row)
     road_cells = sum(tile == ROAD for row in city.grid for tile in row)
+    dirt_cells = sum(tile == DIRT for row in city.grid for tile in row)
+    grass_cells = sum(tile == GRASS for row in city.grid for tile in row)
+    tree_cells = sum(tile == TREE for row in city.grid for tile in row)
     assert house_cells > 1000
-    assert road_cells > 30000
+    assert road_cells > 20000
+    assert dirt_cells > 1500
+    assert grass_cells > 5000
+    assert tree_cells > 40
+
+    block_buildings = [
+        building for building in city.city_buildings
+        if building.get("block_id") is not None
+    ]
+    assert len(block_buildings) >= 100
+    assert {
+        building["district"] for building in block_buildings
+    } >= {"poor", "artisan", "wealthy", "residential", "mixed", "civic"}
+    for building in block_buildings:
+        path = building.get("street_path", ())
+        assert len(path) >= 2
+        assert all(city.grid[y][x] in WALKABLE for x, y in path)
+        assert city.grid[path[-1][1]][path[-1][0]] == ROAD
+
+    outdoor_props = [
+        item for item in city.city_furniture if item.get("outdoor")
+    ]
+    assert len(outdoor_props) >= 90
+    assert {item["district"] for item in outdoor_props} >= {
+        "poor", "artisan", "wealthy", "residential", "mixed", "civic",
+    }
+    assert all(not item.get("blocking", True) for item in outdoor_props)
 
     jobs = {entity.profession for entity in city.entities}
     shop_categories = {

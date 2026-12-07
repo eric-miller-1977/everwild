@@ -2260,6 +2260,7 @@ def test_city_furniture_sprites_can_be_created():
     kinds = (
         "bed", "table", "chair", "hearth", "shelf", "counter", "plant",
         "wardrobe", "bookcase", "barrel", "crate", "bench", "rug", "mat",
+        "well", "cart", "woodpile", "flower_bed", "lamp_post", "notice_board",
     )
     sprites = [make_sprite(kind) for kind in kinds]
     assert all(sprite.get_size() == (16, 16) for sprite in sprites)
