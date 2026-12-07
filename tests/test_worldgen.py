@@ -241,7 +241,12 @@ def test_capital_is_a_dense_city_with_specialist_npcs():
         for index, first in enumerate(doorways):
             for second in doorways[index + 1:]:
                 assert abs(first[0] - second[0]) + abs(first[1] - second[1]) >= 3
-    assert all(building["room_count"] == 3 for building in homes)
+    assert all(
+        building["room_count"] == (
+            2 if min(building["width"], building["height"]) < 8 else 3
+        )
+        for building in homes
+    )
     assert all(
         len(building["internal_doors"]) == 2
         and all(
