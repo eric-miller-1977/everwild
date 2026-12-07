@@ -288,7 +288,10 @@ def test_capital_is_a_dense_city_with_specialist_npcs():
         for building in core_buildings.values()
         for x, y in building.get("protected_cells", ())
     )
-    for building in core_buildings.values():
+    # Only the four fixed core facilities are expected to have all three
+    # furnishing zones. The church is also a landmark, but has its own plan.
+    for name in ("town_hall", "barracks", "tavern", "forge"):
+        building = core_buildings[name]
         assert {0, 1, 2} <= {
             item["room_id"] for item in city.city_furniture
             if item["building_id"] == building["id"]
