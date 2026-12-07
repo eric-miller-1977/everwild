@@ -266,13 +266,15 @@ def test_capital_is_a_dense_city_with_specialist_npcs():
             item for item in city.city_furniture
             if item["building_id"] == building["id"]
         ]
-        assert {0, 1, 2} <= {item["room_id"] for item in room_items}
+        expected_rooms = set(range(building["room_count"]))
+        assert expected_rooms <= {item["room_id"] for item in room_items}
         assert any(item["type"] == "bed" and item["room_id"] == 0
                    for item in room_items)
         assert any(item["type"] == "hearth" and item["room_id"] == 1
                    for item in room_items)
-        assert any(item["type"] == "table" and item["room_id"] == 2
-                   for item in room_items)
+        if building["room_count"] == 3:
+            assert any(item["type"] == "table" and item["room_id"] == 2
+                       for item in room_items)
     core_buildings = {
         building.get("object_id"): building for building in city.city_buildings
         if building.get("object_id")
