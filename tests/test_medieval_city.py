@@ -240,31 +240,74 @@ def test_neighbourhood_blocks_are_packed_with_burgage_houses():
     assert coverage[len(coverage) // 2] >= 0.42
 
 
-def test_block_frontages_face_the_street():
+def test_no_street_runs_straight_across_the_whole_city():
     grid = _city().grid
-    edge_cells = 0
-    built_cells = 0
-    for records in _block_records(_city()).values():
-        x0, y0, x1, y1 = records[0]["block_bounds"]
-        perimeter = [
+    height, width = len(grid), len(grid[0])
+
+    def long_run_share(transpose):
+        total = 0
+        long = 0
+        for outer in range(height):
+            inner = 0
+            while inner < width:
+                cell = grid[inner][outer] if transpose else grid[outer][inner]
+                if cell != ROAD:
+                    inner += 1
+                    continue
+                end = inner
+                while end < width and (
+                    grid[end][outer] if transpose else grid[outer][end]
+                ) == ROAD:
+                    end += 1
+                run = end - inner
+                total += run
+                if run >= 30:
+                    long += run
+                inner = end
+        return total, long
+
+    straight = 0
+    roads = 0
+    for transpose in (False, True):
+        total, long = long_run_share(transpose)
+        roads += total
+        straight += long
+    # The old plan painted five roads across the map in each direction, so
+    # two in five carriageway tiles sat on a ruler-straight run.
+    assert straight / roads <= 0.25
+
+
+def test_blocks_are_not_outlined_with_their_own_paved_ring():
+    grid = _city().grid
+    ring_cells = 0
+    paved = 0
+    for block in _block_records(_city()).values():
+        x0, y0, x1, y1 = block[0]["block_bounds"]
+        ring = [
             *((x, y0) for x in range(x0, x1 + 1)),
             *((x, y1) for x in range(x0, x1 + 1)),
-            *((x0, y) for y in range(y0, y1 + 1)),
-            *((x1, y) for y in range(y0, y1 + 1)),
+            *((x0, y) for y in range(y0 + 1, y1)),
+            *((x1, y) for y in range(y0 + 1, y1)),
         ]
-        for x, y in perimeter:
-            if grid[y][x] != ROAD:
-                continue
-            edge_cells += 1
-            built_cells += any(
-                grid[y + dy][x + dx] == HOUSE
-                for dx, dy in (
-                    (0, 1), (0, -1), (1, 0), (-1, 0),
-                    (0, 2), (0, -2), (2, 0), (-2, 0),
-                    (0, 3), (0, -3), (3, 0), (-3, 0),
-                )
-            )
-    assert built_cells / edge_cells >= 0.40
+        for x, y in ring:
+            ring_cells += 1
+            paved += grid[y][x] == ROAD
+    # Every block used to be traced with its own carriageway, which doubled
+    # the street grid and made the town read as a chessboard.
+    assert paved / ring_cells <= 0.10
+
+
+def test_every_house_steps_onto_a_lane_that_reaches_a_street():
+    grid = _city().grid
+    records = [record for block in _block_records(_city()).values() for record in block]
+    assert records
+    for record in records:
+        path = record["street_path"]
+        assert len(path) >= 2
+        assert grid[path[-1][1]][path[-1][0]] == ROAD
+        assert all(
+            grid[y][x] in (DIRT, ROAD) for x, y in path
+        )
 
 
 def test_courtyards_get_a_lane_kitchen_gardens_and_back_houses():
