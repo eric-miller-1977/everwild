@@ -93,8 +93,19 @@ def test_kitchen_gardens_are_fenced_and_leave_paths_open():
     assert sum(t == FENCE for row in grid for t in row) >= 80
     for y in range(WORLD_H):
         for x in range(WORLD_W):
-            if grid[y][x] == FENCE_GATE:
-                assert grid[y - 1][x] == FARMLAND
+            if grid[y][x] != FENCE_GATE:
+                continue
+            neighbours = [
+                grid[y + dy][x + dx]
+                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))
+                if 0 <= x + dx < WORLD_W and 0 <= y + dy < WORLD_H
+            ]
+            # Every gate is a working opening: soil on one side, open ground
+            # (lane or yard) on the other.
+            assert FARMLAND in neighbours
+            assert any(
+                tile not in (FENCE, FARMLAND) for tile in neighbours
+            )
     for building in city.city_buildings:
         if building.get("block_id") is None:
             continue
@@ -203,3 +214,82 @@ def test_medieval_anchors_remain_reachable_across_seeds():
         ]
         assert len(gate_guards) >= 2
         assert all(city.grid[entity.y][entity.x] == ROAD for entity in gate_guards)
+
+
+def _block_records(city):
+    blocks = {}
+    for building in city.city_buildings:
+        block_id = building.get("block_id")
+        if block_id is not None:
+            blocks.setdefault(block_id, []).append(building)
+    return blocks
+
+
+def test_neighbourhood_blocks_are_packed_with_burgage_houses():
+    city = _city()
+    blocks = _block_records(city)
+    assert len(blocks) >= 30
+    coverage = []
+    for records in blocks.values():
+        x0, y0, x1, y1 = records[0]["block_bounds"]
+        area = (x1 - x0 + 1) * (y1 - y0 + 1)
+        coverage.append(
+            sum(record["width"] * record["height"] for record in records) / area
+        )
+    coverage.sort()
+    assert coverage[len(coverage) // 2] >= 0.42
+
+
+def test_block_frontages_face_the_street():
+    grid = _city().grid
+    edge_cells = 0
+    built_cells = 0
+    for records in _block_records(_city()).values():
+        x0, y0, x1, y1 = records[0]["block_bounds"]
+        perimeter = [
+            *((x, y0) for x in range(x0, x1 + 1)),
+            *((x, y1) for x in range(x0, x1 + 1)),
+            *((x0, y) for y in range(y0, y1 + 1)),
+            *((x1, y) for y in range(y0, y1 + 1)),
+        ]
+        for x, y in perimeter:
+            if grid[y][x] != ROAD:
+                continue
+            edge_cells += 1
+            built_cells += any(
+                grid[y + dy][x + dx] == HOUSE
+                for dx, dy in (
+                    (0, 1), (0, -1), (1, 0), (-1, 0),
+                    (0, 2), (0, -2), (2, 0), (-2, 0),
+                )
+            )
+    assert built_cells / edge_cells >= 0.40
+
+
+def test_courtyards_get_a_lane_kitchen_gardens_and_back_houses():
+    city = _city()
+    grid = city.grid
+    blocks = _block_records(city)
+    lane_blocks = 0
+    gardens = 0
+    for records in blocks.values():
+        x0, y0, x1, y1 = records[0]["block_bounds"]
+        interior = [
+            (x, y)
+            for y in range(y0 + 1, y1)
+            for x in range(x0 + 1, x1)
+        ]
+        if any(grid[y][x] == DIRT for x, y in interior):
+            lane_blocks += 1
+        gardens += sum(1 for x, y in interior if grid[y][x] == FENCE_GATE)
+    assert lane_blocks >= len(blocks) * 0.6
+    assert gardens >= 40
+
+
+def test_crowded_blocks_keep_the_population_and_gate_clear():
+    city = _city()
+    gate_x, gate_y = REGIONS["capital"]["gate"]
+    assert 320 <= len(city.entities) <= 460
+    for y in range(gate_y - 2, gate_y + 3):
+        for x in range(WORLD_W - 9, WORLD_W - 1):
+            assert city.grid[y][x] != HOUSE
