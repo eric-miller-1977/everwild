@@ -549,6 +549,216 @@ def _furnish_city_building(grid, building):
     )
     return furniture
 
+
+def _city_district_for_block(row, column, block_count):
+    """Give each city edge a readable social and architectural identity."""
+    if column == 0:
+        return "poor"
+    if row == block_count - 1:
+        return "artisan"
+    if column == block_count - 1:
+        return "wealthy"
+    if row == 0:
+        return "residential"
+    return "mixed"
+
+
+def _shape_city_block(grid, bounds, buildings, district):
+    """Turn a paved block into a walkable yard network with fronts and alleys.
+
+    The outer ring remains paved and connected to the surrounding streets.
+    House entrances receive a one-cell path to the correct street edge, while
+    the remaining block becomes a varied yard surface rather than more road.
+    """
+    x0, y0, x1, y1 = bounds
+    building_cells = {
+        (x, y)
+        for building in buildings
+        for y in range(building["y"], building["y"] + building["height"])
+        for x in range(building["x"], building["x"] + building["width"])
+    }
+    if district == "poor":
+        dirt_chance = 0.62
+    elif district == "artisan":
+        dirt_chance = 0.48
+    elif district == "wealthy":
+        dirt_chance = 0.08
+    elif district == "residential":
+        dirt_chance = 0.16
+    else:
+        dirt_chance = 0.25
+
+    for y in range(y0, y1 + 1):
+        for x in range(x0, x1 + 1):
+            if (x, y) in building_cells:
+                continue
+            boundary = x in (x0, x1) or y in (y0, y1)
+            if boundary:
+                grid[y][x] = ROAD
+            else:
+                grid[y][x] = DIRT if RNG.random() < dirt_chance else GRASS
+
+    street_paths = set()
+    for building in buildings:
+        door_x, door_y = building["door"]
+        side = building["door_side"]
+        start = {
+            "north": (door_x, door_y - 1),
+            "south": (door_x, door_y + 1),
+            "east": (door_x + 1, door_y),
+            "west": (door_x - 1, door_y),
+        }[side]
+        sx, sy = start
+        if not (x0 <= sx <= x1 and y0 <= sy <= y1):
+            building["street_path"] = ()
+            continue
+
+        queue = [start]
+        parent = {start: None}
+        if side == "north":
+            goals = {(x, y0) for x in range(x0, x1 + 1)}
+        elif side == "south":
+            goals = {(x, y1) for x in range(x0, x1 + 1)}
+        elif side == "east":
+            goals = {(x1, y) for y in range(y0, y1 + 1)}
+        else:
+            goals = {(x0, y) for y in range(y0, y1 + 1)}
+
+        goal = None
+        cursor = 0
+        while cursor < len(queue):
+            current = queue[cursor]
+            cursor += 1
+            if current in goals:
+                goal = current
+                break
+            cx, cy = current
+            for dx, dy in ((0, -1), (1, 0), (0, 1), (-1, 0)):
+                nxt = (cx + dx, cy + dy)
+                nx, ny = nxt
+                if (nxt in parent or not (x0 <= nx <= x1 and y0 <= ny <= y1)
+                        or nxt in building_cells):
+                    continue
+                parent[nxt] = current
+                queue.append(nxt)
+
+        if goal is None:
+            building["street_path"] = ()
+            continue
+        path = []
+        cell = goal
+        while cell is not None:
+            path.append(cell)
+            cell = parent[cell]
+        path.reverse()
+        for px, py in path:
+            if px in (x0, x1) or py in (y0, y1):
+                grid[py][px] = ROAD
+            else:
+                grid[py][px] = DIRT
+        building["street_path"] = tuple(path)
+        street_paths.update(path)
+
+    # A few trees make the shared yards feel like courtyards and pocket gardens.
+    # Keep them away from buildings and all door-to-street paths.
+    tree_candidates = []
+    for y in range(y0 + 1, y1):
+        for x in range(x0 + 1, x1):
+            cell = (x, y)
+            if grid[y][x] != GRASS or cell in building_cells:
+                continue
+            if any(
+                max(abs(x - px), abs(y - py)) <= 2
+                for px, py in street_paths
+            ):
+                continue
+            if any(
+                max(abs(x - bx), abs(y - by)) <= 1
+                for bx, by in building_cells
+            ):
+                continue
+            tree_candidates.append(cell)
+    RNG.shuffle(tree_candidates)
+    tree_cells = []
+    desired_trees = RNG.randint(2, 4)
+    for cell in tree_candidates:
+        if all(
+            max(abs(cell[0] - other[0]), abs(cell[1] - other[1])) >= 3
+            for other in tree_cells
+        ):
+            tree_cells.append(cell)
+            if len(tree_cells) >= desired_trees:
+                break
+    for tx, ty in tree_cells:
+        grid[ty][tx] = TREE
+
+
+def _populate_city_outdoor_furniture(level):
+    """Scatter non-blocking street and courtyard details by neighbourhood."""
+    props = {
+        "poor": ("barrel", "crate", "woodpile", "notice_board"),
+        "artisan": ("cart", "woodpile", "barrel", "crate", "bench"),
+        "wealthy": ("lamp_post", "flower_bed", "bench", "plant"),
+        "residential": ("well", "flower_bed", "bench", "plant"),
+        "mixed": ("notice_board", "barrel", "bench", "plant"),
+    }
+    groups = {}
+    for building in level.city_buildings:
+        block_id = building.get("block_id")
+        if block_id is not None:
+            groups.setdefault(block_id, []).append(building)
+
+    used = {
+        (item["x"], item["y"])
+        for item in level.city_furniture
+        if isinstance(item.get("x"), int) and isinstance(item.get("y"), int)
+    }
+    used.update(
+        (entity.x, entity.y)
+        for entity in level.entities if entity.hp > 0
+    )
+    for _block_id, buildings in groups.items():
+        x0, y0, x1, y1 = buildings[0]["block_bounds"]
+        district = buildings[0]["district"]
+        building_cells = {
+            (x, y)
+            for building in buildings
+            for y in range(building["y"], building["y"] + building["height"])
+            for x in range(building["x"], building["x"] + building["width"])
+        }
+        candidates = [
+            (x, y)
+            for y in range(y0 + 1, y1)
+            for x in range(x0 + 1, x1)
+            if level.grid[y][x] in (GRASS, DIRT)
+            and (x, y) not in building_cells
+            and (x, y) not in used
+        ]
+        RNG.shuffle(candidates)
+        palette = props.get(district, props["mixed"])
+        placed = []
+        for _ in range(RNG.randint(3, 5)):
+            choice_index = next((
+                index for index, cell in enumerate(candidates)
+                if all(
+                    max(abs(cell[0] - other[0]), abs(cell[1] - other[1])) >= 3
+                    for other in placed
+                )
+            ), None)
+            if choice_index is None:
+                break
+            x, y = candidates.pop(choice_index)
+            prop_type = palette[len(placed) % len(palette)]
+            level.city_furniture.append({
+                "type": prop_type, "x": x, "y": y,
+                "building_id": None, "room_id": -1,
+                "blocking": False, "outdoor": True,
+                "district": district,
+            })
+            used.add((x, y))
+            placed.append((x, y))
+
+
 def _make_city_terrain(building_records=None):
     """Build a dense 240×240 capital with avenues, blocks and a central square."""
     if building_records is None:
@@ -565,13 +775,16 @@ def _make_city_terrain(building_records=None):
             for y in range(1, WORLD_H - 1):
                 grid[y][center + offset] = ROAD
 
-    # Dense residential and commercial blocks between the streets.
+    # Dense neighbourhood blocks between the streets.  Their footprints
+    # are kept, but the space between them becomes yards, green courts and
+    # narrow service lanes rather than a carpet of paved road.
     blocks = ((3, 32), (40, 76), (84, 120),
               (128, 164), (172, 208), (216, 236))
     for row, (y0, y1) in enumerate(blocks):
         for column, (x0, x1) in enumerate(blocks):
             if (row, column) in {(0, 2), (2, 2), (2, 3), (3, 2)}:
                 continue
+            district = _city_district_for_block(row, column, len(blocks))
             x_slots = [x0 + 2]
             if x1 - x0 >= 24:
                 x_slots.append(x1 - 12)
@@ -583,18 +796,45 @@ def _make_city_terrain(building_records=None):
                 for by, facing in y_slots
                 for bx in x_slots
             ]
-            # Four compact buildings per block create a dense residential city.
+            first_building_index = len(building_records)
             for slot_index, (bx, by, facing) in enumerate(RNG.sample(slots, len(slots))):
-                district_kind = (row + column + slot_index) % 11
-                building_type = (
-                    "workshop" if district_kind == 0
-                    else "shop" if district_kind in (3, 7)
-                    else "residential"
-                )
-                _city_building(
-                    grid, bx, by, RNG.randint(8, 10), RNG.randint(7, 9), facing,
+                if district == "poor":
+                    building_type = (
+                        "shop" if slot_index == 0 else
+                        "workshop" if slot_index == 2 else "residential"
+                    )
+                    width, height = RNG.randint(8, 9), RNG.randint(7, 8)
+                elif district == "artisan":
+                    building_type = (
+                        "workshop" if slot_index in (0, 2) else
+                        "shop" if slot_index == 1 else "residential"
+                    )
+                    width, height = RNG.randint(9, 10), RNG.randint(8, 9)
+                elif district == "wealthy":
+                    building_type = (
+                        "shop" if slot_index == 0 else "residential"
+                    )
+                    width, height = RNG.randint(9, 10), RNG.randint(8, 9)
+                else:
+                    building_type = (
+                        "workshop" if slot_index == 0 and district == "mixed"
+                        else "shop" if slot_index == 1
+                        else "residential"
+                    )
+                    width, height = RNG.randint(8, 10), RNG.randint(7, 9)
+                building = _city_building(
+                    grid, bx, by, width, height, facing,
                     building_records=building_records, building_type=building_type,
                 )
+                if building is not None:
+                    building["district"] = district
+                    building["block_id"] = (row, column)
+                    building["block_bounds"] = (x0, y0, x1, y1)
+
+            block_buildings = building_records[first_building_index:]
+            _shape_city_block(
+                grid, (x0, y0, x1, y1), block_buildings, district,
+            )
 
     # Larger civic buildings and guild halls form a recognizable central district.
     _city_building(grid, 91, 91, 20, 16, "south",
