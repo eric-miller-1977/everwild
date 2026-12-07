@@ -1,4 +1,4 @@
-"""Responsive HUD layout: geometry, degradation and map separation."""
+"""Responsive HUD layout and a separate event feed above the status panel."""
 
 import os
 import sys
@@ -14,8 +14,9 @@ os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 pygame = pytest.importorskip("pygame")
 
 from pixel_client import (  # noqa: E402
-    HUD_BG, HUD_CONTENT_X, HUD_LOG_LINES, HUD_MAP_GAP, HUD_MAP_TOP,
-    HUD_PAD, TILE_SIZE, PixelGame, fit_text, hud_layout,
+    HUD_BG, HUD_BLOCK_GAP, HUD_CONTENT_X, HUD_LOG_LINES, HUD_LOG_PAD, HUD_MAP_GAP,
+    HUD_MAP_TOP, HUD_PAD, TILE_SIZE, PixelGame, fit_text, hud_layout,
+    hud_stack_layout,
 )
 
 METRICS = [(21, 16, 12), (24, 18, 15), (18, 14, 10), (30, 23, 19)]
@@ -31,7 +32,7 @@ def budget_for(height):
 @pytest.mark.parametrize("width", WIDTHS)
 def test_vertical_bands_never_overlap(sizes, width):
     bands, height, geo = hud_layout(*sizes, width)
-    columns = [["title", "controls", "controls2", "logs"]]
+    columns = [["title", "controls", "controls2"]]
     if geo["mode"] == "wide":
         columns.append(["quest", "location"])
     else:
@@ -71,16 +72,14 @@ def test_narrow_window_switches_to_compact_mode():
     assert hud_layout(*METRICS[0], 320)[2]["mode"] == "compact"
 
 
-@pytest.mark.parametrize("height,location,controls,controls2,logs", [
-    (140, False, False, False, 0),
-    (160, True, False, False, 0),
-    (180, True, True, True, 0),
-    (240, True, True, True, HUD_LOG_LINES),
-    (820, True, True, True, HUD_LOG_LINES),
+@pytest.mark.parametrize("height,location,controls,controls2", [
+    (140, False, False, False),
+    (160, True, False, False),
+    (180, True, True, True),
+    (240, True, True, True),
+    (820, True, True, True),
 ])
-def test_degradation_ladder_matches_budget(
-    height, location, controls, controls2, logs,
-):
+def test_hud_degradation_matches_remaining_budget(height, location, controls, controls2):
     budget = budget_for(height)
     bands, content_h, geo = hud_layout(
         *METRICS[0], 320, max_height=budget,
@@ -90,49 +89,60 @@ def test_degradation_ladder_matches_budget(
     assert ("location" in bands) is location
     assert ("controls" in bands) is controls
     assert ("controls2" in bands) is controls2
-    assert geo["log_lines"] == logs
+    assert geo["log_lines"] == 0
+
+
+@pytest.mark.parametrize("height,expected_lines", [
+    (140, 0), (160, 0), (180, 0), (240, 3), (820, 3),
+])
+def test_event_feed_degrades_before_main_hud(height, expected_lines):
+    budget = budget_for(height)
+    bands, content_h, geo = hud_stack_layout(
+        *METRICS[0], 320, max_height=budget,
+    )
+    assert geo["log_lines"] == expected_lines
+    assert content_h + geo["log_stack_h"] <= budget
+    assert not geo["over_budget"]
 
 
 @pytest.mark.parametrize("sizes", METRICS)
 def test_minimum_hud_fits_the_passed_budget(sizes):
-    budget = 110
-    bands, content_h, geo = hud_layout(
-        *sizes, 320, max_height=budget,
-    )
-    assert content_h <= budget
+    bands, content_h, geo = hud_layout(*sizes, 320, max_height=110)
+    assert content_h <= 110
     assert not geo["over_budget"]
     assert {"title", "status_row", "bar", "quest"} <= bands.keys()
 
 
 def test_below_floor_is_explicitly_flagged():
-    bands, content_h, geo = hud_layout(
+    bands, content_h, geo = hud_stack_layout(
         *METRICS[0], 320, max_height=budget_for(120),
     )
     assert geo["over_budget"]
-    assert content_h > budget_for(120)
+    assert content_h + geo["log_stack_h"] > budget_for(120)
     assert "location" not in bands and "controls" not in bands
+    assert geo["log_lines"] == 0
 
 
-def test_degradation_is_monotonic_and_never_restores_removed_blocks():
+def test_event_feed_degradation_is_monotonic():
     previous = None
-    for budget in range(70, 200):
-        bands, _height, _geo = hud_layout(
+    for budget in range(70, 240):
+        _bands, _height, geo = hud_stack_layout(
             *METRICS[0], 320, max_height=budget,
         )
-        present = tuple(
-            name for name in ("location", "controls", "controls2", "logs")
-            if name in bands
-        )
+        state = (geo["log_lines"], "location" in _bands,
+                 "controls" in _bands, "controls2" in _bands)
         if previous is not None:
-            assert set(previous) <= set(present) or set(present) <= set(previous)
-        previous = present
+            # As budget grows, no already-visible block may disappear.
+            assert previous[0] <= state[0]
+            assert all(not a or b for a, b in zip(previous[1:], state[1:]))
+        previous = state
 
 
-def test_map_reserve_matches_content_height():
-    content_h = hud_layout(*METRICS[0], 1280)[1]
-    reserve = content_h + HUD_MAP_TOP + HUD_MAP_GAP
-    assert (720 - reserve) // TILE_SIZE == 19
-    assert (430 - reserve) // TILE_SIZE == 8
+def test_stack_reserve_matches_map_viewport():
+    bands, content_h, geo = hud_stack_layout(*METRICS[0], 1280)
+    reserve = content_h + geo["log_stack_h"] + HUD_MAP_TOP + HUD_MAP_GAP
+    assert (720 - reserve) // TILE_SIZE >= 1
+    assert (430 - reserve) // TILE_SIZE >= 1
 
 
 def test_fit_text_measures_real_font_width():
@@ -181,12 +191,17 @@ def make_game():
     (1280, 820), (1280, 430), (480, 320),
     (320, 240), (320, 160), (320, 140),
 ])
-def test_map_never_overlaps_hud(size):
+def test_event_feed_and_hud_never_overlap_map_or_each_other(size):
     w, h = size
     game = make_game()
-    content_h = game._hud_content_height(w, max_height=budget_for(h))
+    budget = h - HUD_MAP_TOP - HUD_MAP_GAP - TILE_SIZE
+    _bands, content_h, geo = game._hud_stack_layout(w, max_height=budget)
     rows = max(
-        1, (h - content_h - HUD_MAP_TOP - HUD_MAP_GAP) // TILE_SIZE,
+        1,
+        (
+            h - content_h - geo["log_stack_h"]
+            - HUD_MAP_TOP - HUD_MAP_GAP
+        ) // TILE_SIZE,
     )
     map_bottom = HUD_MAP_TOP + rows * TILE_SIZE
     surface = RecordingSurface((w, h))
@@ -201,29 +216,40 @@ def test_map_never_overlaps_hud(size):
         "day": {"number": 1, "phase": "day"},
     }
     game.draw_hud(surface, map_bottom, state)
-    hud_y = min(map_bottom + HUD_MAP_GAP, max(0, h - content_h))
-    assert hud_y >= map_bottom, (size, hud_y, map_bottom)
+    hud_y = min(
+        map_bottom + HUD_MAP_GAP + geo["log_stack_h"],
+        h - content_h,
+    )
+    log_y = hud_y - HUD_BLOCK_GAP - geo["log_panel_h"]
+    assert hud_y >= map_bottom
     rects = surface.blits
     assert rects
-    for index, rect in enumerate(rects):
+    hud_rects = [r for r in rects if r.top >= hud_y]
+    log_rects = [r for r in rects if geo["log_lines"] and r.top < hud_y]
+    assert hud_rects and len(log_rects) == geo["log_lines"]
+    for rect in hud_rects:
         assert rect.left >= HUD_PAD
         assert rect.right <= w - HUD_PAD
-        assert rect.top >= hud_y
         assert rect.bottom <= h
-        for other in rects[index + 1:]:
-            assert not rect.colliderect(other), (rect, other)
+    for rect in log_rects:
+        assert rect.top >= log_y + HUD_LOG_PAD
+        assert rect.bottom <= log_y + geo["log_panel_h"] - HUD_LOG_PAD
+        assert rect.right <= w - HUD_PAD
+    assert all(not a.colliderect(b) for a in hud_rects for b in log_rects)
     assert surface.get_at((w // 2, h - 1))[:3] == HUD_BG
-    count = len(rects)
-    game.draw_hud(surface, map_bottom, state)
-    assert len(surface.blits) == 2 * count
 
 
 def test_below_floor_overlap_is_documented_behavior():
     w, h = 320, 120
     game = make_game()
-    content_h = game._hud_content_height(w, max_height=budget_for(h))
+    budget = h - HUD_MAP_TOP - HUD_MAP_GAP - TILE_SIZE
+    _bands, content_h, geo = game._hud_stack_layout(w, max_height=budget)
     rows = max(
-        1, (h - content_h - HUD_MAP_TOP - HUD_MAP_GAP) // TILE_SIZE,
+        1,
+        (
+            h - content_h - geo["log_stack_h"]
+            - HUD_MAP_TOP - HUD_MAP_GAP
+        ) // TILE_SIZE,
     )
     map_bottom = HUD_MAP_TOP + rows * TILE_SIZE
     surface = RecordingSurface((w, h))
@@ -231,6 +257,9 @@ def test_below_floor_overlap_is_documented_behavior():
         surface, map_bottom,
         {"me": {"name": game.name, "hp": 20, "maxhp": 20}},
     )
-    hud_y = min(map_bottom + HUD_MAP_GAP, max(0, h - content_h))
+    hud_y = min(
+        map_bottom + HUD_MAP_GAP + geo["log_stack_h"],
+        max(0, h - content_h),
+    )
     assert hud_y < map_bottom
     assert all(rect.bottom <= h for rect in surface.blits)

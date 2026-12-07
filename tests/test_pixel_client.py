@@ -31,7 +31,9 @@ def _load_server_config():
     spec.loader.exec_module(module)
     return module
 
-from pixel_client import Network, PixelGame, PROTOCOL_VERSION, TILE_SIZE
+from pixel_client import (
+    HUD_MAP_GAP, HUD_MAP_TOP, Network, PixelGame, PROTOCOL_VERSION, TILE_SIZE,
+)
 from pixel_ui import PixelUI
 from keymap import normalize_pygame_event, pygame_hud_controls
 
@@ -1379,9 +1381,15 @@ def test_resize_viewport_remembers_requested_tile_dimensions():
 
     game.resize_viewport(1280, 720)
 
-    hud_budget = 720 - 12 - 10 - TILE_SIZE
-    content_h = game._hud_content_height(1280, max_height=hud_budget)
-    render_h = max(1, (720 - content_h - 12 - 10) // TILE_SIZE)
+    map_budget = 720 - HUD_MAP_TOP - HUD_MAP_GAP - TILE_SIZE
+    _bands, content_h, geo = game._hud_stack_layout(1280, max_height=map_budget)
+    render_h = max(
+        1,
+        (
+            720 - content_h - geo["log_stack_h"]
+            - HUD_MAP_TOP - HUD_MAP_GAP
+        ) // TILE_SIZE,
+    )
     server_visible_h = max(11, render_h)
     half_h = max(5, min(40, (server_visible_h - 1) // 2))
 
@@ -2144,12 +2152,16 @@ def test_small_window_keeps_hud_below_the_rendered_map():
 
     game.resize_viewport(1280, 430)
 
-    hud_budget = 430 - 12 - 10 - TILE_SIZE
-    content_h = game._hud_content_height(1280, max_height=hud_budget)
-    map_bottom = 12 + game.viewport_tiles_h * TILE_SIZE
-    assert map_bottom + 10 <= 430 - content_h
+    map_budget = 430 - HUD_MAP_TOP - HUD_MAP_GAP - TILE_SIZE
+    _bands, content_h, geo = game._hud_stack_layout(1280, max_height=map_budget)
+    map_bottom = HUD_MAP_TOP + game.viewport_tiles_h * TILE_SIZE
+    assert map_bottom + HUD_MAP_GAP + geo["log_stack_h"] <= 430 - content_h
     assert game.viewport_tiles_h == max(
-        1, (430 - content_h - 12 - 10) // TILE_SIZE,
+        1,
+        (
+            430 - content_h - geo["log_stack_h"]
+            - HUD_MAP_TOP - HUD_MAP_GAP
+        ) // TILE_SIZE,
     )
 
 
