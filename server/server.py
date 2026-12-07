@@ -1506,7 +1506,7 @@ class GameServer:
         occupied = self.occupied(lvl)
         tick = self.shared.get('clock', 0)
         players = tuple(session.player for session in alive)
-        update_ambient_chatter(lvl, players, tick, RNG)
+        update_ambient_chatter(lvl, players, tick)
         _share_wildlife_alarm(lvl.entities, players, grid, tick)
         path_budget = PathfindingBudget(
             bfs_step,

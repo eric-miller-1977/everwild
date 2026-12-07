@@ -1,5 +1,9 @@
 """Короткие фоновые реплики существ, не связанные с конкретным поселением."""
 
+import random
+
+_CHATTER_RNG = random.Random(0xE7E2D)
+
 CHATTER_AUDIENCE_RADIUS = 9
 CHATTER_BUBBLE_TICKS = (5, 8)
 CHATTER_SPEAKER_COOLDOWN = (90, 150)
@@ -226,12 +230,15 @@ def _has_audience(entity, players):
     )
 
 
-def update_ambient_chatter(level, players, tick, rng):
+def update_ambient_chatter(level, players, tick, rng=None):
     """Expire old bubbles and occasionally let one nearby creature speak.
 
     The level-wide interval prevents crowds from talking over one another.
     Per-entity cooldowns keep the same speaker from repeating too often.
     """
+    if rng is None:
+        rng = _CHATTER_RNG
+
     entities = getattr(level, "entities", ())
     for entity in entities:
         if (getattr(entity, "chatter", None)
