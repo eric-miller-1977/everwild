@@ -701,6 +701,7 @@ def _populate_city_outdoor_furniture(level):
         "wealthy": ("lamp_post", "flower_bed", "bench", "plant"),
         "residential": ("well", "flower_bed", "bench", "plant"),
         "mixed": ("notice_board", "barrel", "bench", "plant"),
+        "civic": ("lamp_post", "flower_bed", "bench", "notice_board"),
     }
     groups = {}
     for building in level.city_buildings:
@@ -843,6 +844,28 @@ def _make_city_terrain(building_records=None):
                    building_records=building_records, building_type="civic")
     _city_building(grid, 91, 137, 18, 16, "north",
                    building_records=building_records, building_type="civic")
+
+    # Three civic blocks are intentionally anchored by larger public buildings.
+    # Landscape the leftover ground as forecourts and formal gardens rather
+    # than leaving each monument stranded in an empty paved field.
+    civic_blocks = (
+        (2, 2, (84, 84, 120, 120)),
+        (2, 3, (128, 84, 164, 120)),
+        (3, 2, (84, 128, 120, 164)),
+    )
+    for row, column, bounds in civic_blocks:
+        x0, y0, x1, y1 = bounds
+        civic_buildings = [
+            building for building in building_records
+            if building["kind"] == "civic"
+            and x0 <= building["x"] <= x1
+            and y0 <= building["y"] <= y1
+        ]
+        for building in civic_buildings:
+            building["district"] = "civic"
+            building["block_id"] = (row, column)
+            building["block_bounds"] = bounds
+        _shape_city_block(grid, bounds, civic_buildings, "civic")
 
     # A small public garden breaks up the stone streets.
     for y in range(7, 25):
