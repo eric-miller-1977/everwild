@@ -82,13 +82,14 @@ def _city_building(grid, x, y, width, height, door_side="south",
             and y <= castle_bottom and y + height - 1 >= castle_top):
         return None
     cx, cy = CITY_CENTER
-    for py in range(y, y + height):
-        for px in range(x, x + width):
-            distance = hypot(px - cx, py - cy)
-            if (distance < CITY_INNER_WALL_RADIUS - 4
-                    or abs(distance - CITY_INNER_WALL_RADIUS) <= 3
-                    or abs(distance - CITY_MIDDLE_WALL_RADIUS) <= 3):
-                return None
+    if building_type != "castle":
+        for py in range(y, y + height):
+            for px in range(x, x + width):
+                distance = hypot(px - cx, py - cy)
+                if (distance < CITY_INNER_WALL_RADIUS - 4
+                        or abs(distance - CITY_INNER_WALL_RADIUS) <= 3
+                        or abs(distance - CITY_MIDDLE_WALL_RADIUS) <= 3):
+                    return None
     for py in range(y, y + height):
         for px in range(x, x + width):
             boundary = (px in (x, x + width - 1)
@@ -590,17 +591,15 @@ def _city_district_for_block(bounds):
 
     if distance >= 98:
         return "poor"
-    if distance >= 82:
-        return "artisan"
-    if distance <= 70 and -3 * pi / 4 <= angle <= -pi / 4:
-        return "civic"
-    if -pi / 4 <= angle < pi / 4:
+    if 70 <= distance < 82:
+        return "mixed" if dx < 0 else "artisan"
+    if dx >= 0 and dy < 0:
         return "wealthy"
-    if pi / 4 <= angle < 3 * pi / 4:
-        return "artisan"
-    if angle >= 3 * pi / 4 or angle < -3 * pi / 4:
+    if dx < 0 and dy < 0:
+        return "civic"
+    if dx < 0 and dy >= 0:
         return "residential"
-    return "mixed"
+    return "artisan"
 
 
 def _shape_city_block(grid, bounds, buildings, district):
@@ -723,7 +722,7 @@ def _shape_city_block(grid, bounds, buildings, district):
         key=lambda cell: ((cell[0] * 17 + cell[1] * 31) % 97, cell[1], cell[0])
     )
     tree_cells = []
-    desired_trees = 3 if district in ("wealthy", "civic", "residential") else 2
+    desired_trees = 4 if district in ("wealthy", "civic", "residential") else 3 if district in ("artisan", "mixed") else 2
     for cell in tree_candidates:
         if all(
             max(abs(cell[0] - other[0]), abs(cell[1] - other[1])) >= 4
@@ -1033,6 +1032,12 @@ def _make_city_terrain(building_records=None):
                     )
                     width, height = RNG.randint(8, 10), RNG.randint(7, 9)
 
+                if any(
+                    grid[py][px] != GRASS
+                    for py in range(by, by + height)
+                    for px in range(bx, bx + width)
+                ):
+                    continue
                 building = _city_building(
                     grid, bx, by, width, height, facing,
                     building_records=building_records, building_type=building_type,
