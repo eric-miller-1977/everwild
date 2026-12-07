@@ -797,6 +797,11 @@ def _make_city_terrain(building_records=None):
                 for by, facing in y_slots
                 for bx in x_slots
             ]
+            # Large mixed-district blocks on the northern and southern
+            # belts have room for a fifth infill building. Keep it centered
+            # between the four corner lots and clear of the authored core.
+            if row in (1, 4) and 1 <= column <= 4:
+                slots.append((x0 + 13, y0 + 14, "south"))
             first_building_index = len(building_records)
             for slot_index, (bx, by, facing) in enumerate(RNG.sample(slots, len(slots))):
                 if district == "poor":
@@ -867,6 +872,10 @@ def _make_city_terrain(building_records=None):
             building["block_bounds"] = bounds
         _shape_city_block(grid, bounds, civic_buildings, "civic")
 
+    # Keep the narrow civic forecourt lane connected to the north-south avenue.
+    for x in range(118, 122):
+        grid[118][x] = ROAD
+
     # A small public garden breaks up the stone streets.
     for y in range(7, 25):
         for x in range(105, 125):
@@ -902,6 +911,26 @@ def _populate_city(level):
     ]
     RNG.shuffle(candidates)
     occupied = {entry, tuple(level.player_start)}
+    reserved_core_spawns = {
+        (CORE_ORIGIN.x + cell.x, CORE_ORIGIN.y + cell.y)
+        for cell in PLAZA_NPC_CELLS
+    }
+    reserved_vendor_spawns = {
+        (CORE_ORIGIN.x + stall.vendor_cell.x,
+         CORE_ORIGIN.y + stall.vendor_cell.y)
+        for stall in MARKET_STALLS
+    }
+    core_activity_cells = [
+        (CORE_ORIGIN.x + cell.x, CORE_ORIGIN.y + cell.y)
+        for cell in CORE_ROAD_CELLS
+        if level.grid[CORE_ORIGIN.y + cell.y][CORE_ORIGIN.x + cell.x] == ROAD
+        and (CORE_ORIGIN.x + cell.x, CORE_ORIGIN.y + cell.y) not in occupied
+        and (CORE_ORIGIN.x + cell.x, CORE_ORIGIN.y + cell.y)
+        not in reserved_core_spawns
+        and (CORE_ORIGIN.x + cell.x, CORE_ORIGIN.y + cell.y)
+        not in reserved_vendor_spawns
+    ]
+    RNG.shuffle(core_activity_cells)
 
     def reserve_activity_cell(origin, min_distance=5, max_distance=22,
                               activity_cells=None):
@@ -916,6 +945,19 @@ def _populate_city(level):
                 occupied.add(destination)
                 return destination
         return origin
+
+    def reserve_daily_destination(origin, min_distance, max_distance,
+                                  activity_cells=None):
+        """Use a local work tile when possible, else fall back to a free city road."""
+        destination = reserve_activity_cell(
+            origin, min_distance=min_distance, max_distance=max_distance,
+            activity_cells=activity_cells,
+        )
+        if destination == origin and activity_cells is not None:
+            destination = reserve_activity_cell(
+                origin, min_distance=min_distance, max_distance=max_distance,
+            )
+        return destination
 
     def add(name, job, role, *, char="v", shop_category=None, elder=False,
             position=None, allow_indoor=False, activity_cells=None):
@@ -953,13 +995,14 @@ def _populate_city(level):
             entity.work_pos = entity.patrol_route[0]
         elif shop_category:
             # Vendors remain at their stalls during business hours.
-            entity.home_pos = reserve_activity_cell(
+            entity.home_pos = reserve_daily_destination(
                 spawn_position, min_distance=5, max_distance=24,
+                activity_cells=core_activity_cells,
             )
             entity.work_pos = spawn_position
         else:
             entity.home_pos = spawn_position
-            entity.work_pos = reserve_activity_cell(
+            entity.work_pos = reserve_daily_destination(
                 spawn_position, min_distance=6, max_distance=24,
                 activity_cells=activity_cells,
             )
