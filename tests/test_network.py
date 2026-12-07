@@ -191,6 +191,8 @@ def test_city_cat_actions_reject_distant_or_non_city_animals():
     session.level.entities.append(cat)
     target_id = game.entity_target_id(session.level, cat)
 
+    assert cat.pet_affection == 0
+    assert cat.coat_variant == 0
     game.act_pet(session, {"target_id": target_id, "action": "pet"})
     assert cat.pet_affection == 0
     assert "Подойди поближе" in session.view["log"][-1]

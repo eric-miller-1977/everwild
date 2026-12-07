@@ -70,7 +70,7 @@ def entity_sprite_key(entity: dict) -> str:
     if profession in NPC_SPRITES:
         return NPC_SPRITES[profession]
     char = str(entity.get("ch", "?"))
-    if char == "m":
+    if char == "m" and profession == "city_pet":
         coat = int(entity.get("coat_variant", 0)) % 8
         return f"entity_cat_{coat}"
     if char == "v":
