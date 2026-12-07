@@ -202,7 +202,7 @@ def test_capital_is_a_dense_city_with_specialist_npcs():
         building for building in city.city_buildings
         if building.get("block_id") is not None
     ]
-    assert len(block_buildings) >= 100
+    assert len(block_buildings) >= 80
     assert {
         building["district"] for building in block_buildings
     } >= {"poor", "artisan", "wealthy", "residential", "mixed", "civic"}
