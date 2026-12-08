@@ -300,6 +300,7 @@ def hud_panel_layout(width, height, journal_height=0):
 
     if width >= HUD_BOTTOM_COMPACT_WIDTH:
         card_width = min(440, max(280, (width - 36) // 2))
+        quest_width = min(640, max(360, (width - 36) // 2))
         return {
             "mode": "wide",
             "player": (12, HUD_TOP_MARGIN, card_width, HUD_TOP_HEIGHT),
@@ -308,8 +309,8 @@ def hud_panel_layout(width, height, journal_height=0):
                 card_width, HUD_WORLD_HEIGHT,
             ),
             "quest": (
-                width - 12 - card_width, HUD_TOP_MARGIN,
-                card_width, HUD_BOTTOM_HEIGHT,
+                width - 12 - quest_width, HUD_TOP_MARGIN,
+                quest_width, HUD_BOTTOM_HEIGHT,
             ),
             "journal": journal,
             "map_top": HUD_MAP_TOP,
