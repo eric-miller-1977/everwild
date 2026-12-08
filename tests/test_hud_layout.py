@@ -1,4 +1,4 @@
-"""Regression tests for the corner-based HUD and compact event journal."""
+"""Regression tests for the corner HUD over a full-window map."""
 
 import os
 import sys
@@ -14,10 +14,11 @@ os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 pygame = pytest.importorskip("pygame")
 
 from pixel_client import (  # noqa: E402
-    HUD_BOTTOM_COMPACT_WIDTH, HUD_BOTTOM_MARGIN, HUD_LOG_LINES,
-    HUD_LOG_MAX_WIDTH, HUD_LOG_MIN_WIDTH, HUD_LOG_OUTER_MARGIN,
-    HUD_LOG_PAD, HUD_MAP_GAP, HUD_MAP_TOP, HUD_NARROW_MAP_TOP,
-    HUD_TOP_MARGIN, TILE_SIZE, PixelGame, hud_log_panel_width,
+    HUD_BOTTOM_COMPACT_WIDTH, HUD_BOTTOM_MARGIN, HUD_CONTROLS_GAP,
+    HUD_CONTROLS_HEIGHT, HUD_LOG_LINES, HUD_LOG_MAX_WIDTH,
+    HUD_LOG_MIN_WIDTH, HUD_LOG_OUTER_MARGIN, HUD_LOG_PAD,
+    HUD_MAP_GAP, HUD_MAP_TOP, HUD_TOP_MARGIN, HUD_WORLD_GAP,
+    HUD_WORLD_HEIGHT, TILE_SIZE, PixelGame, hud_log_panel_width,
     hud_panel_layout, hud_stack_layout, hud_vertical_metrics,
 )
 
@@ -28,69 +29,69 @@ METRICS = (28, 21, 17)
     (1280, 820), (1280, 430), (760, 720), (480, 720),
     (480, 430), (320, 240), (320, 140),
 ])
-def test_journal_respects_map_and_footer_budget(width, height):
-    map_top, map_gap, bottom_margin, compact_vertical = (
-        hud_vertical_metrics(height, width)
-    )
-    budget = height - map_top - map_gap - TILE_SIZE - bottom_margin
+def test_journal_keeps_its_entries_without_reserving_map_space(width, height):
     _bands, journal_h, geo = hud_stack_layout(
-        *METRICS, width, max_height=budget,
-        compact_vertical=compact_vertical,
+        *METRICS, width, max_height=0, compact_vertical=True,
     )
-    assert journal_h == geo["bottom_h"] == geo["log_panel_h"]
+
+    assert geo["log_lines"] == HUD_LOG_LINES
+    assert journal_h == geo["log_panel_h"]
     assert geo["total_h"] == journal_h
-    if not geo["over_budget"]:
-        assert geo["total_h"] <= budget
-        assert geo["log_lines"] <= HUD_LOG_LINES
-    assert 0 < geo["bottom_w"] <= width
+    assert geo["over_budget"] is True
+    assert hud_vertical_metrics(height, width) == (
+        HUD_MAP_TOP, HUD_MAP_GAP, HUD_BOTTOM_MARGIN, False,
+    )
 
 
-def test_wide_layout_uses_the_requested_three_corners():
-    width, height = 1280, 820
-    _bands, journal_h, _geo = hud_stack_layout(*METRICS, width)
+def test_wide_layout_has_two_stacked_columns_and_a_lower_left_journal():
+    width, height, journal_h = 1280, 820, 48
     panels = hud_panel_layout(width, height, journal_h)
 
     player = pygame.Rect(panels["player"])
     world = pygame.Rect(panels["world"])
     quest = pygame.Rect(panels["quest"])
+    controls = pygame.Rect(panels["controls"])
     journal = pygame.Rect(panels["journal"])
 
     assert panels["mode"] == "wide"
     assert player.left == world.left == 12
-    assert world.top > player.bottom
-    assert quest.left > world.right
-    assert quest.width > player.width
-    assert quest.right == width - 12
+    assert world.top == player.bottom + HUD_WORLD_GAP
     assert quest.top == player.top
+    assert quest.left > player.right
+    assert controls.left == quest.left
+    assert controls.width == quest.width
+    assert controls.top == quest.bottom + HUD_CONTROLS_GAP
+    assert controls.height == HUD_CONTROLS_HEIGHT
     assert journal.left == 12
     assert journal.bottom == height - HUD_BOTTOM_MARGIN
-    assert journal.top > world.bottom
-    assert panels["map_top"] == HUD_MAP_TOP
+    assert panels["map_top"] == 0
 
 
-def test_narrow_layout_stacks_panels_without_overlapping():
-    width, height = 480, 720
-    panels = hud_panel_layout(width, height, 40)
+def test_narrow_layout_stacks_all_four_cards_without_hiding_them():
+    width, height, journal_h = 480, 720, 48
+    panels = hud_panel_layout(width, height, journal_h)
+
     player = pygame.Rect(panels["player"])
     world = pygame.Rect(panels["world"])
     quest = pygame.Rect(panels["quest"])
+    controls = pygame.Rect(panels["controls"])
     journal = pygame.Rect(panels["journal"])
 
     assert panels["mode"] == "compact"
-    assert player.left == world.left == quest.left == 12
+    assert player.left == world.left == quest.left == controls.left == 12
     assert player.bottom < world.top
     assert world.bottom < quest.top
-    assert quest.bottom < journal.top
-    assert panels["map_top"] == HUD_NARROW_MAP_TOP
+    assert quest.bottom < controls.top
+    assert controls.bottom < journal.top
 
 
-def test_short_window_collapses_corner_panels_into_a_status_strip():
-    panels = hud_panel_layout(1280, 430, 0)
-    assert panels["mode"] == "tiny"
-    assert panels["world"] is None
-    assert panels["quest"] is None
-    assert panels["journal"] is None
-    assert panels["player"][1] == 6
+def test_short_window_keeps_all_panels_visible_over_the_map():
+    panels = hud_panel_layout(1280, 430, 48)
+    assert panels["mode"] == "wide"
+    assert panels["world"] is not None
+    assert panels["quest"] is not None
+    assert panels["controls"] is not None
+    assert panels["journal"] is not None
 
 
 def test_event_feed_width_is_content_aware_and_never_full_screen():
@@ -109,19 +110,6 @@ def test_event_feed_width_is_content_aware_and_never_full_screen():
     assert HUD_LOG_MIN_WIDTH <= long_width <= HUD_LOG_MAX_WIDTH
     assert narrow_width == 320 - 2 * HUD_LOG_OUTER_MARGIN
     assert long_width < 1920 // 2
-
-
-def test_journal_degradation_is_monotonic():
-    previous = None
-    for budget in range(0, 100):
-        _bands, journal_h, geo = hud_stack_layout(
-            *METRICS, 1280, max_height=budget,
-        )
-        current = geo["log_lines"]
-        assert journal_h == geo["log_panel_h"]
-        if previous is not None:
-            assert previous <= current
-        previous = current
 
 
 class RecordingSurface(pygame.Surface):
@@ -156,8 +144,8 @@ def make_game():
     return game
 
 
-def test_draw_places_world_below_health_quest_upper_right_and_journal_lower_left():
-    width, height = 1280, 820
+def test_draw_places_the_separate_quest_and_controls_cards_over_the_map():
+    width, height = 1280, 430
     game = make_game()
     surface = RecordingSurface((width, height))
     state = {
@@ -171,44 +159,33 @@ def test_draw_places_world_below_health_quest_upper_right_and_journal_lower_left
         },
         "day": {"number": 12, "phase": "dusk"},
     }
-    game.draw_hud(surface, HUD_MAP_TOP + 15 * TILE_SIZE, state)
+    game.draw_hud(surface, 0, state)
 
-    _bands, journal_h, geo = game._hud_stack_layout(
-        width,
-        max_height=height - HUD_MAP_TOP - HUD_MAP_GAP
-        - TILE_SIZE - HUD_BOTTOM_MARGIN,
-    )
+    _bands, journal_h, geo = game._hud_stack_layout(width)
     panels = hud_panel_layout(width, height, journal_h)
     player = pygame.Rect(panels["player"])
     world = pygame.Rect(panels["world"])
     quest = pygame.Rect(panels["quest"])
+    controls = pygame.Rect(panels["controls"])
     journal = pygame.Rect(panels["journal"])
 
-    top_blits = [
-        rect for rect in surface.blits
-        if rect.bottom <= panels["map_top"]
-    ]
-    journal_blits = [
-        rect for rect in surface.blits
-        if geo["log_lines"] and journal.top <= rect.top < journal.bottom
-    ]
-    quest_blits = [
-        rect for rect in surface.blits
-        if quest.top <= rect.top < quest.bottom
-    ]
+    def blits_inside(rect):
+        return [
+            item for item in surface.blits
+            if rect.left <= item.left < rect.right
+            and rect.top <= item.top < rect.bottom
+        ]
 
-    assert top_blits
-    assert journal_blits
-    assert quest_blits
-    assert player.left == world.left == 12
-    assert world.top > player.bottom
-    assert quest.right == width - 12
-    assert quest.top == player.top
+    assert blits_inside(player)
+    assert blits_inside(world)
+    assert blits_inside(quest)
+    assert blits_inside(controls)
+    assert blits_inside(journal)
+    assert world.top == player.bottom + HUD_WORLD_GAP
+    assert controls.top == quest.bottom + HUD_CONTROLS_GAP
     assert journal.left == 12
     assert journal.bottom == height - HUD_BOTTOM_MARGIN
-    assert min(rect.left for rect in journal_blits) >= journal.left + HUD_LOG_PAD
-    assert max(rect.right for rect in journal_blits) <= journal.left + journal.width
-    assert max(rect.right for rect in quest_blits) > width // 2
+    assert geo["log_lines"] == HUD_LOG_LINES
 
 
 @pytest.mark.parametrize("width", [320, 480, 760, 1280, 1920])
@@ -220,7 +197,7 @@ def test_log_text_is_anchored_to_the_lower_left_corner(width):
         "me": {"name": game.name, "hp": 20, "maxhp": 20},
         "day": {"number": 1, "phase": "day"},
     }
-    game.draw_hud(surface, HUD_MAP_TOP + 10 * TILE_SIZE, state)
+    game.draw_hud(surface, 0, state)
     _bands, journal_h, geo = game._hud_stack_layout(width)
     journal_y = height - HUD_BOTTOM_MARGIN - journal_h
     journal_w = hud_log_panel_width(
@@ -239,30 +216,6 @@ def test_log_text_is_anchored_to_the_lower_left_corner(width):
         assert journal_w <= HUD_LOG_MAX_WIDTH or width < HUD_LOG_MIN_WIDTH + 24
 
 
-@pytest.mark.parametrize("width,height", [
-    (1280, 720), (480, 720), (1280, 820),
-])
-def test_map_viewport_reserves_top_panels_and_lower_left_journal(width, height):
-    map_top, map_gap, bottom_margin, compact_vertical = (
-        hud_vertical_metrics(height, width)
-    )
-    budget = height - map_top - map_gap - TILE_SIZE - bottom_margin
-    _bands, journal_h, geo = hud_stack_layout(
-        *METRICS, width, max_height=budget,
-        compact_vertical=compact_vertical,
-    )
-    rows = max(
-        1,
-        (
-            height - geo["total_h"] - map_top
-            - map_gap - bottom_margin
-        ) // TILE_SIZE,
-    )
-    rows = min(81, rows)
-    rows -= (rows + 1) % 2
-    map_bottom = map_top + rows * TILE_SIZE
-    journal_top = (
-        height - bottom_margin - journal_h if geo["log_lines"]
-        else height - bottom_margin
-    )
-    assert map_bottom + map_gap <= journal_top
+def test_map_viewport_is_not_reserved_for_hud_panels():
+    for width, height in ((1280, 820), (1920, 1080), (480, 430)):
+        assert hud_vertical_metrics(height, width) == (0, 0, HUD_BOTTOM_MARGIN, False)

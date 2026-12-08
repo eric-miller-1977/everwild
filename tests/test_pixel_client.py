@@ -32,8 +32,8 @@ def _load_server_config():
     return module
 
 from pixel_client import (
-    HUD_BOTTOM_MARGIN, HUD_MAP_GAP, HUD_MAP_TOP, HUD_LOG_GAP,
-    Network, PixelGame, PROTOCOL_VERSION, TILE_SIZE, hud_vertical_metrics,
+    HUD_BOTTOM_MARGIN, Network, PixelGame, PROTOCOL_VERSION,
+    TILE_SIZE, hud_vertical_metrics,
 )
 from pixel_ui import PixelUI
 from keymap import normalize_pygame_event, pygame_hud_controls
@@ -2149,41 +2149,62 @@ def test_fullscreen_toggle_restores_the_previous_window_size(monkeypatch):
     assert game.screen.get_size() == (960, 720)
 
 
-def test_small_window_keeps_hud_below_the_rendered_map():
+def test_viewport_requests_enough_odd_tiles_to_cover_the_full_window():
     class DummyNetwork:
-        def send(self, **_message):
-            pass
+        def __init__(self):
+            self.message = None
+
+        def send(self, **message):
+            self.message = message
 
     game = object.__new__(PixelGame)
     game.net = DummyNetwork()
 
-    game.resize_viewport(1280, 430)
+    width, height = 1280, 430
+    game.resize_viewport(width, height)
 
-    map_top, map_gap, bottom_margin, compact_vertical = hud_vertical_metrics(430)
-    map_budget = 430 - map_top - map_gap - TILE_SIZE - bottom_margin
-    _bands, _content_h, geo = game._hud_stack_layout(
-        1280, max_height=map_budget,
-        compact_vertical=compact_vertical,
+    def expected_tiles(pixels):
+        count = min(81, max(11, (pixels + TILE_SIZE - 1) // TILE_SIZE))
+        if count % 2 == 0:
+            count = count + 1 if count < 81 else count - 1
+        return count
+
+    expected_w = expected_tiles(width)
+    expected_h = expected_tiles(height)
+    assert game.viewport_tiles_w == expected_w
+    assert game.viewport_tiles_h == expected_h
+    assert game.net.message == {
+        "t": "resize",
+        "half_w": (expected_w - 1) // 2,
+        "half_h": (expected_h - 1) // 2,
+    }
+
+
+class ClipRecordingSurface(pygame.Surface):
+    def __init__(self, size):
+        super().__init__(size)
+        self.applied_clips = []
+
+    def set_clip(self, rect=None):
+        if rect is not None:
+            self.applied_clips.append(pygame.Rect(rect))
+        return super().set_clip(rect)
+
+
+def test_draw_map_clip_covers_the_entire_window_for_overlay_hud():
+    game = _fog_render_game()
+    game.viewport_tiles_w = 5
+    game.viewport_tiles_h = 5
+    surface = ClipRecordingSurface((84, 84))
+
+    game.draw_map(
+        surface,
+        _fog_state(x0=0, player_x=1, rows=("aaaaa",)),
     )
-    map_bottom = map_top + game.viewport_tiles_h * TILE_SIZE
-    bottom_y = 430 - bottom_margin - geo["bottom_h"]
-    log_top = (
-        bottom_y - HUD_LOG_GAP - geo["log_panel_h"]
-        if geo["log_lines"] else bottom_y
-    )
-    assert map_bottom + map_gap <= log_top
-    expected_rows = max(
-        1,
-        (
-            430 - geo["total_h"] - map_top
-            - map_gap - bottom_margin
-        ) // TILE_SIZE,
-    )
-    # The centered camera uses an odd row count to remain vertically symmetric.
-    expected_rows = min(81, expected_rows)
-    expected_rows -= (expected_rows + 1) % 2
-    expected_rows = max(1, expected_rows)
-    assert game.viewport_tiles_h == expected_rows
+
+    assert surface.applied_clips
+    assert surface.applied_clips[0] == surface.get_rect()
+
 
 
 def test_targeting_preview_uses_remembered_tiles_outside_current_view():
