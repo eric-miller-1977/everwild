@@ -428,6 +428,12 @@ def test_character_menu_opens_with_i_and_hl_cycles_all_sections():
     assert ui.modal["category_index"] == 3
     assert sent == []
 
+    ui.handle_key(SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_ESCAPE, unicode="", mod=0,
+    ))
+    ui.open_activity_menu()
+    assert ui.modal["category_index"] == 3
+
 
 def test_character_menu_enter_opens_selected_submenu_and_escape_returns():
     game = SimpleNamespace(
@@ -485,7 +491,6 @@ def test_character_menu_farm_section_requests_livestock_once_and_respects_dungeo
 
     ui.handle_key(event(pygame.K_ESCAPE))
     game.state["level"]["dungeon"] = True
-    ui.handle_key(event(pygame.K_l, "l"))
     ui.handle_key(event(pygame.K_RETURN))
     assert ui.modal["kind"] == "activity_menu"
     assert sent == [("livestock", {"action": "list"})]

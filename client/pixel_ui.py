@@ -1192,12 +1192,14 @@ class PixelUI:
             if kind in ("journal", "village", "controls") else
             "H/L: категория · Enter: открыть · Esc/I: назад"
             if kind == "activity_menu" else
-            "J/K: выбор · Enter: действие · Esc/I: к разделам"
+            "J/K: выбор · Enter: действие · Esc: назад"
             if kind == "pause" else
-            "Enter: действие    H/L: категория    J/K: выбор    Esc: назад"
+            "Enter: действие    H/L: категория    J/K: выбор    Esc/I: к разделам"
             if kind == "inventory" else
             "Enter: продать одну    X: продать стопку    J/K: выбор    Esc: назад"
             if kind == "sell" else
+            "J/K: выбор · Enter: действие · Esc/I: к разделам"
+            if kind in ("crafting", "skills", "livestock") else
             "Enter: действие    J/K: выбор    Esc: назад"
         )
         if kind == "shop":
