@@ -2253,6 +2253,116 @@ def test_main_menu_resize_reuses_the_existing_display_surface(monkeypatch):
     assert menu.screen is resized
 
 
+def test_pixel_game_initialization_reuses_the_menu_display(monkeypatch):
+    pygame.font.init()
+    display = pygame.Surface((960, 540))
+    resize_calls = []
+
+    game = object.__new__(PixelGame)
+    game.fullscreen = False
+    game.window_size = (1280, 820)
+    game.net = SimpleNamespace(send=lambda **message: resize_calls.append(message))
+    game._setup_audio = lambda: None
+
+    monkeypatch.setattr(pygame.display, "get_surface", lambda: display)
+    monkeypatch.setattr(
+        pygame.display, "set_mode",
+        lambda *_args, **_kwargs: pytest.fail("game startup must reuse the menu display"),
+    )
+    monkeypatch.setattr(pygame.display, "set_caption", lambda *_args: None)
+    monkeypatch.setattr(pygame.mouse, "set_visible", lambda *_args: None)
+    monkeypatch.setattr(pygame.event, "set_blocked", lambda *_args: None)
+
+    game.initialize(screen=display)
+
+    assert game.screen is display
+    assert game.window_size == (960, 540)
+    assert game._last_display_size == (960, 540)
+    assert resize_calls
+
+
+def test_menu_to_game_transition_uses_one_display_and_one_event_loop(monkeypatch):
+    import pixel_client
+
+    pygame.font.init()
+    display = pygame.Surface((1280, 820))
+    set_mode_calls = []
+    closed_networks = []
+    created_games = []
+    menu_draws = []
+    batches = iter([
+        [],
+        [SimpleNamespace(
+            type=pygame.KEYDOWN, key=pygame.K_RETURN, unicode="", mod=0,
+        )],
+        [SimpleNamespace(type=pygame.QUIT)],
+    ])
+
+    class FakeClock:
+        def tick(self, _fps):
+            return None
+
+    class FakeGame:
+        def __init__(self, host, port, name, *, fullscreen):
+            self.host = host
+            self.port = port
+            self.name = name
+            self.fullscreen = fullscreen
+            self.closed = False
+            self.initialized_screen = None
+            self.net = SimpleNamespace(close=lambda: closed_networks.append(True))
+            created_games.append(self)
+
+        def initialize(self, *, screen):
+            self.initialized_screen = screen
+
+        def pump(self):
+            return None
+
+        def handle_event(self, event):
+            if event.type == pygame.QUIT:
+                self.closed = True
+
+        def update(self):
+            return None
+
+        def draw(self):
+            return None
+
+    original_menu_draw = pixel_client.MainMenu.draw
+
+    def track_menu_draw(menu, surface):
+        menu_draws.append(surface)
+        return original_menu_draw(menu, surface)
+
+    monkeypatch.setattr(pygame, "init", lambda: None)
+    monkeypatch.setattr(pygame, "quit", lambda: None)
+    monkeypatch.setattr(
+        pygame.display, "set_mode",
+        lambda size, flags: set_mode_calls.append((size, flags)) or display,
+    )
+    monkeypatch.setattr(pygame.display, "get_surface", lambda: display)
+    monkeypatch.setattr(pygame.display, "set_caption", lambda *_args: None)
+    monkeypatch.setattr(pygame.display, "flip", lambda: None)
+    monkeypatch.setattr(pygame.mouse, "set_visible", lambda *_args: None)
+    monkeypatch.setattr(pygame.key, "start_text_input", lambda: None)
+    monkeypatch.setattr(pygame.key, "stop_text_input", lambda: None)
+    monkeypatch.setattr(pygame.event, "set_blocked", lambda *_args: None)
+    monkeypatch.setattr(pygame.event, "get", lambda: next(batches))
+    monkeypatch.setattr(pygame.time, "Clock", FakeClock)
+    monkeypatch.setattr(pixel_client.MainMenu, "draw", track_menu_draw)
+    monkeypatch.setattr(pixel_client, "PixelGame", FakeGame)
+
+    pixel_client.run_client("127.0.0.1", 7777, name="Tester")
+
+    assert set_mode_calls == [((1280, 820), pygame.RESIZABLE)]
+    assert menu_draws == [display]
+    assert len(created_games) == 1
+    assert created_games[0].initialized_screen is display
+    assert created_games[0].name == "Tester"
+    assert closed_networks == [True]
+
+
 def test_viewport_requests_enough_odd_tiles_to_cover_the_full_window():
     class DummyNetwork:
         def __init__(self):
