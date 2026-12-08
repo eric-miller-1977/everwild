@@ -58,6 +58,8 @@ def test_wide_layout_uses_the_requested_three_corners():
     assert panels["mode"] == "wide"
     assert player.left == world.left == 12
     assert world.top > player.bottom
+    assert quest.left > world.right
+    assert quest.width > player.width
     assert quest.right == width - 12
     assert quest.top == player.top
     assert journal.left == 12
