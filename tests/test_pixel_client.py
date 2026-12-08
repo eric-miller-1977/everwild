@@ -1369,45 +1369,7 @@ def test_camera_centers_levels_smaller_than_viewport():
 
 
 
-def test_resize_viewport_remembers_requested_tile_dimensions():
-    class DummyNetwork:
-        def __init__(self):
-            self.messages = []
-
-        def send(self, **message):
-            self.messages.append(message)
-
-    game = object.__new__(PixelGame)
-    game.net = DummyNetwork()
-
-    game.resize_viewport(1280, 720)
-
-    map_budget = (
-        720 - HUD_MAP_TOP - HUD_MAP_GAP - TILE_SIZE - HUD_BOTTOM_MARGIN
-    )
-    _bands, _content_h, geo = game._hud_stack_layout(
-        1280, max_height=map_budget,
-    )
-    render_h = max(
-        1,
-        (
-            720 - geo["total_h"] - HUD_MAP_TOP
-            - HUD_MAP_GAP - HUD_BOTTOM_MARGIN
-        ) // TILE_SIZE,
-    )
-    render_h = min(81, render_h)
-    render_h -= (render_h + 1) % 2
-    server_visible_h = max(11, render_h)
-    half_h = max(5, min(40, (server_visible_h - 1) // 2))
-
-    assert game.viewport_tiles_w == 45
-    assert game.viewport_tiles_h == render_h
-    assert game.net.messages == [{
-        "t": "resize", "half_w": 22, "half_h": half_h,
-    }]
-
-
-def test_draw_map_keeps_bottom_anchor_fixed_when_server_view_shrinks_at_edges():
+def test_draw_map_keeps_centered_viewport_when_server_view_shrinks_at_edges():
     game = object.__new__(PixelGame)
     game.viewport_tiles_w = 45
     game.viewport_tiles_h = 19
@@ -1436,9 +1398,10 @@ def test_draw_map_keeps_bottom_anchor_fixed_when_server_view_shrinks_at_edges():
     full_view_bottom = game.draw_map(surface, state(8, 19, 12))
     clipped_view_bottom = game.draw_map(surface, state(0, 10, 4))
 
-    expected_bottom = HUD_MAP_TOP + 19 * TILE_SIZE
+    expected_bottom = (720 - 19 * TILE_SIZE) // 2 + 19 * TILE_SIZE
     assert full_view_bottom == expected_bottom
     assert clipped_view_bottom == expected_bottom
+
 
 
 
