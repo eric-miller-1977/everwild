@@ -6,7 +6,6 @@ This module owns presentation and input only; it does not simulate gameplay.
 from __future__ import annotations
 
 import math
-import textwrap
 
 import pygame
 
@@ -132,26 +131,29 @@ def wrap_ui_text(font, value: str, max_width: int, max_lines: int) -> list[str]:
     if not words:
         return []
 
-    # Break a single long token into measured chunks so even URLs or generated
-    # identifiers cannot escape the content column.
+    # Preserve real word spaces while splitting a single long token into
+    # measured chunks so identifiers cannot escape the content column.
     chunks = []
-    for word in words:
+    for word_index, word in enumerate(words):
+        parts = []
         part = ""
         for char in word:
             candidate = part + char
             if part and font.size(candidate)[0] > max_width:
-                chunks.append(part)
+                parts.append(part)
                 part = char
             else:
                 part = candidate
         if part:
-            chunks.append(part)
+            parts.append(part)
+        for part_index, chunk in enumerate(parts):
+            chunks.append((chunk, word_index > 0 and part_index == 0))
 
     lines = []
     current = ""
     truncated = False
-    for chunk in chunks:
-        candidate = f"{current} {chunk}".strip()
+    for chunk, needs_space in chunks:
+        candidate = f"{current}{' ' if needs_space and current else ''}{chunk}"
         if current and font.size(candidate)[0] > max_width:
             lines.append(current)
             if len(lines) >= max_lines:
@@ -173,6 +175,7 @@ def wrap_ui_text(font, value: str, max_width: int, max_lines: int) -> list[str]:
             last = last[:-1]
         lines[-1] = last + "…"
     return lines[:max_lines]
+
 def quest_display_entries(me: dict) -> list[dict]:
     """Return all active quest tracks without hiding one behind the other."""
     entries = []
@@ -1003,6 +1006,8 @@ class PixelUI:
             if kind == "sell" else
             "Enter: действие    J/K: выбор    Esc: назад"
         )
+        if kind == "shop":
+            footer = "Enter: купить предмет · J/K: выбор · Esc: назад"
         footer_text = modal.get("message") or self.toast or footer
         self._draw_line(
             surface, footer_text, left, rect.bottom - 32,
@@ -1703,20 +1708,27 @@ class PixelUI:
 
         line_height = self.game.small_font.get_linesize() + 6
         visible_rows = max(1, height // max(1, line_height))
+        if width <= 0 or height <= 0:
+            return
+        shown = lines[:visible_rows]
+        if len(lines) > visible_rows and shown:
+            shown[-1] = fit_control_label(
+                self.game.small_font, shown[-1], max(0, width - 20),
+            )
         previous_clip = surface.get_clip()
-        viewport = pygame.Rect(left, top, width, max(0, height))
+        viewport = pygame.Rect(left, top, width, height)
         surface.set_clip(previous_clip.clip(viewport))
-        for index, line in enumerate(lines[:visible_rows]):
+        for index, line in enumerate(shown):
             self._draw_line(
                 surface, line, left, top + index * line_height,
-                color=ACCENT if index == 0 else TEXT, max_width=width,
+                color=ACCENT if index == 0 else TEXT,
+                max_width=max(0, width - (20 if index == len(shown) - 1 and len(lines) > visible_rows else 0)),
             )
-        if len(lines) > visible_rows and visible_rows > 0:
-            self._draw_line(
-                surface, "…", left + width - 20,
-                top + (visible_rows - 1) * line_height,
-                color=MUTED, max_width=12,
-            )
+            if index == len(shown) - 1 and len(lines) > visible_rows:
+                self._draw_line(
+                    surface, "…", left + width - 14,
+                    top + index * line_height, color=MUTED, max_width=12,
+                )
         surface.set_clip(previous_clip)
 
     def _draw_village(self, surface, modal, left, top, width, height):
