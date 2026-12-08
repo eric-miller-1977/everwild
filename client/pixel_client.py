@@ -21,7 +21,7 @@ from types import SimpleNamespace
 import pygame
 
 from pixel_assets import draw_chatter_bubble, entity_sprite_key, make_sprite
-from pixel_ui import ITEMS, PixelUI
+from pixel_ui import ITEMS, PixelUI, quest_display_entries
 from keymap import (
     HOTKEYS, MOVE_DIRECTIONS, direction_for_char, normalize_pygame_event,
     pygame_hud_controls,
@@ -1373,17 +1373,18 @@ class PixelGame:
         ping = getattr(self, "ping_ms", None)
         ping_text = "PING —" if ping is None else f"PING {ping} мс"
 
-        quest = me.get("quest") or {}
-        story = me.get("story_quest") or {}
-        if quest:
-            quest_text = (
-                f"{quest.get('text', quest.get('id', ''))} · "
-                f"{quest.get('progress', 0)}/{quest.get('target', 0)}"
+        quest_entries = quest_display_entries(me)
+        quest_lines = [
+            (
+                f"{'Сюжет' if entry['progress'] is None else 'Задание'}: "
+                f"{entry['text']}"
+                + (
+                    f" · {entry['progress']}/{entry['target']}"
+                    if entry["progress"] is not None else ""
+                )
             )
-        elif story:
-            quest_text = f"Сюжет: {story.get('text', story.get('stage', ''))}"
-        else:
-            quest_text = "Нет активного задания"
+            for entry in quest_entries
+        ] or ["Нет активного задания"]
         controls, controls2 = pygame_hud_controls()
 
         # Upper-left: player identity, health and progression.
@@ -1467,13 +1468,19 @@ class PixelGame:
             self.tiny_font.render("ЗАДАНИЕ", True, ACCENT),
             (quest_rect.x + 12, quest_rect.y + 7),
         )
-        quest_surface = self.small_font.render(
-            fit_text(self.small_font, quest_text, quest_rect.width - 24),
-            True, TEXT,
-        )
-        surface.blit(
-            quest_surface, (quest_rect.x + 12, quest_rect.y + 31),
-        )
+        for line_index, quest_line in enumerate(quest_lines[:2]):
+            quest_surface = self.small_font.render(
+                fit_text(self.small_font, quest_line, quest_rect.width - 24),
+                True, TEXT,
+            )
+            surface.blit(
+                quest_surface,
+                (
+                    quest_rect.x + 12,
+                    quest_rect.y + 31
+                    + line_index * self.small_font.get_linesize(),
+                ),
+            )
 
         controls_rect = pygame.Rect(panels["controls"])
         self._draw_hud_card(surface, controls_rect)

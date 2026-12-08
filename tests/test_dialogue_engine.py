@@ -79,7 +79,10 @@ def test_villager_dialogues_have_valid_start_and_choices(dialogue_id):
 
 @pytest.mark.parametrize(
     "dialogue_id",
-    ["elder", "guard", "crop_farmer", "herder", "resident"],
+    [
+        "elder", "guard", "crop_farmer", "herder", "resident",
+        "quarry_guide", "city_guard", "city_official", "city_craftsman",
+    ],
 )
 def test_every_dialogue_node_has_valid_choices_and_transitions(dialogue_id):
     dialogue = load_dialogue(dialogue_id)
@@ -192,3 +195,46 @@ def test_elder_work_choices_follow_ordinary_quest_state():
     assert "quest_status" in ready_ids
     assert "complete_quest" in ready_ids
     assert "cancel_quest" not in ready_ids
+
+
+
+@pytest.mark.parametrize(
+    "dialogue_id",
+    [
+        "elder", "guard", "crop_farmer", "herder", "resident",
+        "quarry_guide", "city_guard", "city_official", "city_craftsman",
+    ],
+)
+def test_every_dialogue_node_is_reachable_with_all_declared_conditions(dialogue_id):
+    dialogue = load_dialogue(dialogue_id)
+    context = {
+        choice["when"]: True
+        for node in dialogue["nodes"].values()
+        for choice in node.get("choices", [])
+        if choice.get("when")
+    }
+    pending = [dialogue["start"]]
+    visited = set()
+
+    while pending:
+        node_id = pending.pop()
+        if node_id in visited:
+            continue
+        visited.add(node_id)
+        node = get_node(dialogue_id, node_id, context)
+        assert node is not None
+        for choice in node["choices"]:
+            next_node = choose(
+                dialogue_id, node_id, choice["id"], context,
+            )
+            if next_node is not None:
+                pending.append(next_node)
+
+    assert visited == set(dialogue["nodes"])
+
+
+def test_elder_work_menu_reports_when_all_ordinary_quests_are_done():
+    node = get_node("elder", "work", {"ordinary_quests_finished": True})
+    ids = [choice["id"] for choice in node["choices"]]
+    assert "all_quests_done" in ids
+    assert "accept_quest" not in ids

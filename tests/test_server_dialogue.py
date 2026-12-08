@@ -469,3 +469,230 @@ def test_elder_can_cancel_an_incomplete_ordinary_quest():
     assert session.player.quest is None
     assert session.player.quest_progress == 0
     assert session.writer.messages[-1]["node"] == "work_cancelled"
+
+
+
+@pytest.mark.parametrize(
+    ("profession", "dialogue_id"),
+    [
+        ("quarry_guide", "quarry_guide"),
+        ("city_guard", "city_guard"),
+        ("city_captain", "city_guard"),
+        ("city_gate_guard", "city_guard"),
+        ("city_clerk", "city_official"),
+        ("city_magistrate", "city_official"),
+        ("city_scribe", "city_official"),
+        ("city_blacksmith", "city_craftsman"),
+        ("city_carpenter", "city_craftsman"),
+        ("city_leatherworker", "city_craftsman"),
+        ("city_alchemist", "city_craftsman"),
+    ],
+)
+def test_interacting_with_city_and_quarry_professions_opens_their_dialogue(
+    profession, dialogue_id,
+):
+    game, session, elder = make_dialogue_session()
+    session.level.entities.clear()
+    npc = server_module.entities.Entity(
+        session.player.x + 1, session.player.y, "N", profession,
+        10, (0, 0), "", "peaceful",
+    )
+    npc.profession = profession
+    session.level.entities.append(npc)
+
+    game.act_interact(session, {})
+
+    packet = session.writer.messages[-1]
+    assert packet["t"] == "dialog"
+    assert packet["kind"] == "npc"
+    assert packet["dialogue_id"] == dialogue_id
+    assert packet["node"] == "greeting"
+
+
+def test_elder_reports_when_all_ordinary_quests_are_finished():
+    game, session, elder = make_dialogue_session()
+    session.player.quests_done.update(server_module.QUESTS)
+    game.start_npc_dialogue(session, elder, "elder")
+    game.act_dialogue(session, {"choice": "work"})
+
+    assert session.writer.messages[-1]["node"] == "work"
+    choices = [c["id"] for c in session.writer.messages[-1]["choices"]]
+    assert "all_quests_done" in choices
+    assert "accept_quest" not in choices
+
+    game.act_dialogue(session, {"choice": "all_quests_done"})
+    assert session.writer.messages[-1]["node"] == "work_finished"
+
+
+def test_elder_revalidates_quest_choices_against_current_player_state():
+    game, session, elder = make_dialogue_session()
+    _open_elder_work_menu(game, session, elder)
+    assert "accept_quest" in [
+        c["id"] for c in session.writer.messages[-1]["choices"]
+    ]
+
+    # Another event may change quest state after the client received the menu.
+    session.player.quest = "rats"
+    session.player.quest_progress = 0
+    game.act_dialogue(session, {"choice": "accept_quest"})
+
+    assert session.player.quest == "rats"
+    assert session.writer.messages[-1]["t"] == "error"
+    assert session.writer.messages[-1]["code"] == "invalid_dialogue_choice"
+
+
+def test_ordinary_and_story_quests_can_progress_at_the_same_time():
+    game, session, elder = make_dialogue_session()
+    session.player.quest = "rats"
+    session.player.story_quest = {
+        "id": "lost_caravan", "stage": "find_trader",
+    }
+
+    context = game.dialogue_context(session)
+    assert context["ordinary_quest_active"] is True
+    assert context["caravan_active"] is True
+
+    game.start_npc_dialogue(session, elder, "elder")
+    game.act_dialogue(session, {"choice": "work"})
+    assert "quest_status" in [
+        c["id"] for c in session.writer.messages[-1]["choices"]
+    ]
+    game.act_dialogue(session, {"choice": "back"})
+    game.act_dialogue(session, {"choice": "trouble"})
+    assert "caravan_status" in [
+        c["id"] for c in session.writer.messages[-1]["choices"]
+    ]
+
+
+QUEST_SEQUENCE = (
+    ("rats", ()),
+    ("wheat", ("rats",)),
+    ("wood", ("rats", "wheat")),
+    ("wolves", ("rats", "wheat", "wood")),
+    ("goblins", ("rats", "wheat", "wood", "wolves")),
+    ("eggs", ("rats", "wheat", "wood", "wolves", "goblins")),
+    ("bread", ("rats", "wheat", "wood", "wolves", "goblins", "eggs")),
+    ("ore", ("rats", "wheat", "wood", "wolves", "goblins", "eggs", "bread")),
+    ("chests", ("rats", "wheat", "wood", "wolves", "goblins", "eggs", "bread", "ore")),
+    ("bandits", ("rats", "wheat", "wood", "wolves", "goblins", "eggs", "bread", "ore", "chests")),
+    ("goblin_horde", ("rats", "wheat", "wood", "wolves", "goblins", "eggs", "bread", "ore", "chests", "bandits")),
+    ("boss", ("rats", "wheat", "wood", "wolves", "goblins", "eggs", "bread", "ore", "chests", "bandits", "goblin_horde")),
+)
+
+
+@pytest.mark.parametrize(("expected_quest", "completed"), QUEST_SEQUENCE)
+def test_elder_offers_every_ordinary_quest_in_the_original_order(
+    expected_quest, completed,
+):
+    game, session, elder = make_dialogue_session()
+    session.player.quests_done.update(completed)
+    _open_elder_work_menu(game, session, elder)
+
+    game.act_dialogue(session, {"choice": "accept_quest"})
+
+    assert session.player.quest == expected_quest
+
+
+@pytest.mark.parametrize(
+    "quest_id",
+    [
+        "rats", "wheat", "wood", "wolves", "goblins", "eggs",
+        "bread", "ore", "chests", "bandits", "goblin_horde",
+    ],
+)
+def test_elder_turns_in_every_completed_non_boss_quest(quest_id):
+    game, session, elder = make_dialogue_session()
+    quest = server_module.QUESTS[quest_id]
+    session.player.quest = quest_id
+    session.player.quest_progress = quest["target"]
+    if quest.get("kind") == "deliver":
+        session.player.inventory.add(quest["item"], quest["target"])
+    before_gold = session.player.gold
+    before_items = {
+        item_id: session.player.inventory.count(item_id)
+        for item_id in quest.get("reward_items", {})
+    }
+    _open_elder_work_menu(game, session, elder)
+
+    game.act_dialogue(session, {"choice": "complete_quest"})
+
+    assert session.player.quest is None
+    assert quest_id in session.player.quests_done
+    assert session.player.gold == before_gold + quest["reward"]
+    for item_id, amount in quest.get("reward_items", {}).items():
+        assert session.player.inventory.count(item_id) == before_items[item_id] + amount
+    if quest.get("kind") == "deliver":
+        assert session.player.inventory.count(quest["item"]) == 0
+    assert session.writer.messages[-1]["node"] == "work_completed"
+
+
+def test_boss_quest_completes_through_the_world_event_without_a_turn_in(
+    monkeypatch,
+):
+    game, session, _elder = make_dialogue_session()
+    boss = server_module.entities.Entity(
+        session.player.x + 1, session.player.y, "G", "Король гоблинов",
+        1, (0, 0), "поражает", "enemy",
+    )
+    session.level.entities.append(boss)
+    session.player.quest = "boss"
+    before_gold = session.player.gold
+    boss_info = server_module.handle_kill.__globals__["TYPES"]["G"]
+    ordinary_gold_drop = boss_info.get("gold", (0, 0))[0]
+
+    class DeterministicLoot:
+        @staticmethod
+        def randint(low, _high):
+            return low
+
+        @staticmethod
+        def random():
+            return 1.0
+
+    monkeypatch.setitem(
+        server_module.handle_kill.__globals__, "RNG", DeterministicLoot,
+    )
+    server_module.handle_kill(session.view, boss)
+
+    assert boss not in session.level.entities
+    assert session.player.quest is None
+    assert "boss" in session.player.quests_done
+    assert session.player.gold == (
+        before_gold + server_module.QUESTS["boss"]["reward"]
+        + ordinary_gold_drop
+    )
+
+
+def test_kill_progress_unlocks_the_elder_turn_in_choice():
+    game, session, elder = make_dialogue_session()
+    session.player.quest = "rats"
+    for index in range(server_module.QUESTS["rats"]["target"]):
+        rat = server_module.entities.Entity(
+            session.player.x + 1, session.player.y, "r", f"Крыса {index}",
+            1, (0, 0), "бьёт", "enemy",
+        )
+        session.level.entities.append(rat)
+        server_module.handle_kill(session.view, rat)
+
+    _open_elder_work_menu(game, session, elder)
+    choices = [c["id"] for c in session.writer.messages[-1]["choices"]]
+    assert "complete_quest" in choices
+    assert "cancel_quest" not in choices
+
+
+def test_chest_progress_unlocks_the_elder_turn_in_choice():
+    game, session, elder = make_dialogue_session()
+    session.player.quest = "chests"
+    for index in range(server_module.QUESTS["chests"]["target"]):
+        chest = server_module.entities.Entity(
+            session.player.x + index + 1, session.player.y,
+            "C", f"Сундук {index}", 1, (0, 0), "", "chest",
+        )
+        chest.tier = 1
+        session.level.entities.append(chest)
+        server_module.open_chest(session.view, chest)
+
+    _open_elder_work_menu(game, session, elder)
+    choices = [c["id"] for c in session.writer.messages[-1]["choices"]]
+    assert "complete_quest" in choices
+    assert "cancel_quest" not in choices

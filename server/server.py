@@ -1056,6 +1056,9 @@ class GameServer:
             ordinary_quest is not None
             and player.quest_progress >= ordinary_quest['target']
         )
+        next_ordinary_quest = (
+            next_quest(player) if player.quest is None else None
+        )
         return {
             'caravan_available': (
                 story_quest is None
@@ -1067,8 +1070,9 @@ class GameServer:
             'caravan_ready': bool(
                 story_quest and story_quest['stage'] == 'report'
             ),
-            'ordinary_quest_available': (
-                player.quest is None and next_quest(player) is not None
+            'ordinary_quest_available': next_ordinary_quest is not None,
+            'ordinary_quests_finished': (
+                player.quest is None and next_ordinary_quest is None
             ),
             'ordinary_quest_active': ordinary_quest is not None,
             'ordinary_quest_ready': ordinary_ready,

@@ -19,6 +19,7 @@
         {"id": "quest_status", "text": "Как продвигается моё поручение?", "next": "work", "when": "ordinary_quest_active", "effect": "ordinary_quest_status"},
         {"id": "complete_quest", "text": "Я выполнил поручение.", "next": "work_completed", "when": "ordinary_quest_ready", "effect": "complete_ordinary_quest"},
         {"id": "cancel_quest", "text": "Я хочу отказаться от поручения.", "next": "work_cancelled", "when": "ordinary_quest_incomplete", "effect": "cancel_ordinary_quest"},
+        {"id": "all_quests_done", "text": "Похоже, я выполнил все поручения.", "next": "work_finished", "when": "ordinary_quests_finished"},
         {"id": "back", "text": "Вернуться к разговору.", "next": "greeting"}
       ]
     },
@@ -38,6 +39,13 @@
     },
     "work_cancelled": {
       "text": "«Понимаю. Иногда приходится менять планы. Возможно, позже найдётся другая работа».",
+      "choices": [
+        {"id": "back", "text": "Вернуться к разговору.", "next": "greeting"},
+        {"id": "goodbye", "text": "До встречи.", "next": null}
+      ]
+    },
+    "work_finished": {
+      "text": "«Ты уже выполнил все мои обычные поручения. Благодарю за помощь деревне. Если появится новая работа, я сообщу тебе».",
       "choices": [
         {"id": "back", "text": "Вернуться к разговору.", "next": "greeting"},
         {"id": "goodbye", "text": "До встречи.", "next": null}
