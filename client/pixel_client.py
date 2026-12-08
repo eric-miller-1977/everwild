@@ -2326,7 +2326,6 @@ class MainMenu:
         self.initialize()
         clock = pygame.time.Clock()
         choice = None
-        pygame.key.start_text_input()
         try:
             while choice is None:
                 for event in pygame.event.get():
