@@ -33,7 +33,7 @@ from ambient_chatter import update_ambient_chatter
 from config import (BIOME_NAME, GLYPH, GRASS, OPAQUE, RNG, SIGHT,
                     STAIRS_DOWN, STAIRS_UP, WALKABLE)
 from data import (CRAFTING_STATIONS, CROP_SEED_TO_ID, CROPS, ITEMS, QUESTS,
-                  RECIPES, SKILLS)
+                  QUEST_ORDER, RECIPES, SKILLS)
 from crafting import craft_recipe, place_station
 import entities
 from entities import Player
@@ -1056,10 +1056,14 @@ class GameServer:
             ordinary_quest is not None
             and player.quest_progress >= ordinary_quest['target']
         )
-        next_ordinary_quest = (
-            next_quest(player) if player.quest is None else None
+        available_quests = (
+            [
+                quest_id for quest_id in QUEST_ORDER
+                if quest_id in QUESTS and quest_id not in player.quests_done
+            ]
+            if player.quest is None else []
         )
-        return {
+        context = {
             'caravan_available': (
                 story_quest is None
                 and 'lost_caravan' not in player.story_quests_done
@@ -1070,9 +1074,9 @@ class GameServer:
             'caravan_ready': bool(
                 story_quest and story_quest['stage'] == 'report'
             ),
-            'ordinary_quest_available': next_ordinary_quest is not None,
+            'ordinary_quest_available': bool(available_quests),
             'ordinary_quests_finished': (
-                player.quest is None and next_ordinary_quest is None
+                player.quest is None and not available_quests
             ),
             'ordinary_quest_active': ordinary_quest is not None,
             'ordinary_quest_ready': ordinary_ready,
@@ -1080,9 +1084,24 @@ class GameServer:
                 ordinary_quest is not None and not ordinary_ready
             ),
         }
+        context.update({
+            f'ordinary_quest_available_{quest_id}': quest_id in available_quests
+            for quest_id in QUEST_ORDER
+        })
+        return context
 
     def apply_dialogue_effect(self, s, effect):
         """Apply trusted effects attached to a validated dialogue choice."""
+        if isinstance(effect, str) and effect.startswith('accept_ordinary_quest:'):
+            quest_id = effect.partition(':')[2]
+            if (quest_id not in QUESTS or s.player.quest is not None
+                    or quest_id in s.player.quests_done):
+                return False
+            s.player.quest = quest_id
+            s.player.quest_progress = 0
+            sync_quest_progress(s.player)
+            s.say(f'Новое задание: {QUESTS[quest_id]["text"]}.')
+            return True
         if effect == 'accept_ordinary_quest':
             if s.player.quest is not None or next_quest(s.player) is None:
                 return False

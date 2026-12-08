@@ -5,102 +5,353 @@
     "greeting": {
       "text": "Старейшина внимательно смотрит на тебя. «Рад видеть тебя в нашей деревне. О чём хочешь поговорить?»",
       "choices": [
-        {"id": "village", "text": "Расскажи о деревне.", "next": "village"},
-        {"id": "work", "text": "У тебя есть для меня поручение?", "next": "work"},
-        {"id": "trouble", "text": "Есть ли у деревни проблемы?", "next": "trouble"},
-        {"id": "road", "text": "Что находится за пределами деревни?", "next": "road"},
-        {"id": "goodbye", "text": "Пока.", "next": null}
+        {
+          "id": "village",
+          "text": "Расскажи о деревне.",
+          "next": "village"
+        },
+        {
+          "id": "work",
+          "text": "У тебя есть для меня поручение?",
+          "next": "work"
+        },
+        {
+          "id": "trouble",
+          "text": "Есть ли у деревни проблемы?",
+          "next": "trouble"
+        },
+        {
+          "id": "road",
+          "text": "Что находится за пределами деревни?",
+          "next": "road"
+        },
+        {
+          "id": "goodbye",
+          "text": "Пока.",
+          "next": null
+        }
       ]
     },
     "work": {
-      "text": "Старейшина открывает книгу поручений. «Давай посмотрим, чем ты можешь помочь деревне».",
+      "text": "Старейшина открывает книгу поручений. «Выбери, чем именно хочешь помочь деревне. Каждое поручение можно взять отдельно».",
       "choices": [
-        {"id": "accept_quest", "text": "Я готов взяться за поручение.", "next": "work_accepted", "when": "ordinary_quest_available", "effect": "accept_ordinary_quest"},
-        {"id": "quest_status", "text": "Как продвигается моё поручение?", "next": "work", "when": "ordinary_quest_active", "effect": "ordinary_quest_status"},
-        {"id": "complete_quest", "text": "Я выполнил поручение.", "next": "work_completed", "when": "ordinary_quest_ready", "effect": "complete_ordinary_quest"},
-        {"id": "cancel_quest", "text": "Я хочу отказаться от поручения.", "next": "work_cancelled", "when": "ordinary_quest_incomplete", "effect": "cancel_ordinary_quest"},
-        {"id": "all_quests_done", "text": "Похоже, я выполнил все поручения.", "next": "work_finished", "when": "ordinary_quests_finished"},
-        {"id": "back", "text": "Вернуться к разговору.", "next": "greeting"}
+        {
+          "id": "choose_quest",
+          "text": "Посмотреть доступные поручения.",
+          "next": "quest_board",
+          "when": "ordinary_quest_available"
+        },
+        {
+          "id": "quest_status",
+          "text": "Как продвигается моё поручение?",
+          "next": "work",
+          "when": "ordinary_quest_active",
+          "effect": "ordinary_quest_status"
+        },
+        {
+          "id": "complete_quest",
+          "text": "Я выполнил поручение.",
+          "next": "work_completed",
+          "when": "ordinary_quest_ready",
+          "effect": "complete_ordinary_quest"
+        },
+        {
+          "id": "cancel_quest",
+          "text": "Я хочу отказаться от поручения.",
+          "next": "work_cancelled",
+          "when": "ordinary_quest_incomplete",
+          "effect": "cancel_ordinary_quest"
+        },
+        {
+          "id": "all_quests_done",
+          "text": "Похоже, я выполнил все поручения.",
+          "next": "work_finished",
+          "when": "ordinary_quests_finished"
+        },
+        {
+          "id": "back",
+          "text": "Вернуться к разговору.",
+          "next": "greeting"
+        }
       ]
     },
     "work_accepted": {
       "text": "«Спасибо, что взялся за работу. Возвращайся, когда выполнишь поручение».",
       "choices": [
-        {"id": "back", "text": "Я отправляюсь.", "next": "greeting"},
-        {"id": "goodbye", "text": "До встречи.", "next": null}
+        {
+          "id": "back",
+          "text": "Я отправляюсь.",
+          "next": "greeting"
+        },
+        {
+          "id": "goodbye",
+          "text": "До встречи.",
+          "next": null
+        }
       ]
     },
     "work_completed": {
       "text": "«Отличная работа. Деревня ценит твою помощь».",
       "choices": [
-        {"id": "back", "text": "Что ещё нужно сделать?", "next": "greeting"},
-        {"id": "goodbye", "text": "До встречи.", "next": null}
+        {
+          "id": "back",
+          "text": "Что ещё нужно сделать?",
+          "next": "greeting"
+        },
+        {
+          "id": "goodbye",
+          "text": "До встречи.",
+          "next": null
+        }
       ]
     },
     "work_cancelled": {
       "text": "«Понимаю. Иногда приходится менять планы. Возможно, позже найдётся другая работа».",
       "choices": [
-        {"id": "back", "text": "Вернуться к разговору.", "next": "greeting"},
-        {"id": "goodbye", "text": "До встречи.", "next": null}
+        {
+          "id": "back",
+          "text": "Вернуться к разговору.",
+          "next": "greeting"
+        },
+        {
+          "id": "goodbye",
+          "text": "До встречи.",
+          "next": null
+        }
       ]
     },
     "work_finished": {
       "text": "«Ты уже выполнил все мои обычные поручения. Благодарю за помощь деревне. Если появится новая работа, я сообщу тебе».",
       "choices": [
-        {"id": "back", "text": "Вернуться к разговору.", "next": "greeting"},
-        {"id": "goodbye", "text": "До встречи.", "next": null}
+        {
+          "id": "back",
+          "text": "Вернуться к разговору.",
+          "next": "greeting"
+        },
+        {
+          "id": "goodbye",
+          "text": "До встречи.",
+          "next": null
+        }
       ]
     },
     "village": {
       "text": "«Эта деревня стоит здесь уже много поколений. Мы держимся вместе: земледельцы кормят нас, ремесленники чинят инструменты, а торговцы связывают нас с дальними поселениями».",
       "choices": [
-        {"id": "back", "text": "Понятно. О чём ещё поговорим?", "next": "greeting"},
-        {"id": "goodbye", "text": "Спасибо за рассказ. До встречи.", "next": null}
+        {
+          "id": "back",
+          "text": "Понятно. О чём ещё поговорим?",
+          "next": "greeting"
+        },
+        {
+          "id": "goodbye",
+          "text": "Спасибо за рассказ. До встречи.",
+          "next": null
+        }
       ]
     },
     "trouble": {
       "text": "«Последний караван должен был вернуться несколько дней назад. Торговец знает, по какой дороге он шёл. Поговори с ним и выясни, что случилось».",
       "choices": [
-        {"id": "accept_caravan", "text": "Я поговорю с торговцем.", "next": "caravan_accepted", "when": "caravan_available", "effect": "accept_caravan"},
-        {"id": "caravan_status", "text": "Я ещё не поговорил с торговцем.", "next": "caravan_waiting", "when": "caravan_active"},
-        {"id": "report_caravan", "text": "Я узнал, что случилось с караваном.", "next": "caravan_report", "when": "caravan_ready"},
-        {"id": "back", "text": "Вернёмся к другим темам.", "next": "greeting"},
-        {"id": "goodbye", "text": "Подумаю над этим. До встречи.", "next": null}
+        {
+          "id": "accept_caravan",
+          "text": "Я поговорю с торговцем.",
+          "next": "caravan_accepted",
+          "when": "caravan_available",
+          "effect": "accept_caravan"
+        },
+        {
+          "id": "caravan_status",
+          "text": "Я ещё не поговорил с торговцем.",
+          "next": "caravan_waiting",
+          "when": "caravan_active"
+        },
+        {
+          "id": "report_caravan",
+          "text": "Я узнал, что случилось с караваном.",
+          "next": "caravan_report",
+          "when": "caravan_ready"
+        },
+        {
+          "id": "back",
+          "text": "Вернёмся к другим темам.",
+          "next": "greeting"
+        },
+        {
+          "id": "goodbye",
+          "text": "Подумаю над этим. До встречи.",
+          "next": null
+        }
       ]
     },
     "caravan_accepted": {
       "text": "«Спасибо. Найди торговца на рынке, когда он будет принимать посетителей. Он должен помнить, где караван свернул с дороги».",
       "choices": [
-        {"id": "back", "text": "Я отправляюсь.", "next": "greeting"},
-        {"id": "goodbye", "text": "До встречи.", "next": null}
+        {
+          "id": "back",
+          "text": "Я отправляюсь.",
+          "next": "greeting"
+        },
+        {
+          "id": "goodbye",
+          "text": "До встречи.",
+          "next": null
+        }
       ]
     },
     "caravan_waiting": {
       "text": "«Торговец обычно бывает на рынке днём. Поговори с ним, когда он вернётся к своей лавке».",
       "choices": [
-        {"id": "back", "text": "Понятно.", "next": "greeting"},
-        {"id": "goodbye", "text": "До встречи.", "next": null}
+        {
+          "id": "back",
+          "text": "Понятно.",
+          "next": "greeting"
+        },
+        {
+          "id": "goodbye",
+          "text": "До встречи.",
+          "next": null
+        }
       ]
     },
     "caravan_report": {
       "text": "«Значит, караван задержался из-за разбитого участка дороги. Теперь мы знаем, где искать помощь. Прими эту награду за добрую службу».",
       "choices": [
-        {"id": "complete_caravan", "text": "Рад был помочь.", "next": "caravan_completed", "effect": "complete_caravan"},
-        {"id": "goodbye", "text": "Поговорим позже.", "next": null}
+        {
+          "id": "complete_caravan",
+          "text": "Рад был помочь.",
+          "next": "caravan_completed",
+          "effect": "complete_caravan"
+        },
+        {
+          "id": "goodbye",
+          "text": "Поговорим позже.",
+          "next": null
+        }
       ]
     },
     "caravan_completed": {
       "text": "«Ты оказал деревне большую услугу. Если появятся новые вести, я позову тебя».",
       "choices": [
-        {"id": "back", "text": "О чём ещё поговорим?", "next": "greeting"},
-        {"id": "goodbye", "text": "До встречи.", "next": null}
+        {
+          "id": "back",
+          "text": "О чём ещё поговорим?",
+          "next": "greeting"
+        },
+        {
+          "id": "goodbye",
+          "text": "До встречи.",
+          "next": null
+        }
       ]
     },
     "road": {
       "text": "«За дорогой начинаются леса и старые тропы. Путешественники рассказывают о заброшенных местах, но не всякая находка стоит риска. Не забывай готовиться к пути».",
       "choices": [
-        {"id": "back", "text": "Я запомню. Вернёмся к разговору.", "next": "greeting"},
-        {"id": "goodbye", "text": "Спасибо за предупреждение. До встречи.", "next": null}
+        {
+          "id": "back",
+          "text": "Я запомню. Вернёмся к разговору.",
+          "next": "greeting"
+        },
+        {
+          "id": "goodbye",
+          "text": "Спасибо за предупреждение. До встречи.",
+          "next": null
+        }
+      ]
+    },
+    "quest_board": {
+      "text": "Выбери одно из доступных поручений. Уже выполненные задания в списке не появляются.",
+      "choices": [
+        {
+          "id": "take_rats",
+          "text": "Убей 5 крыс — 20 золота, 15 опыта",
+          "next": "work_accepted",
+          "when": "ordinary_quest_available_rats",
+          "effect": "accept_ordinary_quest:rats"
+        },
+        {
+          "id": "take_wheat",
+          "text": "Принеси 6 пшеницы — 20 золота, 12 опыта",
+          "next": "work_accepted",
+          "when": "ordinary_quest_available_wheat",
+          "effect": "accept_ordinary_quest:wheat"
+        },
+        {
+          "id": "take_wood",
+          "text": "Принеси 8 древесины — 25 золота, 15 опыта",
+          "next": "work_accepted",
+          "when": "ordinary_quest_available_wood",
+          "effect": "accept_ordinary_quest:wood"
+        },
+        {
+          "id": "take_wolves",
+          "text": "Убей 3 волков — 28 золота, 20 опыта",
+          "next": "work_accepted",
+          "when": "ordinary_quest_available_wolves",
+          "effect": "accept_ordinary_quest:wolves"
+        },
+        {
+          "id": "take_goblins",
+          "text": "Убей 3 гоблинов — 35 золота, 30 опыта",
+          "next": "work_accepted",
+          "when": "ordinary_quest_available_goblins",
+          "effect": "accept_ordinary_quest:goblins"
+        },
+        {
+          "id": "take_eggs",
+          "text": "Принеси 4 яйца — 30 золота, 20 опыта",
+          "next": "work_accepted",
+          "when": "ordinary_quest_available_eggs",
+          "effect": "accept_ordinary_quest:eggs"
+        },
+        {
+          "id": "take_bread",
+          "text": "Принеси 3 хлеба — 35 золота, 25 опыта",
+          "next": "work_accepted",
+          "when": "ordinary_quest_available_bread",
+          "effect": "accept_ordinary_quest:bread"
+        },
+        {
+          "id": "take_ore",
+          "text": "Принеси 5 железной руды — 45 золота, 30 опыта",
+          "next": "work_accepted",
+          "when": "ordinary_quest_available_ore",
+          "effect": "accept_ordinary_quest:ore"
+        },
+        {
+          "id": "take_chests",
+          "text": "Открой 3 сундука — 40 золота, 35 опыта",
+          "next": "work_accepted",
+          "when": "ordinary_quest_available_chests",
+          "effect": "accept_ordinary_quest:chests"
+        },
+        {
+          "id": "take_bandits",
+          "text": "Убей 3 разбойников — 60 золота, 45 опыта",
+          "next": "work_accepted",
+          "when": "ordinary_quest_available_bandits",
+          "effect": "accept_ordinary_quest:bandits"
+        },
+        {
+          "id": "take_goblin_horde",
+          "text": "Убей 8 гоблинов — 80 золота, 60 опыта",
+          "next": "work_accepted",
+          "when": "ordinary_quest_available_goblin_horde",
+          "effect": "accept_ordinary_quest:goblin_horde"
+        },
+        {
+          "id": "take_boss",
+          "text": "Победи Короля гоблинов — 120 золота, 100 опыта",
+          "next": "work_accepted",
+          "when": "ordinary_quest_available_boss",
+          "effect": "accept_ordinary_quest:boss"
+        },
+        {
+          "id": "back",
+          "text": "Вернуться к поручениям Старейшины.",
+          "next": "work"
+        }
       ]
     }
   }

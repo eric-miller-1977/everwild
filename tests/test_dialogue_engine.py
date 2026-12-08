@@ -176,7 +176,12 @@ def test_elder_work_choices_follow_ordinary_quest_state():
     available = get_node(
         "elder", "work", {"ordinary_quest_available": True},
     )
-    assert "accept_quest" in [c["id"] for c in available["choices"]]
+    assert "choose_quest" in [c["id"] for c in available["choices"]]
+    board = get_node(
+        "elder", "quest_board",
+        {"ordinary_quest_available_rats": True},
+    )
+    assert "take_rats" in [c["id"] for c in board["choices"]]
 
     active = get_node(
         "elder", "work", {"ordinary_quest_active": True,
@@ -237,4 +242,4 @@ def test_elder_work_menu_reports_when_all_ordinary_quests_are_done():
     node = get_node("elder", "work", {"ordinary_quests_finished": True})
     ids = [choice["id"] for choice in node["choices"]]
     assert "all_quests_done" in ids
-    assert "accept_quest" not in ids
+    assert "choose_quest" not in ids

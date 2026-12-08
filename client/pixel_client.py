@@ -577,7 +577,11 @@ class PixelGame:
                 if (attack is not None
                         and packet.get("req_id") == attack.get("pending_req_id")):
                     attack["pending_req_id"] = None
-            elif kind in ("info", "error", "result"):
+            elif kind == "result":
+                on_message = getattr(self.ui, "on_message", None)
+                if callable(on_message):
+                    on_message(packet)
+            elif kind in ("info", "error"):
                 message = packet.get("text", "")
                 suppress = (
                     self._handle_auto_attack_error(packet)
