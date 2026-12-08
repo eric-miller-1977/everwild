@@ -2021,6 +2021,23 @@ def test_pause_menu_supports_keyboard_close_and_sound_toggle(monkeypatch):
     assert ui.modal is None
 
 
+def test_pause_menu_fits_all_five_actions_above_the_footer_in_compact_window():
+    ui = PixelUI(SimpleNamespace(sound_enabled=True, fullscreen=False))
+    button_rects = []
+    footer_rows = []
+    ui._draw_control = lambda _surface, _label, rect, **_kwargs: button_rects.append(rect)
+    ui._draw_line = lambda _surface, label, _x, y, **_kwargs: footer_rows.append((label, y))
+
+    ui._draw_pause(None, {"cursor": 0}, 20, 30, 420, 244)
+
+    note_y = next(
+        y for label, y in footer_rows
+        if label.startswith("Управление и время мира")
+    )
+    assert len(button_rects) == 5
+    assert button_rects[-1].bottom <= note_y
+
+
 
 def test_shift_f_restores_manual_aim_without_a_target():
     game = _aim_input_game(_aim_test_state("bow", []))

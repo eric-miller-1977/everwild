@@ -1140,6 +1140,13 @@ class PixelUI:
             key_font.get_linesize(), description_font.get_linesize(),
         ) + 5
         visible_rows = max(1, height // line_height)
+        hint_height = self.game.tiny_font.get_linesize() + 5
+        show_hint = (
+            len(rows) > visible_rows
+            and height >= line_height + hint_height
+        )
+        if show_hint:
+            visible_rows = max(1, (height - hint_height) // line_height)
         max_scroll = max(0, len(rows) - visible_rows)
         scroll = max(0, min(max_scroll, int(modal.get("scroll", 0))))
         modal["scroll"] = scroll
@@ -1147,9 +1154,8 @@ class PixelUI:
         key_width = min(132, max(76, width // 4))
         description_x = left + key_width + 12
         description_width = max(0, width - key_width - 12)
-        content = pygame.Rect(
-            left, top, width, min(height, visible_rows * line_height),
-        )
+        content_height = min(height, visible_rows * line_height)
+        content = pygame.Rect(left, top, width, content_height)
         previous_clip = surface.get_clip()
         surface.set_clip(previous_clip.clip(content))
         for row, (keys, description) in enumerate(
@@ -1166,16 +1172,14 @@ class PixelUI:
             )
         surface.set_clip(previous_clip)
 
-        if len(rows) > visible_rows:
+        if show_hint:
             hint = f"{scroll + 1}–{min(len(rows), scroll + visible_rows)} / {len(rows)}"
             hint_surface = self.game.tiny_font.render(hint, True, MUTED)
+            hint_top = top + height - hint_height
             surface.blit(
                 hint_surface,
                 hint_surface.get_rect(
-                    midright=(left + width - 2, min(
-                        top + height - hint_surface.get_height(),
-                        surface.get_height() - hint_surface.get_height(),
-                    )),
+                    midright=(left + width - 2, hint_top + hint_height // 2),
                 ),
             )
 
@@ -1190,17 +1194,23 @@ class PixelUI:
 
     def _draw_pause(self, surface, modal, left, top, width, height):
         items = self._pause_items()
-        if height < 180:
+        note_height = 36
+        min_row_height = 34
+        if height < len(items) * min_row_height + note_height:
             self._draw_line(
                 surface, "Увеличь окно, чтобы показать все настройки.",
                 left, top + 8, color=WARN, max_width=width,
             )
             return
-        row_h = 54
+
+        row_height = min(54, (height - note_height) // len(items))
+        button_height = max(24, row_height - 7)
         cursor = modal.get("cursor", 0) % len(items)
         modal["cursor"] = cursor
         for index, (label, action) in enumerate(items):
-            rect = pygame.Rect(left, top + index * row_h, width, row_h - 7)
+            rect = pygame.Rect(
+                left, top + index * row_height, width, button_height,
+            )
             self._draw_control(
                 surface, label, rect,
                 color=(119, 83, 43) if index == cursor else PANEL_ALT,
