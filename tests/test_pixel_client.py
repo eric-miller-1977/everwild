@@ -35,7 +35,10 @@ from pixel_client import (
     HUD_BOTTOM_MARGIN, Network, PixelGame, PROTOCOL_VERSION,
     TILE_SIZE, hud_vertical_metrics,
 )
-from pixel_ui import PixelUI, quest_display_entries
+from pixel_ui import (
+    PixelUI, fit_control_label, inventory_content_layout,
+    inventory_tab_layout,
+), quest_display_entries
 from keymap import normalize_pygame_event, pygame_hud_controls
 
 
@@ -2479,3 +2482,89 @@ def test_quest_display_entries_keep_ordinary_and_story_quests_visible():
 
 def test_quest_display_entries_show_no_active_quest_message():
     assert quest_display_entries({}) == []
+
+
+
+@pytest.mark.parametrize("content_width", [240, 320, 376, 520, 772])
+def test_inventory_tabs_wrap_without_overlaps_or_text_overflow(content_width):
+    pygame.font.init()
+    font = pygame.font.Font(None, 20)
+    tabs = [
+        ("all", "Все", 12),
+        ("weapon", "Оружие", 2),
+        ("tool", "Инструменты", 3),
+        ("food", "Еда", 4),
+        ("material", "Материалы", 6),
+        ("ammo", "Боеприпасы", 2),
+        ("other", "Прочее", 1),
+    ]
+
+    layout, rows = inventory_tab_layout(
+        tabs, left=24, top=80, width=content_width, font=font,
+    )
+
+    assert len(layout) == len(tabs)
+    assert rows >= 1
+    assert max(rect.bottom for _category, _label, rect in layout) == (
+        80 + (rows - 1) * 38 + 32
+    )
+    for index, (_category, label, rect) in enumerate(layout):
+        assert rect.left >= 24
+        assert rect.right <= 24 + content_width
+        assert font.size(fit_control_label(font, label, rect.width - 14))[0] <= (
+            rect.width - 14
+        )
+        for _other_category, _other_label, other_rect in layout[index + 1:]:
+            assert not rect.colliderect(other_rect)
+
+
+@pytest.mark.parametrize(
+    ("content_height", "tab_rows"),
+    [(560, 1), (420, 2), (300, 3), (240, 3)],
+)
+def test_inventory_content_areas_do_not_overlap(
+    content_height, tab_rows,
+):
+    layout = inventory_content_layout(
+        top=100, height=content_height, tab_rows=tab_rows,
+    )
+    list_rect = pygame.Rect(
+        20, layout["list_top"], 300, layout["list_height"],
+    )
+    detail_rect = pygame.Rect(
+        20, layout["detail_top"], 300, layout["detail_height"],
+    )
+
+    assert layout["tabs_height"] == tab_rows * 32 + (tab_rows - 1) * 6
+    assert list_rect.bottom + 10 <= detail_rect.top
+    assert detail_rect.bottom == 100 + content_height
+    if content_height >= 300:
+        assert list_rect.height >= 50
+        assert detail_rect.height > 0
+
+
+@pytest.mark.parametrize("size", [(1024, 768), (620, 520), (460, 380)])
+def test_inventory_draws_without_control_or_text_layout_errors(size):
+    pygame.font.init()
+    font = pygame.font.Font(None, 28)
+    small_font = pygame.font.Font(None, 20)
+    tiny_font = pygame.font.Font(None, 16)
+    game = SimpleNamespace(
+        state={"me": {
+            "inventory": [
+                ["sword", 1], ["pickaxe", 1], ["meat", 3],
+                ["potion", 2], ["wood", 12], ["wheat_seed", 4],
+                ["arrow", 8], ["bolt", 5], ["stone", 6], ["bread", 1],
+            ],
+            "weapon": "sword", "tool": "pickaxe",
+        }},
+        name="Tester", font=font, small_font=small_font, tiny_font=tiny_font,
+    )
+    ui = PixelUI(game)
+    ui.open("inventory")
+    surface = pygame.Surface(size)
+
+    ui.draw(surface)
+
+    assert ui.modal["kind"] == "inventory"
+    assert 0 <= ui.modal["cursor"] < len(ui._inventory_items())

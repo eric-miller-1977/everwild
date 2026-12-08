@@ -61,6 +61,97 @@ def _name(item_id: str) -> str:
     return ITEMS.get(item_id, {}).get("name", item_id)
 
 
+def fit_control_label(font, value: str, max_width: int) -> str:
+    """Fit a UI label to its control without allowing text to spill outside."""
+    value = str(value)
+    max_width = max(0, int(max_width))
+    if max_width <= 0:
+        return ""
+    if font.size(value)[0] <= max_width:
+        return value
+    ellipsis = "…"
+    while value and font.size(value + ellipsis)[0] > max_width:
+        value = value[:-1]
+    return value + ellipsis if value else ""
+
+
+def inventory_tab_layout(tabs, left, top, width, font, gap=6, tab_height=32):
+    """Pack inventory category tabs into non-overlapping rows."""
+    width = max(1, int(width))
+    gap = max(0, int(gap))
+    layouts = []
+    x = int(left)
+    y = int(top)
+    rows = 1
+    for category, label, count in tabs:
+        text = f"{label} {count}"
+        desired_width = max(82, min(160, font.size(text)[0] + 20))
+        if x > left and x + desired_width > left + width:
+            rows += 1
+            x = int(left)
+            y += tab_height + gap
+        tab_width = min(width, desired_width)
+        layouts.append((category, text, pygame.Rect(x, y, tab_width, tab_height)))
+        x += tab_width + gap
+    return layouts, rows
+
+
+def inventory_content_layout(top, height, tab_rows, row_height=50):
+    """Reserve distinct, non-overlapping areas for tabs, list and item details."""
+    top = int(top)
+    height = max(0, int(height))
+    tab_rows = max(1, int(tab_rows))
+    tab_height = 32
+    tab_gap = 6
+    tabs_height = tab_rows * tab_height + (tab_rows - 1) * tab_gap
+    list_top = top + tabs_height + 12
+    desired_detail_height = min(112, max(72, height // 4))
+    available_detail_height = max(
+        0, height - (list_top - top) - 10 - row_height,
+    )
+    detail_height = min(desired_detail_height, available_detail_height)
+    detail_top = top + height - detail_height
+    list_height = max(0, detail_top - 10 - list_top)
+    return {
+        "tabs_height": tabs_height,
+        "list_top": list_top,
+        "list_height": list_height,
+        "detail_top": detail_top,
+        "detail_height": detail_height,
+    }
+
+
+def wrap_ui_text(font, value: str, max_width: int, max_lines: int) -> list[str]:
+    """Wrap text using measured pixel widths and cap it to a fixed line budget."""
+    words = str(value).split()
+    if not words or max_lines <= 0 or max_width <= 0:
+        return []
+    lines = []
+    current = ""
+    truncated = False
+    for word in words:
+        candidate = f"{current} {word}".strip()
+        if current and font.size(candidate)[0] > max_width:
+            lines.append(current)
+            current = word
+            if len(lines) >= max_lines:
+                truncated = True
+                break
+        else:
+            current = candidate
+    else:
+        if current:
+            lines.append(current)
+    if current and len(lines) < max_lines and (not lines or lines[-1] != current):
+        lines.append(current)
+    if truncated and lines:
+        lines[-1] = fit_control_label(font, lines[-1], max_width)
+        while lines[-1] and font.size(lines[-1] + "…")[0] > max_width:
+            lines[-1] = lines[-1][:-1]
+        lines[-1] += "…"
+    return lines[:max_lines]
+
+
 def quest_display_entries(me: dict) -> list[dict]:
     """Return all active quest tracks without hiding one behind the other."""
     entries = []
@@ -771,6 +862,9 @@ class PixelUI:
             (rect.x + 5, rect.y + 2), (rect.right - 5, rect.y + 2), 1,
         )
         pygame.draw.rect(surface, BORDER, rect, 1, border_radius=7)
+        label = fit_control_label(
+            self.game.small_font, label, max(0, rect.width - 14),
+        )
         rendered = self.game.small_font.render(label, True, TEXT)
         surface.blit(rendered, rendered.get_rect(center=rect.center))
 
@@ -1001,89 +1095,143 @@ class PixelUI:
             modal["inventory_category"] = "all"
             modal["cursor"] = 0
             modal["scroll"] = 0
-        gap = 6
-        tab_y = top - 2
-        tab_h = 32
-        labels = [
-            (category, label, count, f"{label} {count}")
-            for category, label, count in tabs
-        ]
-        natural_widths = [
-            max(82, self.game.small_font.size(text)[0] + 18)
-            for _category, _label, _count, text in labels
-        ]
-        available_for_tabs = max(1, width - gap * max(0, len(labels) - 1))
-        if sum(natural_widths) > available_for_tabs:
-            tab_widths = [available_for_tabs // max(1, len(labels))] * len(labels)
-            for index in range(available_for_tabs % max(1, len(labels))):
-                tab_widths[index] += 1
-        else:
-            extra = available_for_tabs - sum(natural_widths)
-            tab_widths = [
-                item_width + extra // max(1, len(labels))
-                for item_width in natural_widths
-            ]
-            for index in range(extra % max(1, len(labels))):
-                tab_widths[index] += 1
 
-        tab_x = left
+        tab_layout, tab_rows = inventory_tab_layout(
+            tabs, left, top - 2, width, self.game.small_font,
+        )
         active_category = modal.get("inventory_category", "all")
-        for (category, _label, _count, text), tab_width in zip(labels, tab_widths):
-            selected = category == active_category
+        for category, label, rect in tab_layout:
             self._draw_control(
-                surface, text,
-                pygame.Rect(tab_x, tab_y, tab_width, tab_h),
-                color=(119, 83, 43) if selected else PANEL_ALT,
+                surface, label, rect,
+                color=(119, 83, 43) if category == active_category else PANEL_ALT,
             )
-            tab_x += tab_width + gap
 
+        layout = inventory_content_layout(top, height, tab_rows)
+        list_top = layout["list_top"]
+        list_height = layout["list_height"]
+        detail_top = layout["detail_top"]
+        detail_height = layout["detail_height"]
         stacks = self._inventory_items()
-        list_top = top + 38
-        detail_y = top + max(1, height - 64)
-        list_height = max(row_h, height - 110)
-        if not stacks:
+
+        if stacks and list_height > 0:
+            row_height = 50
+            max_rows = max(1, list_height // row_height)
+            cursor = max(0, min(int(modal.get("cursor", 0)), len(stacks) - 1))
+            modal["cursor"] = cursor
+            first = max(0, min(cursor - max_rows // 2, len(stacks) - max_rows))
+            modal["scroll"] = first
+            for visible_index, (item_id, amount) in enumerate(
+                stacks[first:first + max_rows]
+            ):
+                index = first + visible_index
+                y = list_top + visible_index * row_height
+                selected = index == cursor
+                rect = pygame.Rect(left, y, width, row_height - 5)
+                pygame.draw.rect(
+                    surface, PANEL_ALT if selected else BG,
+                    rect, border_radius=6,
+                )
+                if selected:
+                    pygame.draw.rect(surface, ACCENT, rect, 1, border_radius=6)
+
+                info = ITEMS[item_id]
+                quantity = self.game.small_font.render(f"×{amount}", True, ACCENT)
+                name_max_width = max(0, width - 36 - quantity.get_width())
+                name = fit_control_label(
+                    self.game.small_font, info["name"], name_max_width,
+                )
+                name_surface = self.game.small_font.render(
+                    name, True, ACCENT if selected else TEXT,
+                )
+                surface.blit(name_surface, (left + 12, y + 4))
+                surface.blit(
+                    quantity,
+                    (left + width - 12 - quantity.get_width(), y + 4),
+                )
+
+                category = self._inventory_category_for_item(item_id)
+                category_label = dict(INVENTORY_CATEGORY_LABELS).get(category, "Прочее")
+                equipped = (
+                    (info.get("kind") == "weapon" and item_id == me.get("weapon"))
+                    or (info.get("kind") == "tool" and item_id == me.get("tool"))
+                )
+                meta = category_label + (" · экипировано" if equipped else "")
+                meta_surface = self.game.tiny_font.render(
+                    fit_control_label(
+                        self.game.tiny_font, meta, max(0, width - 24),
+                    ),
+                    True, GOOD if equipped else MUTED,
+                )
+                surface.blit(meta_surface, (left + 12, y + 28))
+        elif not stacks:
             message = (
                 "Рюкзак пуст." if not self._items()
                 else "В этой категории пока нет предметов."
             )
-            self._text(surface, message, left + 4, list_top + 8, color=MUTED)
-            return
-
-        rows = []
-        for item, amount in stacks:
-            info = ITEMS[item]
-            equipped = ((info.get("kind") == "weapon" and item == me.get("weapon"))
-                        or (info.get("kind") == "tool" and item == me.get("tool")))
-            suffix = " · экипировано" if equipped else ""
-            category = self._inventory_category_for_item(item)
-            category_label = dict(INVENTORY_CATEGORY_LABELS).get(category, "Прочее")
-            rows.append((f"{info['name']}  ×{amount}{suffix}",
-                         category_label, ""))
-        self._draw_rows(
-            surface, rows, left, list_top, width, list_height, row_h, modal
-        )
-        idx = max(0, min(modal.get("cursor", 0), len(stacks) - 1))
-        item_id = stacks[idx][0]
-        info = ITEMS[item_id]
-        self._text(
-            surface, info.get("desc", ""), left, detail_y,
-            color=MUTED, max_width=width - 20,
-        )
-        if info.get("kind") == "weapon":
-            atk = info.get("atk", (0, 0))
-            extra = f"Урон {atk[0]}–{atk[1]} · дальность {info.get('range', 1)}"
-            if info.get("ammo"):
-                extra += f" · боеприпасы: {counts.get(info['ammo'], 0)}"
-            self._text(surface, extra, left, detail_y + 24, color=ACCENT)
-        elif item_id == "watering_can":
             self._text(
-                surface, f"Воды: {me.get('water', 0)}/5",
-                left, detail_y + 24, color=ACCENT,
+                surface, message, left + 4, list_top + 8,
+                color=MUTED, max_width=width - 8,
             )
-        self._draw_control(
-            surface, "Enter: действие / экипировать",
-            pygame.Rect(left, detail_y + 48, 260, 32),
-        )
+        else:
+            self._text(
+                surface, "Увеличь окно, чтобы увидеть список предметов.",
+                left + 4, list_top + 8, color=MUTED,
+                max_width=width - 8,
+            )
+
+        if detail_height > 0:
+            detail_rect = pygame.Rect(
+                left, detail_top, width, detail_height,
+            )
+            pygame.draw.rect(surface, BG, detail_rect, border_radius=7)
+            pygame.draw.rect(surface, BORDER, detail_rect, 1, border_radius=7)
+            if stacks:
+                cursor = max(0, min(int(modal.get("cursor", 0)), len(stacks) - 1))
+                item_id = stacks[cursor][0]
+                info = ITEMS[item_id]
+                line_height = self.game.small_font.get_linesize() + 2
+                extra = None
+                if info.get("kind") == "weapon":
+                    atk = info.get("atk", (0, 0))
+                    extra = f"Урон {atk[0]}–{atk[1]} · дальность {info.get('range', 1)}"
+                    if info.get("ammo"):
+                        extra += f" · боеприпасы: {counts.get(info['ammo'], 0)}"
+                elif item_id == "watering_can":
+                    extra = f"Воды: {me.get('water', 0)}/5"
+                extra_height = self.game.small_font.get_linesize() if extra else 0
+                description_budget = max(
+                    1, (detail_height - 16 - extra_height - 6) // line_height,
+                )
+                desc_lines = wrap_ui_text(
+                    self.game.small_font, info.get("desc", ""),
+                    max(0, width - 24), description_budget,
+                )
+                for line_index, line in enumerate(desc_lines):
+                    rendered = self.game.small_font.render(line, True, MUTED)
+                    surface.blit(
+                        rendered,
+                        (left + 12, detail_top + 8 + line_index * line_height),
+                    )
+                if extra:
+                    extra_surface = self.game.small_font.render(
+                        fit_control_label(
+                            self.game.small_font, extra, max(0, width - 24),
+                        ),
+                        True, ACCENT,
+                    )
+                    surface.blit(
+                        extra_surface,
+                        (
+                            left + 12,
+                            detail_top + detail_height - extra_surface.get_height() - 8,
+                        ),
+                    )
+            else:
+                self._text(
+                    surface, "Выбери предмет, чтобы посмотреть описание.",
+                    left + 12, detail_top + 10,
+                    color=MUTED, max_width=width - 24,
+                )
 
     def _draw_crafting(self, surface, modal, left, top, width, height, row_h, counts):
         tab = modal.get("tab", "recipes")
