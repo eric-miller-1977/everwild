@@ -250,7 +250,7 @@ def test_crafting_direction_accepts_only_cardinal_vim_keys():
         )) is None
 
 
-def test_pixel_q_does_not_exit_while_pending_direction_is_active():
+def test_pixel_q_is_not_a_quit_shortcut_while_targeting():
     commands = []
     game = object.__new__(PixelGame)
     game.ui = SimpleNamespace(modal=False, side_panel=None)
@@ -2733,3 +2733,86 @@ def test_livestock_buy_shortcuts_send_species_without_keyword_collision():
     assert [message["req_id"] for message in sent] == [
         "Tester:1", "Tester:2", "Tester:3",
     ]
+
+
+def test_q_is_inert_during_gameplay_and_does_not_exit():
+    game = object.__new__(PixelGame)
+    game.ui = SimpleNamespace(modal=False, side_panel=None)
+    game.chat = None
+    game.aim_angle = None
+    game.pending_action = None
+    game.closed = False
+    game.net = SimpleNamespace(send=lambda **_message: None)
+
+    game.handle_key(SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_q, unicode="q", mod=0,
+    ))
+
+    assert game.closed is False
+
+
+def test_q_does_not_close_modal_screens():
+    ui = PixelUI(SimpleNamespace(state={}, send_action=lambda *_args, **_kwargs: None))
+    event = SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_q, unicode="q", mod=0,
+    )
+    for kind in ("journal", "inventory", "crafting", "skills", "pause"):
+        ui.open(kind)
+        ui.handle_key(event)
+        assert ui.modal is not None
+        assert ui.modal["kind"] == kind
+
+
+def test_keymap_has_no_q_quit_binding_or_hud_hint():
+    from keymap import HOTKEYS, pygame_hud_controls
+
+    controls = " ".join(pygame_hud_controls()).lower()
+    assert "quit" not in HOTKEYS
+    assert "q: выход" not in controls
+    assert "q: " not in controls
+
+
+def test_random_player_name_is_valid_and_blank_name_uses_it():
+    import re
+
+    generated = resolve_player_name("")
+    assert generated
+    assert len(generated) <= MAX_PLAYER_NAME
+    assert re.fullmatch(r".+-\\d{4}", generated)
+
+    assert resolve_player_name("  Wanderer  ") == "Wanderer"
+    assert resolve_player_name("   ") != ""
+
+
+def test_main_menu_keyboard_navigation_and_optional_name():
+    menu = MainMenu("127.0.0.1", 7777, name="")
+    event = lambda key, char="": SimpleNamespace(
+        type=pygame.KEYDOWN, key=key, unicode=char, mod=0,
+    )
+
+    assert menu.selected == 0
+    assert menu.handle_event(event(pygame.K_DOWN)) is None
+    assert menu.selected == 1
+    assert menu.handle_event(event(pygame.K_q, "q")) is None
+    assert menu.selected == 1
+    assert menu.handle_event(event(pygame.K_UP)) is None
+    assert menu.selected == 0
+    assert menu.handle_event(event(pygame.K_RETURN)) == "start"
+    assert menu.handle_event(SimpleNamespace(
+        type=pygame.TEXTINPUT, text="Player",
+    )) is None
+    assert menu.name == "Player"
+
+
+def test_main_menu_draws_at_compact_and_wide_resolutions():
+    pygame.font.init()
+    menu = MainMenu("127.0.0.1", 7777, name="")
+    menu.title_font = pygame.font.Font(None, 56)
+    menu.body_font = pygame.font.Font(None, 28)
+    menu.small_font = pygame.font.Font(None, 19)
+
+    for size in ((460, 380), (620, 520), (1280, 820)):
+        surface = pygame.Surface(size)
+        menu.draw(surface)
+        assert surface.get_clip() == surface.get_rect()
+

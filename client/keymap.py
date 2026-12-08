@@ -31,7 +31,6 @@ HOTKEYS = {
     "pause": "Esc/Space",
     "side_panels": "Tab/1/2",
     "journal": "O",
-    "quit": "Q",
 }
 
 
@@ -74,6 +73,5 @@ def pygame_hud_controls():
         f"{HOTKEYS['pending_actions']} · цель: {HOTKEYS['action_directions']} · "
         f"{HOTKEYS['wait']}: пропуск · {HOTKEYS['respawn']}: возрождение · "
         f"{HOTKEYS['chat']}: чат · {HOTKEYS['pause']}: меню · "
-        f"{HOTKEYS['side_panels']}: панели · {HOTKEYS['journal']}: журнал · "
-        f"{HOTKEYS['quit']}: выход",
+        f"{HOTKEYS['side_panels']}: панели · {HOTKEYS['journal']}: журнал",
     )

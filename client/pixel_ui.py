@@ -674,7 +674,7 @@ class PixelUI:
         key, char = normalize_pygame_event(event)
         lower = char.lower()
         if kind == "journal":
-            if key == pygame.K_ESCAPE or lower == "q":
+            if key == pygame.K_ESCAPE:
                 self.close()
             elif lower == "k":
                 modal["scroll"] = min(80, modal.get("scroll", 0) + 1)
@@ -697,7 +697,7 @@ class PixelUI:
             "crafting": {HOTKEYS["crafting"].lower()},
             "skills": {HOTKEYS["skills"].lower()},
         }
-        if (key == pygame.K_ESCAPE or lower == "q"
+        if (key == pygame.K_ESCAPE
                 or lower in close_shortcuts.get(kind, set())):
             if kind == "dialogue":
                 self.send("dialogue", choice="__close__")
