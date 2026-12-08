@@ -355,6 +355,9 @@ class PixelGame:
         self.name = name
         self.fullscreen = bool(fullscreen)
         self.window_size = (1280, 820)
+        # Keep dimensions separately: Pygame's display Surface object may
+        # survive a resize while its underlying SDL surface changes in place.
+        self._last_display_size: tuple[int, int] | None = None
         self.net = Network(host, port, name)
         self.welcome = None
         self.state = None
@@ -1997,6 +2000,7 @@ class PixelGame:
             size = window_size or getattr(self, "window_size", (1280, 820))
             self.screen = pygame.display.set_mode(size, pygame.RESIZABLE)
             self.window_size = self.screen.get_size()
+        self._last_display_size = self.screen.get_size()
         return self.screen
 
     def _sync_display_size(self):
@@ -2010,11 +2014,13 @@ class PixelGame:
         if surface is None:
             return False
 
-        previous_size = (
-            self.screen.get_size() if self.screen is not None else None
-        )
+        # Do not read the previous dimensions from self.screen: Pygame can
+        # update the existing display Surface in place, making that read return
+        # the *new* dimensions and hiding the resize from this comparison.
+        previous_size = getattr(self, "_last_display_size", None)
         size = surface.get_size()
         self.screen = surface
+        self._last_display_size = size
 
         if not self.fullscreen:
             self.window_size = size
