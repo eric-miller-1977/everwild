@@ -9,7 +9,9 @@ import math
 
 import pygame
 
-from keymap import HOTKEYS, direction_for_char, normalize_pygame_event
+from keymap import (
+    HOTKEYS, direction_for_char, normalize_pygame_event, pygame_control_rows,
+)
 
 from game_support import data as game_data
 
@@ -376,6 +378,8 @@ class PixelUI:
     def _pause_action(self, action):
         if action == "resume":
             self.close()
+        elif action == "controls":
+            self.push("controls", scroll=0)
         elif action == "sound":
             enabled = self.game._toggle_sound()
             self.notify("Звуки включены." if enabled else "Звуки выключены.")
@@ -733,8 +737,19 @@ class PixelUI:
             elif lower == "j":
                 modal["scroll"] = max(0, modal.get("scroll", 0) - 1)
             return True
+        if kind == "controls":
+            rows = pygame_control_rows()
+            if key == pygame.K_ESCAPE:
+                self.close()
+            elif lower == "k":
+                modal["scroll"] = min(
+                    len(rows) - 1, modal.get("scroll", 0) + 1,
+                )
+            elif lower == "j":
+                modal["scroll"] = max(0, modal.get("scroll", 0) - 1)
+            return True
         if kind == "pause":
-            actions = ("resume", "sound", "fullscreen", "quit")
+            actions = ("resume", "controls", "sound", "fullscreen", "quit")
             if key == pygame.K_ESCAPE:
                 self.close()
             elif lower == "k":
@@ -1004,6 +1019,7 @@ class PixelUI:
         titles = {
             "journal": "Журнал событий",
             "pause": "Пауза и настройки",
+            "controls": "Управление",
             "inventory": "Рюкзак", "crafting": "Ремесло",
             "skills": "Книга навыков", "livestock": "Ферма",
             "interaction": "Взаимодействие", "pet": "Кошка",
@@ -1031,6 +1047,8 @@ class PixelUI:
             self._draw_journal(surface, modal, left, top, width, height)
         elif kind == "pause":
             self._draw_pause(surface, modal, left, top, width, height)
+        elif kind == "controls":
+            self._draw_controls(surface, modal, left, top, width, height)
         elif kind == "inventory":
             self._draw_inventory(surface, modal, left, top, width, height, row_h, me, counts)
         elif kind == "crafting":
@@ -1058,7 +1076,7 @@ class PixelUI:
 
         footer = (
             "J/K: прокрутка · Esc: назад"
-            if kind in ("journal", "village") else
+            if kind in ("journal", "village", "controls") else
             "J/K: выбор · Enter: действие · Esc: назад"
             if kind == "pause" else
             "Enter: действие    H/L: категория    J/K: выбор    Esc: назад"
@@ -1110,9 +1128,65 @@ class PixelUI:
                 min(top + height - line_height, surface.get_height() - line_height),
             ))
 
+    def _draw_controls(self, surface, modal, left, top, width, height):
+        """Draw a clipped, scrollable keyboard reference inside the pause menu."""
+        rows = pygame_control_rows()
+        if width <= 0 or height <= 0:
+            return
+
+        key_font = self.game.small_font
+        description_font = self.game.small_font
+        line_height = max(
+            key_font.get_linesize(), description_font.get_linesize(),
+        ) + 5
+        visible_rows = max(1, height // line_height)
+        hint_height = self.game.tiny_font.get_linesize() + 5
+        show_hint = (
+            len(rows) > visible_rows
+            and height >= line_height + hint_height
+        )
+        if show_hint:
+            visible_rows = max(1, (height - hint_height) // line_height)
+        max_scroll = max(0, len(rows) - visible_rows)
+        scroll = max(0, min(max_scroll, int(modal.get("scroll", 0))))
+        modal["scroll"] = scroll
+
+        key_width = min(132, max(76, width // 4))
+        description_x = left + key_width + 12
+        description_width = max(0, width - key_width - 12)
+        content_height = min(height, visible_rows * line_height)
+        content = pygame.Rect(left, top, width, content_height)
+        previous_clip = surface.get_clip()
+        surface.set_clip(previous_clip.clip(content))
+        for row, (keys, description) in enumerate(
+            rows[scroll:scroll + visible_rows]
+        ):
+            y = top + row * line_height
+            self._draw_line(
+                surface, keys, left + 2, y, color=ACCENT,
+                font=key_font, max_width=max(0, key_width - 8),
+            )
+            self._draw_line(
+                surface, description, description_x, y, color=TEXT,
+                font=description_font, max_width=description_width,
+            )
+        surface.set_clip(previous_clip)
+
+        if show_hint:
+            hint = f"{scroll + 1}–{min(len(rows), scroll + visible_rows)} / {len(rows)}"
+            hint_surface = self.game.tiny_font.render(hint, True, MUTED)
+            hint_top = top + height - hint_height
+            surface.blit(
+                hint_surface,
+                hint_surface.get_rect(
+                    midright=(left + width - 2, hint_top + hint_height // 2),
+                ),
+            )
+
     def _pause_items(self):
         return (
             ("Продолжить", "resume"),
+            ("Управление", "controls"),
             (f"Звуки: {'Вкл.' if self.game.sound_enabled else 'Выкл.'}", "sound"),
             (f"Экран: {'Полный' if self.game.fullscreen else 'Оконный'}", "fullscreen"),
             ("Выйти из игры", "quit"),
@@ -1120,17 +1194,23 @@ class PixelUI:
 
     def _draw_pause(self, surface, modal, left, top, width, height):
         items = self._pause_items()
-        if height < 180:
+        note_height = 36
+        min_row_height = 34
+        if height < len(items) * min_row_height + note_height:
             self._draw_line(
                 surface, "Увеличь окно, чтобы показать все настройки.",
                 left, top + 8, color=WARN, max_width=width,
             )
             return
-        row_h = 54
+
+        row_height = min(54, (height - note_height) // len(items))
+        button_height = max(24, row_height - 7)
         cursor = modal.get("cursor", 0) % len(items)
         modal["cursor"] = cursor
         for index, (label, action) in enumerate(items):
-            rect = pygame.Rect(left, top + index * row_h, width, row_h - 7)
+            rect = pygame.Rect(
+                left, top + index * row_height, width, button_height,
+            )
             self._draw_control(
                 surface, label, rect,
                 color=(119, 83, 43) if index == cursor else PANEL_ALT,

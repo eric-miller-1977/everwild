@@ -25,7 +25,6 @@ from pixel_assets import draw_chatter_bubble, entity_sprite_key, make_sprite
 from pixel_ui import ITEMS, PixelUI, quest_display_entries
 from keymap import (
     HOTKEYS, MOVE_DIRECTIONS, direction_for_char, normalize_pygame_event,
-    pygame_control_rows,
 )
 
 # Reuse shared combat geometry for local targeting previews; the server remains authoritative.
@@ -2121,7 +2120,7 @@ def resolve_player_name(value: str | None) -> str:
 class MainMenu:
     """Keyboard-driven start screen shown before any server connection is opened."""
 
-    OPTIONS = ("Начать игру", "Управление", "Выход")
+    OPTIONS = ("Начать игру", "Выход")
 
     def __init__(self, host: str, port: int, *, name: str | None = None,
                  fullscreen: bool = False):
@@ -2133,45 +2132,26 @@ class MainMenu:
         )[:MAX_PLAYER_NAME]
         self.fullscreen = bool(fullscreen)
         self.selected = 0
-        self.page = "menu"
-        self.control_scroll = 0
         self.screen = None
         self.title_font = None
         self.body_font = None
         self.small_font = None
 
     def handle_event(self, event):
-        """Update the main menu or its non-interactive keyboard reference."""
+        """Handle nickname entry and keyboard navigation in the start menu."""
         if event.type == pygame.QUIT:
             return "exit"
         if event.type == pygame.TEXTINPUT:
-            if self.page == "menu":
-                addition = "".join(
-                    character for character in event.text
-                    if character.isprintable()
-                )
-                self.name = (self.name + addition)[:MAX_PLAYER_NAME]
+            addition = "".join(
+                character for character in event.text
+                if character.isprintable()
+            )
+            self.name = (self.name + addition)[:MAX_PLAYER_NAME]
             return None
         if event.type != pygame.KEYDOWN:
             return None
 
         key, _char = normalize_pygame_event(event)
-        if self.page == "controls":
-            if key == pygame.K_ESCAPE or key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-                self.page = "menu"
-            elif key in (pygame.K_UP, pygame.K_PAGEUP):
-                self.control_scroll = max(0, self.control_scroll - 1)
-            elif key in (pygame.K_DOWN, pygame.K_PAGEDOWN):
-                self.control_scroll = min(
-                    max(0, len(pygame_control_rows()) - 1),
-                    self.control_scroll + 1,
-                )
-            elif key == pygame.K_HOME:
-                self.control_scroll = 0
-            elif key == pygame.K_END:
-                self.control_scroll = max(0, len(pygame_control_rows()) - 1)
-            return None
-
         if key == pygame.K_ESCAPE:
             return "exit"
         if key == pygame.K_UP:
@@ -2181,13 +2161,7 @@ class MainMenu:
         elif key == pygame.K_BACKSPACE:
             self.name = self.name[:-1]
         elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-            if self.selected == 0:
-                return "start"
-            if self.selected == 1:
-                self.page = "controls"
-                self.control_scroll = 0
-            else:
-                return "exit"
+            return "start" if self.selected == 0 else "exit"
         return None
 
     def _draw_frame(self, surface):
@@ -2231,53 +2205,10 @@ class MainMenu:
         if surface is not None:
             self.screen = surface
 
-    def _draw_controls(self, surface, panel):
-        """Draw a scrollable, server-independent keyboard reference."""
-        title = self.body_font.render("УПРАВЛЕНИЕ", True, (244, 204, 125))
-        surface.blit(title, title.get_rect(center=(panel.centerx, panel.y + 31)))
-
-        rows = pygame_control_rows()
-        row_height = 23
-        list_top = panel.y + 67
-        list_bottom = panel.bottom - 47
-        visible_count = max(1, (list_bottom - list_top) // row_height)
-        max_scroll = max(0, len(rows) - visible_count)
-        self.control_scroll = min(max(0, self.control_scroll), max_scroll)
-
-        key_x = panel.x + 34
-        description_x = panel.x + 142
-        description_width = max(0, panel.right - description_x - 28)
-        for index, (keys, description) in enumerate(
-            rows[self.control_scroll:self.control_scroll + visible_count]
-        ):
-            y = list_top + index * row_height
-            key_text = fit_text(self.body_font, keys, max(0, description_x - key_x - 12))
-            key_surface = self.small_font.render(key_text, True, (241, 190, 91))
-            surface.blit(key_surface, (key_x, y + 1))
-            description_text = fit_text(
-                self.small_font, description, description_width,
-            )
-            description_surface = self.small_font.render(
-                description_text, True, (202, 190, 160),
-            )
-            surface.blit(description_surface, (description_x, y + 3))
-
-        footer = self.small_font.render(
-            "↑/↓: прокрутка · Enter / Esc: назад", True, (174, 165, 140),
-        )
-        surface.blit(
-            footer,
-            footer.get_rect(center=(panel.centerx, panel.bottom - 21)),
-        )
-
     def draw(self, surface):
-        """Draw the main menu or the keyboard-reference page."""
+        """Draw the start menu."""
         width, height = surface.get_size()
         panel = self._draw_frame(surface)
-        if self.page == "controls":
-            self._draw_controls(surface, panel)
-            return
-
         center_x = panel.centerx
         title = self.title_font.render("EVERWILD", True, (244, 204, 125))
         surface.blit(title, title.get_rect(center=(center_x, panel.y + int(panel.height * 0.12))))
