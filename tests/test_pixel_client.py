@@ -2124,8 +2124,9 @@ def test_fullscreen_toggle_restores_the_previous_window_size(monkeypatch):
 
 
 @pytest.mark.parametrize("fullscreen", [False, True])
+@pytest.mark.parametrize("replace_surface", [False, True])
 def test_window_manager_resize_syncs_surface_without_recreating_mode(
-    monkeypatch, fullscreen,
+    monkeypatch, fullscreen, replace_surface,
 ):
     class FakeScreen:
         def __init__(self, size):
@@ -2142,14 +2143,24 @@ def test_window_manager_resize_syncs_surface_without_recreating_mode(
             self.messages.append(message)
 
     original = FakeScreen((1280, 820))
-    resized = FakeScreen((960, 540))
     game = object.__new__(PixelGame)
     game.screen = original
     game.fullscreen = fullscreen
     game.window_size = original.get_size()
+    game._last_display_size = original.get_size()
     game.net = DummyNetwork()
 
-    monkeypatch.setattr(pygame.display, "get_surface", lambda: resized)
+    if replace_surface:
+        current_surface = FakeScreen((960, 540))
+    else:
+        # Mirrors SDL/Pygame: the display Surface object stays the same while
+        # the underlying display dimensions change.
+        original.size = (960, 540)
+        current_surface = original
+
+    monkeypatch.setattr(
+        pygame.display, "get_surface", lambda: current_surface,
+    )
 
     def forbidden_set_mode(*_args, **_kwargs):
         raise AssertionError("resize notifications must not recreate the display")
@@ -2157,9 +2168,10 @@ def test_window_manager_resize_syncs_surface_without_recreating_mode(
     monkeypatch.setattr(pygame.display, "set_mode", forbidden_set_mode)
 
     assert game._sync_display_size() is True
-    assert game.screen is resized
+    assert game.screen is current_surface
+    assert game._last_display_size == (960, 540)
     assert game.window_size == (
-        original.get_size() if fullscreen else resized.get_size()
+        (1280, 820) if fullscreen else (960, 540)
     )
     assert len(game.net.messages) == 1
     assert game.net.messages[0] == {
@@ -2168,8 +2180,7 @@ def test_window_manager_resize_syncs_surface_without_recreating_mode(
         "half_h": (game.viewport_tiles_h - 1) // 2,
     }
 
-    # Pygame can report both VIDEORESIZE and SDL window resize events for the
-    # same geometry. Re-syncing an unchanged Surface must not send duplicates.
+    # Duplicate SDL/legacy events for the same dimensions must not resend.
     assert game._sync_display_size() is False
     assert len(game.net.messages) == 1
 
