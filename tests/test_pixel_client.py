@@ -2172,13 +2172,18 @@ def test_small_window_keeps_hud_below_the_rendered_map():
         if geo["log_lines"] else bottom_y
     )
     assert map_bottom + map_gap <= log_top
-    assert game.viewport_tiles_h == max(
+    expected_rows = max(
         1,
         (
             430 - geo["total_h"] - map_top
             - map_gap - bottom_margin
         ) // TILE_SIZE,
     )
+    # The centered camera uses an odd row count to remain vertically symmetric.
+    expected_rows = min(81, expected_rows)
+    expected_rows -= (expected_rows + 1) % 2
+    expected_rows = max(1, expected_rows)
+    assert game.viewport_tiles_h == expected_rows
 
 
 def test_targeting_preview_uses_remembered_tiles_outside_current_view():
