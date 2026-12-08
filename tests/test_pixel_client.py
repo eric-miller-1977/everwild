@@ -1998,12 +1998,25 @@ def test_pause_menu_supports_keyboard_close_and_sound_toggle(monkeypatch):
     ui.open_pause()
     assert ui.modal["kind"] == "pause"
 
-    ui._pause_action("sound")
-    assert game.sound_enabled is False
+    assert "controls" in [action for _label, action in ui._pause_items()]
+    ui._pause_action("controls")
+    assert ui.modal["kind"] == "controls"
+    assert [modal["kind"] for modal in ui.stack] == ["pause", "controls"]
+
+    event = SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_k, unicode="k", mod=0,
+    )
+    assert ui.handle_key(event) is True
+    assert ui.modal["scroll"] == 1
 
     event = SimpleNamespace(
         type=pygame.KEYDOWN, key=pygame.K_ESCAPE, unicode="", mod=0,
     )
+    assert ui.handle_key(event) is True
+    assert ui.modal["kind"] == "pause"
+
+    ui._pause_action("sound")
+    assert game.sound_enabled is False
     assert ui.handle_key(event) is True
     assert ui.modal is None
 
@@ -2757,6 +2770,7 @@ def test_all_modal_screens_render_with_long_content_without_leaking_clips(size):
     modal_cases = [
         ("journal", {}),
         ("pause", {}),
+        ("controls", {}),
         ("inventory", {}),
         ("crafting", {}),
         ("skills", {}),
@@ -2862,7 +2876,7 @@ def test_q_does_not_close_modal_screens():
     event = SimpleNamespace(
         type=pygame.KEYDOWN, key=pygame.K_q, unicode="q", mod=0,
     )
-    for kind in ("journal", "inventory", "crafting", "skills", "pause"):
+    for kind in ("journal", "controls", "inventory", "crafting", "skills", "pause"):
         ui.open(kind)
         ui.handle_key(event)
         assert ui.modal is not None
@@ -2892,14 +2906,14 @@ def test_random_player_name_is_valid_and_blank_name_uses_it():
     assert resolve_player_name("   ") != ""
 
 
-def test_main_menu_keyboard_navigation_controls_page_and_optional_name():
+def test_main_menu_keyboard_navigation_and_optional_name():
     menu = MainMenu("127.0.0.1", 7777, name="")
     event = lambda key, char="": SimpleNamespace(
         type=pygame.KEYDOWN, key=key, unicode=char, mod=0,
     )
 
+    assert menu.OPTIONS == ("Начать игру", "Выход")
     assert menu.selected == 0
-    assert menu.page == "menu"
     assert menu.handle_event(event(pygame.K_j, "j")) is None
     assert menu.selected == 0
     assert menu.handle_event(event(pygame.K_SPACE, " ")) is None
@@ -2911,27 +2925,12 @@ def test_main_menu_keyboard_navigation_controls_page_and_optional_name():
 
     assert menu.handle_event(event(pygame.K_DOWN)) is None
     assert menu.selected == 1
-    assert menu.handle_event(event(pygame.K_RETURN)) is None
-    assert menu.page == "controls"
-    assert menu.handle_event(SimpleNamespace(
-        type=pygame.TEXTINPUT, text="must-not-change-name",
-    )) is None
-    assert menu.name == "J K"
-    assert menu.handle_event(event(pygame.K_DOWN)) is None
-    assert menu.control_scroll == 1
-    assert menu.handle_event(event(pygame.K_ESCAPE)) is None
-    assert menu.page == "menu"
-    assert menu.selected == 1
+    assert menu.handle_event(event(pygame.K_RETURN)) == "exit"
 
-    assert menu.handle_event(event(pygame.K_DOWN)) is None
-    assert menu.selected == 2
-    assert menu.handle_event(event(pygame.K_q, "q")) is None
-    assert menu.selected == 2
-    assert menu.handle_event(event(pygame.K_UP)) is None
-    assert menu.selected == 1
     assert menu.handle_event(event(pygame.K_UP)) is None
     assert menu.selected == 0
     assert menu.handle_event(event(pygame.K_RETURN)) == "start"
+    assert menu.handle_event(event(pygame.K_ESCAPE)) == "exit"
 
 
 def test_main_menu_draws_at_compact_and_wide_resolutions():
@@ -2943,10 +2942,6 @@ def test_main_menu_draws_at_compact_and_wide_resolutions():
 
     for size in ((460, 380), (620, 520), (1280, 820)):
         surface = pygame.Surface(size)
-        menu.page = "menu"
-        menu.draw(surface)
-        assert surface.get_clip() == surface.get_rect()
-        menu.page = "controls"
         menu.draw(surface)
         assert surface.get_clip() == surface.get_rect()
 
