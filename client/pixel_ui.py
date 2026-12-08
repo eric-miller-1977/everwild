@@ -61,6 +61,32 @@ def _name(item_id: str) -> str:
     return ITEMS.get(item_id, {}).get("name", item_id)
 
 
+def quest_display_entries(me: dict) -> list[dict]:
+    """Return all active quest tracks without hiding one behind the other."""
+    entries = []
+    quest = me.get("quest") or {}
+    if quest:
+        target = max(0, int(quest.get("target", 0)))
+        progress = min(
+            target, max(0, int(quest.get("progress", 0))),
+        )
+        entries.append({
+            "title": "Активное задание",
+            "text": str(quest.get("text") or quest.get("id") or "Задание"),
+            "progress": progress,
+            "target": target,
+        })
+    story = me.get("story_quest") or {}
+    if story:
+        entries.append({
+            "title": "Сюжетное задание",
+            "text": str(story.get("text") or story.get("stage") or "Продолжить сюжет"),
+            "progress": None,
+            "target": None,
+        })
+    return entries
+
+
 def _stack_map(me: dict) -> dict[str, int]:
     result = {}
     for row in me.get("inventory", []) or []:
@@ -924,25 +950,15 @@ class PixelUI:
                 f"Предметов в рюкзаке: {inventory_count}",
             )
         else:
-            quest = me.get("quest") or {}
-            story = me.get("story_quest") or {}
+            entries = quest_display_entries(me)
             rows = []
-            if quest:
-                progress = min(
-                    int(quest.get("progress", 0)),
-                    max(0, int(quest.get("target", 0))),
-                )
-                rows.extend((
-                    "Активное задание",
-                    str(quest.get("text") or quest.get("id") or "Задание"),
-                    f"Прогресс: {progress}/{quest.get('target', 0)}",
-                ))
-            elif story:
-                rows.extend((
-                    "Сюжетное задание",
-                    str(story.get("text") or story.get("stage") or "Продолжить сюжет"),
-                ))
-            else:
+            for entry in entries:
+                rows.extend((entry["title"], entry["text"]))
+                if entry["progress"] is not None:
+                    rows.append(
+                        f"Прогресс: {entry['progress']}/{entry['target']}"
+                    )
+            if not entries:
                 rows.append("Активных заданий нет.")
             completed = (
                 len(me.get("quests_done", []))

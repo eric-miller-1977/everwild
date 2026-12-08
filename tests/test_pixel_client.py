@@ -35,7 +35,7 @@ from pixel_client import (
     HUD_BOTTOM_MARGIN, Network, PixelGame, PROTOCOL_VERSION,
     TILE_SIZE, hud_vertical_metrics,
 )
-from pixel_ui import PixelUI
+from pixel_ui import PixelUI, quest_display_entries
 from keymap import normalize_pygame_event, pygame_hud_controls
 
 
@@ -2452,3 +2452,30 @@ def test_launch_scripts_keep_executable_permissions():
         assert path.read_text(encoding="utf-8").splitlines()[0] == (
             "#!/usr/bin/env python3"
         )
+
+
+
+def test_quest_display_entries_keep_ordinary_and_story_quests_visible():
+    entries = quest_display_entries({
+        "quest": {
+            "id": "rats", "text": "Убей 5 крыс",
+            "progress": 3, "target": 5,
+        },
+        "story_quest": {
+            "id": "lost_caravan", "stage": "find_trader",
+            "text": "Поговорить с торговцем",
+        },
+    })
+
+    assert [entry["title"] for entry in entries] == [
+        "Активное задание", "Сюжетное задание",
+    ]
+    assert entries[0]["text"] == "Убей 5 крыс"
+    assert entries[0]["progress"] == 3
+    assert entries[0]["target"] == 5
+    assert entries[1]["text"] == "Поговорить с торговцем"
+    assert entries[1]["progress"] is None
+
+
+def test_quest_display_entries_show_no_active_quest_message():
+    assert quest_display_entries({}) == []
