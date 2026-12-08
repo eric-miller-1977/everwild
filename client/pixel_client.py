@@ -36,6 +36,8 @@ from game_support.logic import reach_ring as game_reach_ring
 
 PROTOCOL_VERSION = 4
 TILE_SIZE = 28
+MAX_VIEW_HALF_W = 48
+MAX_VIEW_HALF_H = 40
 
 HUD_FONT_SIZES = (28, 21, 17)
 HUD_PAD = 10
@@ -1980,14 +1982,18 @@ class PixelGame:
 
     def resize_viewport(self, width: int, height: int):
         """Request an odd tile viewport large enough to cover the full display."""
-        def covering_tiles(pixels):
-            count = min(81, max(11, math.ceil(max(1, pixels) / TILE_SIZE)))
+        def covering_tiles(pixels, max_half):
+            max_tiles = max_half * 2 + 1
+            count = min(
+                max_tiles,
+                max(11, math.ceil(max(1, pixels) / TILE_SIZE)),
+            )
             if count % 2 == 0:
-                count = count + 1 if count < 81 else count - 1
+                count = count + 1 if count < max_tiles else count - 1
             return count
 
-        visible_w = covering_tiles(width)
-        visible_h = covering_tiles(height)
+        visible_w = covering_tiles(width, MAX_VIEW_HALF_W)
+        visible_h = covering_tiles(height, MAX_VIEW_HALF_H)
         half_w = (visible_w - 1) // 2
         half_h = (visible_h - 1) // 2
 

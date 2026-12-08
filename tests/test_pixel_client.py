@@ -2126,21 +2126,26 @@ def test_viewport_requests_enough_odd_tiles_to_cover_the_full_window():
     width, height = 1280, 430
     game.resize_viewport(width, height)
 
-    def expected_tiles(pixels):
-        count = min(81, max(11, (pixels + TILE_SIZE - 1) // TILE_SIZE))
+    def expected_tiles(pixels, max_half):
+        max_tiles = max_half * 2 + 1
+        count = min(max_tiles, max(11, (pixels + TILE_SIZE - 1) // TILE_SIZE))
         if count % 2 == 0:
-            count = count + 1 if count < 81 else count - 1
+            count = count + 1 if count < max_tiles else count - 1
         return count
 
-    expected_w = expected_tiles(width)
-    expected_h = expected_tiles(height)
-    assert game.viewport_tiles_w == expected_w
-    assert game.viewport_tiles_h == expected_h
-    assert game.net.message == {
-        "t": "resize",
-        "half_w": (expected_w - 1) // 2,
-        "half_h": (expected_h - 1) // 2,
-    }
+    for width, height in ((1280, 430), (2560, 1440)):
+        game.resize_viewport(width, height)
+        expected_w = expected_tiles(width, 48)
+        expected_h = expected_tiles(height, 40)
+        assert game.viewport_tiles_w == expected_w
+        assert game.viewport_tiles_h == expected_h
+        assert game.net.message == {
+            "t": "resize",
+            "half_w": (expected_w - 1) // 2,
+            "half_h": (expected_h - 1) // 2,
+        }
+
+    assert game.viewport_tiles_w == 93
 
 
 class ClipRecordingSurface(pygame.Surface):

@@ -786,6 +786,13 @@ def test_resize_updates_session_viewport_and_clamps_values(game, session):
     assert all(len(row) <= 2 * session.half_w + 1 for row in rows)
 
 
+def test_resize_accepts_the_wide_monitor_viewport(game, session):
+    game.handle(session, {"t": "resize", "half_w": 46, "half_h": 26})
+
+    assert session.half_w == 46
+    assert session.half_h == 26
+
+
 def test_resize_is_allowed_for_dead_players_and_not_rate_limited(game, session):
     session.player.hp = 0
 
