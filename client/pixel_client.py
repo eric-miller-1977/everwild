@@ -79,7 +79,7 @@ MAX_PLAYER_NAME = 20
 PLAYER_NAME_PREFIXES = (
     "Лесной Лис", "Тихий Ворон", "Медный Ёж", "Северный Барс",
     "Рыжий Сокол", "Смелый Волк", "Старый Следопыт", "Быстрый Енот",
-    "Туманный Странник", "Зоркий Ястреб", "Лунный Кот", "Крепкий Дуб",
+    "Туманный Лис", "Зоркий Ястреб", "Лунный Кот", "Крепкий Дуб",
 )
 CAMERA_SMOOTHING = 12.0
 CAMERA_SNAP_DISTANCE = TILE_SIZE * 3
@@ -2148,13 +2148,13 @@ class MainMenu:
         lower = char.lower()
         if key == pygame.K_ESCAPE:
             return "exit"
-        if key in (pygame.K_UP, pygame.K_k) or lower == "k":
+        if key == pygame.K_UP:
             self.selected = (self.selected - 1) % len(self.OPTIONS)
-        elif key in (pygame.K_DOWN, pygame.K_j) or lower == "j":
+        elif key == pygame.K_DOWN:
             self.selected = (self.selected + 1) % len(self.OPTIONS)
         elif key == pygame.K_BACKSPACE:
             self.name = self.name[:-1]
-        elif key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+        elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
             return "start" if self.selected == 0 else "exit"
         return None
 
@@ -2240,7 +2240,7 @@ class MainMenu:
         button_height = max(34, min(46, panel.height // 8))
         button_x = center_x - button_width // 2
         for index, option in enumerate(self.OPTIONS):
-            button_y = panel.y + int(panel.height * (0.635 + index * 0.145))
+            button_y = panel.y + int(panel.height * (0.605 + index * 0.13))
             button = pygame.Rect(button_x, button_y, button_width, button_height)
             selected = index == self.selected
             color = (119, 84, 43) if selected else (77, 65, 48)
@@ -2253,16 +2253,23 @@ class MainMenu:
             option_surface = self.body_font.render(option, True, (255, 240, 204))
             surface.blit(option_surface, option_surface.get_rect(center=button.center))
 
+        server_label = fit_text(
+            self.small_font, f"Сервер: {self.host}:{self.port}",
+            max(0, panel.width - 32),
+        )
         server_text = self.small_font.render(
-            f"Сервер: {self.host}:{self.port}", True, (174, 165, 140),
+            server_label, True, (174, 165, 140),
         )
         surface.blit(
             server_text,
             server_text.get_rect(center=(center_x, panel.bottom - 32)),
         )
+        controls_label = fit_text(
+            self.small_font, "↑/↓ — выбор   Enter — подтвердить   Esc — выход",
+            max(0, panel.width - 32),
+        )
         controls = self.small_font.render(
-            "↑/↓ или J/K — выбор   Enter — подтвердить   Esc — выход",
-            True, (174, 165, 140),
+            controls_label, True, (174, 165, 140),
         )
         surface.blit(
             controls,

@@ -2791,6 +2791,14 @@ def test_main_menu_keyboard_navigation_and_optional_name():
     )
 
     assert menu.selected == 0
+    assert menu.handle_event(event(pygame.K_j, "j")) is None
+    assert menu.selected == 0
+    assert menu.handle_event(event(pygame.K_SPACE, " ")) is None
+    assert menu.selected == 0
+    assert menu.handle_event(SimpleNamespace(
+        type=pygame.TEXTINPUT, text="J K",
+    )) is None
+    assert menu.name == "J K"
     assert menu.handle_event(event(pygame.K_DOWN)) is None
     assert menu.selected == 1
     assert menu.handle_event(event(pygame.K_q, "q")) is None
@@ -2798,10 +2806,6 @@ def test_main_menu_keyboard_navigation_and_optional_name():
     assert menu.handle_event(event(pygame.K_UP)) is None
     assert menu.selected == 0
     assert menu.handle_event(event(pygame.K_RETURN)) == "start"
-    assert menu.handle_event(SimpleNamespace(
-        type=pygame.TEXTINPUT, text="Player",
-    )) is None
-    assert menu.name == "Player"
 
 
 def test_main_menu_draws_at_compact_and_wide_resolutions():
