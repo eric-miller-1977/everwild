@@ -2227,6 +2227,47 @@ def test_journal_keeps_eighty_entries_and_scrolls():
     assert ui.modal is None
 
 
+@pytest.mark.parametrize("packet", [
+    {"t": "log", "lines": ["Получено 3 золота."]},
+    {"t": "info", "text": "Получено 3 золота."},
+    {"t": "result", "text": "Получено 3 золота."},
+])
+def test_gameplay_messages_are_journaled_without_toasts(packet):
+    game = object.__new__(PixelGame)
+    game.logs = []
+    game.sound_enabled = False
+    game._audio_ready = False
+    notifications = []
+    inbox = queue.Queue()
+    inbox.put(packet)
+    game.net = SimpleNamespace(inbox=inbox, last_ping=time.monotonic())
+    game.ui = SimpleNamespace(
+        notify=notifications.append,
+        update_entity_index=lambda: None,
+    )
+    game.auto_attack = None
+    game.closed = False
+
+    game.pump()
+
+    expected = (
+        packet["lines"] if packet["t"] == "log" else [packet["text"]]
+    )
+    assert game.logs == expected
+    assert notifications == []
+
+
+def test_finished_npc_dialogue_is_added_to_journal_without_toast():
+    journal = []
+    game = SimpleNamespace(add_log=journal.append)
+    ui = PixelUI(game)
+
+    ui.on_message({"t": "dialog_end", "reason": "finished"})
+
+    assert journal == ["Разговор завершён."]
+    assert ui.toast == ""
+
+
 def test_error_messages_keep_marker_and_get_warning_color():
     game = object.__new__(PixelGame)
     game.logs = []
