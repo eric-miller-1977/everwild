@@ -2585,3 +2585,117 @@ def test_inventory_description_wrapping_respects_pixel_width_and_line_budget():
     assert 1 <= len(lines) <= 2
     assert all(font.size(line)[0] <= 115 for line in lines)
     assert lines[-1].endswith("…")
+
+
+@pytest.mark.parametrize("size", [(1024, 768), (620, 520), (460, 380)])
+def test_all_modal_screens_render_with_long_content_without_leaking_clips(size):
+    pygame.font.init()
+    font = pygame.font.Font(None, 28)
+    small_font = pygame.font.Font(None, 20)
+    tiny_font = pygame.font.Font(None, 16)
+    long_text = (
+        "Очень длинное описание состояния и доступных действий должно "
+        "аккуратно помещаться внутри своей области интерфейса без наложения "
+        "на соседние строки и нижние подсказки."
+    )
+    game = SimpleNamespace(
+        state={
+            "me": {
+                "name": "Путник с очень длинным именем персонажа",
+                "inventory": [
+                    ["sword", 1], ["pickaxe", 1], ["meat", 3],
+                    ["potion", 2], ["wood", 12], ["arrow", 8],
+                ],
+                "weapon": "sword", "tool": "pickaxe", "gold": 125,
+                "level": 12, "hp": 27, "maxhp": 35, "xp": 80, "xp_next": 120,
+                "kills": 34, "skill_points": 2, "skills": {},
+                "quests_done": [], "story_quests_done": [],
+                "quest": {"text": long_text, "progress": 3, "target": 8},
+                "story_quest": {"text": long_text},
+            },
+            "level": {"structures": []},
+        },
+        name="Tester", font=font, small_font=small_font, tiny_font=tiny_font,
+        bold_tiny_font=tiny_font, logs=[long_text for _ in range(18)],
+        sound_enabled=True, fullscreen=False, closed=False,
+        _log_color=lambda _line: (240, 230, 210),
+        _log_bold=lambda _line: False,
+    )
+    ui = PixelUI(game)
+    ui.farm_data = {
+        "gold": 125, "hay": 18, "max": 12,
+        "animals": [
+            {"name": "Очень длинное имя животного", "x": 10, "y": 12,
+             "product_progress": 7, "status": long_text},
+        ],
+        "prices": {},
+    }
+    ui.village_data = {
+        "name": "Очень длинное название поселения",
+        "population": 18, "treasury": 250, "specialty": long_text,
+        "houses": 8, "fields": 5, "pens": ["Куры", "Овцы"],
+        "animals": {"Куры": 8, "Овцы": 4},
+        "professions": {"Фермер": 3, "Торговец": 1},
+        "stock": {"wood": 12, "meat": 8},
+        "cargo": {"wood": 12}, "trader": long_text,
+    }
+    ui.active_npc = {"id": "elder", "elder": True, "job": "elder"}
+    surface = pygame.Surface(size)
+    event = {
+        "name": "Житель с очень длинным именем",
+        "text": long_text + " " + long_text,
+        "dialogue_id": "elder",
+        "choices": [{"text": long_text}, {"text": "Короткий ответ"}],
+    }
+
+    modal_cases = [
+        ("journal", {}),
+        ("pause", {}),
+        ("inventory", {}),
+        ("crafting", {}),
+        ("skills", {}),
+        ("livestock", {}),
+        ("interaction", {"targets": [
+            {"name": long_text, "kind": "существо", "att": "hostile",
+             "hp": 10, "maxhp": 12},
+        ]}),
+        ("pet", {"name": long_text, "affection": 55}),
+        ("dialogue", {"event": event}),
+        ("trade", {"name": long_text, "specialty": long_text,
+                   "shop_category": "general"}),
+        ("sell", {}),
+        ("shop", {"title": long_text, "offers": [
+            {"id": "wood", "name": long_text, "price": 12},
+        ]}),
+        ("entity", {
+            "entity": {"name": long_text, "kind": "livestock",
+                       "profession_name": long_text, "cargo": {"wood": 12}},
+            "info": {"name": long_text, "hp": 9, "maxhp": 12,
+                     "task": long_text},
+        }),
+        ("village", {"data": ui.village_data}),
+    ]
+    for kind, values in modal_cases:
+        ui.open(kind, **values)
+        ui.draw(surface)
+        assert surface.get_clip() == surface.get_rect(), kind
+
+    ui.stack.clear()
+    ui.side_panel = "stats"
+    ui.draw(surface)
+    assert surface.get_clip() == surface.get_rect()
+    ui.side_panel = "quests"
+    ui.draw(surface)
+    assert surface.get_clip() == surface.get_rect()
+
+
+def test_wrap_ui_text_breaks_long_unspaced_tokens_at_pixel_boundaries():
+    pygame.font.init()
+    font = pygame.font.Font(None, 20)
+    lines = pixel_ui.wrap_ui_text(
+        font, "А" * 120, max_width=72, max_lines=3,
+    )
+
+    assert len(lines) == 3
+    assert all(font.size(line)[0] <= 72 for line in lines)
+    assert lines[-1].endswith("…")

@@ -122,36 +122,57 @@ def inventory_content_layout(top, height, tab_rows, row_height=50):
 
 
 def wrap_ui_text(font, value: str, max_width: int, max_lines: int) -> list[str]:
-    """Wrap text using measured pixel widths and cap it to a fixed line budget."""
-    words = str(value).split()
-    if not words or max_lines <= 0 or max_width <= 0:
+    """Wrap text by measured pixel width, including unusually long unbroken words."""
+    max_width = max(0, int(max_width))
+    max_lines = max(0, int(max_lines))
+    if not value or max_width <= 0 or max_lines <= 0:
         return []
+
+    words = str(value).split()
+    if not words:
+        return []
+
+    # Break a single long token into measured chunks so even URLs or generated
+    # identifiers cannot escape the content column.
+    chunks = []
+    for word in words:
+        part = ""
+        for char in word:
+            candidate = part + char
+            if part and font.size(candidate)[0] > max_width:
+                chunks.append(part)
+                part = char
+            else:
+                part = candidate
+        if part:
+            chunks.append(part)
+
     lines = []
     current = ""
     truncated = False
-    for word in words:
-        candidate = f"{current} {word}".strip()
+    for chunk in chunks:
+        candidate = f"{current} {chunk}".strip()
         if current and font.size(candidate)[0] > max_width:
             lines.append(current)
-            current = word
             if len(lines) >= max_lines:
                 truncated = True
                 break
+            current = chunk
         else:
             current = candidate
-    else:
-        if current:
+
+    if current and not truncated:
+        if len(lines) < max_lines:
             lines.append(current)
-    if current and len(lines) < max_lines and (not lines or lines[-1] != current):
-        lines.append(current)
+        else:
+            truncated = True
+
     if truncated and lines:
         last = lines[-1]
         while last and font.size(last + "…")[0] > max_width:
             last = last[:-1]
         lines[-1] = last + "…"
     return lines[:max_lines]
-
-
 def quest_display_entries(me: dict) -> list[dict]:
     """Return all active quest tracks without hiding one behind the other."""
     entries = []
@@ -817,8 +838,8 @@ class PixelUI:
         return self._handle_modal_key(event)
 
     def _panel(self, surface, title):
-        width = min(820, surface.get_width() - 36)
-        height = min(690, surface.get_height() - 36)
+        width = max(1, min(820, surface.get_width() - 36))
+        height = max(1, min(690, surface.get_height() - 36))
         rect = pygame.Rect((surface.get_width() - width) // 2,
                            (surface.get_height() - height) // 2,
                            width, height)
@@ -830,28 +851,66 @@ class PixelUI:
         pygame.draw.rect(surface, PANEL, rect, border_radius=12)
         pygame.draw.rect(surface, BORDER, rect, 3, border_radius=12)
         inner = rect.inflate(-10, -10)
-        pygame.draw.rect(surface, (112, 83, 52), inner, 1, border_radius=8)
+        if inner.width > 0 and inner.height > 0:
+            pygame.draw.rect(surface, (112, 83, 52), inner, 1, border_radius=8)
         pygame.draw.line(
             surface, (190, 149, 83),
             (rect.x + 18, rect.y + 51), (rect.right - 18, rect.y + 51), 2,
         )
-        self._text(surface, title, rect.x + 24, rect.y + 18,
-                   color=ACCENT, font=self.game.font)
-        self._text(surface, "Esc: назад", rect.right - 112, rect.y + 18,
-                   color=MUTED)
+        title_width = max(0, rect.width - 160)
+        self._draw_line(
+            surface, title, rect.x + 24, rect.y + 18,
+            color=ACCENT, font=self.game.font, max_width=title_width,
+        )
+        self._draw_line(
+            surface, "Esc: назад", rect.right - 112, rect.y + 18,
+            color=MUTED, max_width=92,
+        )
         return rect
 
-    def _text(self, surface, value, x, y, color=TEXT, font=None, max_width=None):
+    def _text(
+        self, surface, value, x, y, color=TEXT, font=None,
+        max_width=None, max_lines=None,
+    ):
         font = font or self.game.small_font
         text = str(value)
-        if max_width:
-            pieces = []
+        if max_width is None:
+            lines = text.split("\n")
+        else:
+            max_width = max(0, int(max_width))
+            if max_width <= 0:
+                return []
+            lines = []
             for paragraph in text.split("\n"):
-                pieces.extend(textwrap.wrap(paragraph, width=max(8, int(max_width / max(6, font.size("M")[0])))) or [""])
-            text = "\n".join(pieces)
-        for i, line in enumerate(text.split("\n")):
+                if not paragraph:
+                    lines.append("")
+                    continue
+                remaining = (
+                    max(0, int(max_lines) - len(lines))
+                    if max_lines is not None else max(1, len(paragraph) + 1)
+                )
+                if remaining <= 0:
+                    break
+                lines.extend(wrap_ui_text(font, paragraph, max_width, remaining))
+            if max_lines is not None:
+                lines = lines[:max(0, int(max_lines))]
+        line_height = font.get_linesize() + 2
+        for index, line in enumerate(lines):
             rendered = font.render(line, True, color)
-            surface.blit(rendered, (x, y + i * (font.get_linesize() + 2)))
+            surface.blit(rendered, (x, y + index * line_height))
+        return lines
+
+    def _draw_line(
+        self, surface, value, x, y, color=TEXT, font=None, max_width=None,
+    ):
+        """Draw exactly one measured line, truncating rather than colliding."""
+        font = font or self.game.small_font
+        if max_width is None:
+            max_width = surface.get_width() - int(x) - 8
+        max_width = max(0, int(max_width))
+        label = fit_control_label(font, value, max_width)
+        rendered = font.render(label, True, color)
+        return surface.blit(rendered, (int(x), int(y)))
 
     def _draw_control(self, surface, label, rect, color=PANEL_ALT):
         """Draw a visual control; activation is always through the keyboard."""
@@ -873,7 +932,9 @@ class PixelUI:
             if self.side_panel:
                 self._draw_side_panel(surface)
             if self.toast and pygame.time.get_ticks() / 1000.0 < self.toast_until:
-                rendered = self.game.small_font.render(self.toast, True, TEXT)
+                width = max(0, surface.get_width() - 48)
+                label = fit_control_label(self.game.small_font, self.toast, width)
+                rendered = self.game.small_font.render(label, True, TEXT)
                 rect = rendered.get_rect(midbottom=(surface.get_width() // 2,
                                                     surface.get_height() - 12))
                 bg = rect.inflate(24, 14)
@@ -896,7 +957,8 @@ class PixelUI:
         }
         rect = self._panel(surface, titles.get(kind, "Everwild"))
         left, top = rect.x + 24, rect.y + 62
-        width, height = rect.width - 48, rect.height - 100
+        width = max(0, rect.width - 48)
+        height = max(0, rect.height - 100)
         row_h = 44
         me = (self.game.state or {}).get("me", {})
         counts = _stack_map(me)
@@ -929,6 +991,7 @@ class PixelUI:
             self._draw_entity(surface, modal, left, top, width, height)
         elif kind == "village":
             self._draw_village(surface, modal, left, top, width, height)
+
         footer = (
             "J/K: прокрутка · Esc: назад"
             if kind in ("journal", "village") else
@@ -940,14 +1003,19 @@ class PixelUI:
             if kind == "sell" else
             "Enter: действие    J/K: выбор    Esc: назад"
         )
-        self._text(surface, modal.get("message") or self.toast or footer,
-                   left, rect.bottom - 32, color=WARN if modal.get("message") else MUTED,
-                   max_width=width)
+        footer_text = modal.get("message") or self.toast or footer
+        self._draw_line(
+            surface, footer_text, left, rect.bottom - 32,
+            color=WARN if modal.get("message") else MUTED,
+            max_width=width,
+        )
 
     def _draw_journal(self, surface, modal, left, top, width, height):
-        """Draw up to 80 retained event lines with independent scrolling."""
+        """Show retained events in a clipped, width-aware scrolling viewport."""
         logs = list(self.game.logs[-80:])
         line_height = self.game.tiny_font.get_linesize() + 4
+        if width <= 0 or height <= 0:
+            return
         visible_rows = max(1, height // line_height)
         max_scroll = max(0, len(logs) - visible_rows)
         scroll = max(0, min(max_scroll, int(modal.get("scroll", 0))))
@@ -963,14 +1031,18 @@ class PixelUI:
                 getattr(self.game, "bold_tiny_font", None)
                 if self.game._log_bold(line) else None
             ) or self.game.tiny_font
-            rendered = font.render(str(line)[:180], True, color)
-            surface.blit(rendered, (left + 4, top + row * line_height))
+            self._draw_line(
+                surface, str(line), left + 4, top + row * line_height,
+                color=color, font=font, max_width=max(0, width - 8),
+            )
         surface.set_clip(previous_clip)
         if logs:
             hint = f"{end}/{len(logs)}"
             hint_surface = self.game.tiny_font.render(hint, True, MUTED)
-            surface.blit(hint_surface, (left + width - hint_surface.get_width(),
-                                        min(top + height - line_height, surface.get_height() - line_height)))
+            surface.blit(hint_surface, (
+                max(left, left + width - hint_surface.get_width()),
+                min(top + height - line_height, surface.get_height() - line_height),
+            ))
 
     def _pause_items(self):
         return (
@@ -982,6 +1054,12 @@ class PixelUI:
 
     def _draw_pause(self, surface, modal, left, top, width, height):
         items = self._pause_items()
+        if height < 180:
+            self._draw_line(
+                surface, "Увеличь окно, чтобы показать все настройки.",
+                left, top + 8, color=WARN, max_width=width,
+            )
+            return
         row_h = 54
         cursor = modal.get("cursor", 0) % len(items)
         modal["cursor"] = cursor
@@ -991,32 +1069,35 @@ class PixelUI:
                 surface, label, rect,
                 color=(119, 83, 43) if index == cursor else PANEL_ALT,
             )
-        self._text(
+        self._draw_line(
             surface,
             "Управление и время мира продолжаются на сервере, пока открыто это меню.",
-            left, min(top + len(items) * row_h + 10, top + height - 24),
-            color=WARN, max_width=width,
+            left, top + height - 22, color=WARN, max_width=width,
         )
 
     def _draw_side_panel(self, surface):
         state = self.game.state or {}
         me = state.get("me", {})
         tab = self.side_panel or "stats"
-        width = min(330, max(250, surface.get_width() // 3))
-        height = min(380, max(220, surface.get_height() - 100))
-        rect = pygame.Rect(
-            max(12, surface.get_width() - width - 16), 64, width, height,
-        )
+        width = min(330, max(1, surface.get_width() - 24),
+                    max(250, surface.get_width() // 3))
+        height = min(380, max(1, surface.get_height() - 80))
+        x = max(12, surface.get_width() - width - 16)
+        y = min(64, max(4, surface.get_height() - height - 4))
+        rect = pygame.Rect(x, y, width, height)
         pygame.draw.rect(surface, (17, 24, 21), rect, border_radius=10)
         pygame.draw.rect(surface, BORDER, rect, 2, border_radius=10)
-        self._text(
+        self._draw_line(
             surface, "Статистика" if tab == "stats" else "Задания",
-            rect.x + 16, rect.y + 12, color=ACCENT, font=self.game.font,
+            rect.x + 16, rect.y + 12, color=ACCENT,
+            font=self.game.font, max_width=max(0, rect.width - 118),
         )
-        self._text(surface, "Tab/Esc",
-                   rect.right - 76, rect.y + 18, color=MUTED)
+        self._draw_line(
+            surface, "Tab/Esc", rect.right - 76, rect.y + 18,
+            color=MUTED, max_width=64,
+        )
         tab_y = rect.y + 44
-        tab_w = (rect.width - 42) // 2
+        tab_w = max(1, (rect.width - 42) // 2)
         self._draw_control(
             surface, "1 · Статистика",
             pygame.Rect(rect.x + 14, tab_y, tab_w, 30),
@@ -1027,8 +1108,6 @@ class PixelUI:
             pygame.Rect(rect.x + 20 + tab_w, tab_y, tab_w, 30),
             color=(119, 83, 43) if tab == "quests" else PANEL_ALT,
         )
-        x, y = rect.x + 16, tab_y + 46
-        gap = 27
         if tab == "stats":
             inventory_count = sum(
                 max(0, int(row[1])) for row in me.get("inventory", [])
@@ -1059,34 +1138,87 @@ class PixelUI:
                 + len(me.get("story_quests_done", []))
             )
             rows.extend(("", f"Выполнено заданий: {completed}"))
+
+        content_top = tab_y + 42
+        content_bottom = rect.bottom - 10
+        content = pygame.Rect(
+            rect.x + 12, content_top, max(0, rect.width - 24),
+            max(0, content_bottom - content_top),
+        )
+        previous_clip = surface.get_clip()
+        surface.set_clip(previous_clip.clip(content))
+        line_height = self.game.small_font.get_linesize()
+        gap = max(
+            line_height + 2,
+            min(27, content.height // max(1, len(rows))),
+        )
+        y = content_top
         for line in rows:
-            self._text(surface, line, x, y, color=TEXT, max_width=rect.width - 32)
+            if y + line_height > content_bottom:
+                break
+            self._draw_line(
+                surface, line, rect.x + 16, y, color=TEXT,
+                max_width=max(0, rect.width - 32),
+            )
             y += gap
+        surface.set_clip(previous_clip)
 
     def _draw_rows(self, surface, rows, left, top, width, height, row_h, modal):
-        max_rows = max(1, height // row_h)
+        """Render a clipped list with reserved columns and measured one-line text."""
+        width = max(0, int(width))
+        height = max(0, int(height))
+        small_font = self.game.small_font
+        line_height = small_font.get_linesize()
+        row_height = max(int(row_h), line_height * 2 + 8)
+        max_rows = height // row_height
         cursor = max(0, min(modal.get("cursor", 0), max(0, len(rows) - 1)))
         modal["cursor"] = cursor
+        if width <= 0 or max_rows <= 0 or not rows:
+            modal["scroll"] = 0
+            return
+
         first = max(0, min(cursor - max_rows // 2, len(rows) - max_rows))
         modal["scroll"] = first
-        for i, row in enumerate(rows[first:first + max_rows]):
-            index = first + i
-            y = top + i * row_h
+        viewport = pygame.Rect(left, top, width, min(height, max_rows * row_height))
+        previous_clip = surface.get_clip()
+        surface.set_clip(previous_clip.clip(viewport))
+        for offset, row in enumerate(rows[first:first + max_rows]):
+            index = first + offset
+            y = top + offset * row_height
             chosen = index == cursor
-            row_rect = pygame.Rect(left, y, width, row_h - 5)
-            pygame.draw.rect(surface, PANEL_ALT if chosen else BG, row_rect, border_radius=6)
+            row_rect = pygame.Rect(left, y, width, row_height - 4)
+            pygame.draw.rect(
+                surface, PANEL_ALT if chosen else BG,
+                row_rect, border_radius=6,
+            )
             if chosen:
                 pygame.draw.rect(surface, ACCENT, row_rect, 1, border_radius=6)
+
             label, detail, status = row
-            self._text(surface, label, left + 12, y + 4,
-                       color=ACCENT if chosen else TEXT, max_width=width - 24)
-            if detail:
-                self._text(surface, detail, left + 12, y + 23,
-                           color=MUTED, max_width=width - 24)
+            status_width = min(220, width // 2) if status else 0
+            label_width = max(0, width - 24 - status_width - (8 if status else 0))
+            self._draw_line(
+                surface, label, left + 12, y + 3,
+                color=ACCENT if chosen else TEXT, max_width=label_width,
+            )
             if status:
-                self._text(surface, status, left + width - min(240, width // 2),
-                           y + 4, color=GOOD if status in ("Можно изготовить", "Готово")
-                           else WARN, max_width=min(220, width // 2))
+                status_text = fit_control_label(
+                    small_font, status, max(0, status_width),
+                )
+                status_surface = small_font.render(
+                    status_text, True,
+                    GOOD if status in ("Можно изготовить", "Готово") else WARN,
+                )
+                surface.blit(
+                    status_surface,
+                    (left + width - 12 - status_surface.get_width(), y + 3),
+                )
+            if detail:
+                self._draw_line(
+                    surface, detail, left + 12, y + 3 + line_height,
+                    color=MUTED, max_width=max(0, width - 24),
+                )
+        surface.set_clip(previous_clip)
 
     def _draw_inventory(self, surface, modal, left, top, width, height, row_h, me, counts):
         tabs = self._inventory_tabs()
@@ -1236,16 +1368,24 @@ class PixelUI:
     def _draw_crafting(self, surface, modal, left, top, width, height, row_h, counts):
         tab = modal.get("tab", "recipes")
         tab_y = top - 2
+        gap = 12
+        tab_width = max(1, (width - gap) // 2)
         self._draw_control(
             surface, "Рецепты [Tab]",
-            pygame.Rect(left, tab_y, 150, 30),
+            pygame.Rect(left, tab_y, tab_width, 30),
             color=(119, 83, 43) if tab == "recipes" else PANEL_ALT,
         )
         self._draw_control(
             surface, "Станции [Tab]",
-            pygame.Rect(left + 162, tab_y, 150, 30),
+            pygame.Rect(left + tab_width + gap, tab_y, tab_width, 30),
             color=(119, 83, 43) if tab == "stations" else PANEL_ALT,
         )
+        if height < 150:
+            self._draw_line(
+                surface, "Увеличь окно, чтобы увидеть список.",
+                left, top + 42, color=MUTED, max_width=width,
+            )
+            return
         if tab == "recipes":
             rows = []
             for _rid, recipe in self._recipes():
@@ -1263,10 +1403,15 @@ class PixelUI:
                 cost = ", ".join(f"{_name(k)} ×{v}" for k, v in station.get("cost", {}).items())
                 rows.append((station["name"], f"Материалы: {cost} · Радиус: {station.get('range', 1)}",
                              f"Установлено: {installed}"))
-        self._draw_rows(surface, rows, left, top + 38, width, height - 100, row_h, modal)
+        self._draw_rows(
+            surface, rows, left, top + 38, width,
+            max(0, height - 100), row_h, modal,
+        )
         if modal.get("placing"):
-            self._text(surface, "Установка: HJKL · Esc отмена.",
-                       left, top + height - 45, color=ACCENT)
+            self._draw_line(
+                surface, "Установка: HJKL · Esc отмена.",
+                left, top + height - 45, color=ACCENT, max_width=width,
+            )
 
     def _draw_skills(self, surface, modal, left, top, width, height, row_h, me):
         rows = []
@@ -1280,32 +1425,62 @@ class PixelUI:
             rows.append((f"{skill['name']}  [{rank}/{skill.get('max_rank', 1)}]",
                          skill.get("desc", ""), status))
         xp_next = int(me.get("xp_next", 20))
-        self._text(surface, f"Уровень {me.get('level', 1)} · Опыт {me.get('xp', 0)}/{xp_next} · Очки навыков {me.get('skill_points', 0)}",
-                   left, top, color=ACCENT)
-        self._draw_rows(surface, rows, left, top + 38, width, height - 100, row_h, modal)
+        self._draw_line(
+            surface,
+            f"Уровень {me.get('level', 1)} · Опыт {me.get('xp', 0)}/{xp_next} · Очки навыков {me.get('skill_points', 0)}",
+            left, top, color=ACCENT, max_width=width,
+        )
+        if height < 150:
+            self._draw_line(
+                surface, "Увеличь окно, чтобы увидеть список навыков.",
+                left, top + 36, color=MUTED, max_width=width,
+            )
+            return
+        self._draw_rows(
+            surface, rows, left, top + 38, width,
+            max(0, height - 100), row_h, modal,
+        )
 
     def _draw_livestock(self, surface, modal, left, top, width, height, row_h):
         farm = self.farm_data or {}
         animals = farm.get("animals", [])
-        self._text(surface,
-                   f"Золото: {farm.get('gold', 0)} · Сено: {farm.get('hay', 0)} · "
-                   f"Животные: {len(animals)}/{farm.get('max', MAX_LIVESTOCK)}",
-                   left, top, color=ACCENT)
+        self._draw_line(
+            surface,
+            f"Золото: {farm.get('gold', 0)} · Сено: {farm.get('hay', 0)} · "
+            f"Животные: {len(animals)}/{farm.get('max', MAX_LIVESTOCK)}",
+            left, top, color=ACCENT, max_width=width,
+        )
+        if height < 160:
+            self._draw_line(
+                surface, "Увеличь окно, чтобы увидеть ферму.",
+                left, top + 36, color=MUTED, max_width=width,
+            )
+            return
         rows = []
         for animal in animals:
             status = animal.get("status") or ("Готово к сбору" if animal.get("ready") else
                                                "Накормлено" if animal.get("fed") else "Голодно")
             rows.append((f"{animal.get('name', animal.get('kind', 'Животное'))}  ({animal.get('x')},{animal.get('y')})",
                          f"Прогресс: {animal.get('product_progress', 0)}", status))
-        self._draw_rows(surface, rows, left, top + 38, width, height - 155, row_h, modal)
+        self._draw_rows(
+            surface, rows, left, top + 38, width,
+            max(0, height - 130), row_h, modal,
+        )
         prices = farm.get("prices", {})
         buy = "Покупка: " + " · ".join(
             f"{key} — {prices.get(key, {}).get('name', LIVESTOCK[key]['name'])} "
             f"({prices.get(key, {}).get('price', LIVESTOCK[key]['price'])} зол.)"
             for key in ("chicken", "cow", "sheep"))
-        self._text(surface, buy, left, top + height - 92, color=MUTED, max_width=width)
-        self._text(surface, "1/2/3 купить · F кормить всех · C собрать всё · f кормить выбранное · Enter собрать",
-                   left, top + height - 54, color=ACCENT, max_width=width)
+        self._draw_line(
+            surface, buy, left, top + height - 78,
+            color=MUTED, font=self.game.tiny_font, max_width=width,
+        )
+        self._draw_line(
+            surface,
+            "1/2/3 купить · F кормить всех · C собрать всё · f кормить выбранное · Enter собрать",
+            left, top + height - 50, color=ACCENT,
+            font=self.game.tiny_font, max_width=width,
+        )
 
     def _draw_interaction(self, surface, modal, left, top, width, height, row_h):
         rows = []
@@ -1316,41 +1491,73 @@ class PixelUI:
             rows.append((entity.get("name", "Существо"),
                          f"{entity.get('kind', 'существо')} · {relation_text} · HP {entity.get('hp', 0)}/{entity.get('maxhp', 1)}",
                          ""))
-        self._draw_rows(surface, rows, left, top, width, height - 42, row_h, modal)
+        self._draw_rows(
+            surface, rows, left, top, width, max(0, height - 8), row_h, modal,
+        )
 
     def _draw_pet(self, surface, modal, left, top, width, height, row_h):
         name = modal.get("name", "Кошка")
         affection = max(0, int(modal.get("affection", 0)))
-        self._text(
+        self._draw_line(
             surface, f"{name} смотрит на тебя и ждёт внимания.",
-            left, top, color=ACCENT, font=self.game.font,
+            left, top, color=ACCENT, font=self.game.font, max_width=width,
         )
-        self._text(
-            surface, f"Доверие: {affection}/100 · Корм для кошек: рыба, мясо, молоко, яйцо или хлеб.",
-            left, top + 42, color=MUTED, max_width=width - 12,
+        self._draw_line(
+            surface,
+            f"Доверие: {affection}/100 · Корм: рыба, мясо, молоко, яйцо или хлеб.",
+            left, top + 38, color=MUTED, max_width=width,
         )
+        if height < 150:
+            self._draw_line(
+                surface, "Увеличь окно, чтобы увидеть действия.",
+                left, top + 68, color=MUTED, max_width=width,
+            )
+            return
         rows = [
             ("Погладить", "Кошка замурлычет", ""),
             ("Покормить", "Потрать одну порцию еды из рюкзака", ""),
             ("Поиграть", "Кошка немного побудет рядом", ""),
         ]
-        self._draw_rows(surface, rows, left, top + 92, width, height - 100, row_h, modal)
+        self._draw_rows(
+            surface, rows, left, top + 78, width,
+            max(0, height - 82), row_h, modal,
+        )
 
     def _draw_dialogue(self, surface, modal, left, top, width, height, row_h):
         event = modal.get("event") or {}
-        self._text(surface, event.get("name", "Житель"), left, top,
-                   color=ACCENT, font=self.game.font)
-        self._text(surface, event.get("text", ""), left, top + 42,
-                   color=TEXT, max_width=width - 24)
+        self._draw_line(
+            surface, event.get("name", "Житель"), left, top,
+            color=ACCENT, font=self.game.font, max_width=width,
+        )
+        line_height = self.game.small_font.get_linesize() + 2
+        max_text_lines = max(1, min(4, (height - 160) // max(1, line_height)))
+        text_lines = wrap_ui_text(
+            self.game.small_font, event.get("text", ""),
+            max(0, width - 12), max_text_lines,
+        )
+        text_top = top + 36
+        for index, line in enumerate(text_lines):
+            self._draw_line(
+                surface, line, left, text_top + index * line_height,
+                color=TEXT, max_width=max(0, width - 12),
+            )
         choices = event.get("choices", [])
+        choice_top = text_top + max(1, len(text_lines)) * line_height + 8
+        elder = event.get("dialogue_id") == "elder"
+        bottom_reserve = 46 if elder else 8
+        choice_height = max(0, height - (choice_top - top) - bottom_reserve - 8)
         rows = [(f"{i + 1}. {choice.get('text', '')}", "", "")
                 for i, choice in enumerate(choices)]
-        self._draw_rows(surface, rows, left, top + 110, width,
-                        height - (190 if event.get("dialogue_id") == "elder" else 140),
-                        row_h, modal)
-        if event.get("dialogue_id") == "elder":
-            self._draw_control(surface, "V: состояние деревни",
-                               pygame.Rect(left, top + height - 48, 230, 32))
+        self._draw_rows(
+            surface, rows, left, choice_top, width,
+            choice_height, row_h, modal,
+        )
+        if elder:
+            button_width = min(230, max(1, width))
+            self._draw_control(
+                surface, "V: состояние деревни",
+                pygame.Rect(left, top + height - 38, button_width, 30),
+            )
 
     @staticmethod
     def _trade_options(modal):
@@ -1393,14 +1600,14 @@ class PixelUI:
 
     def _draw_trade(self, surface, modal, left, top, width, height, row_h, me):
         title = modal.get("specialty") or "Торговец"
-        self._text(
-            surface, f"{title}: {modal.get('name', 'Житель')}", left, top,
-            color=ACCENT, font=self.game.font,
+        self._draw_line(
+            surface, f"{title}: {modal.get('name', 'Житель')}",
+            left, top, color=ACCENT, font=self.game.font, max_width=width,
         )
-        self._text(
+        self._draw_line(
             surface,
             f"Золото: {me.get('gold', 0)} · Оружие +{me.get('weapon_bonus', 0)} · Доспех +{me.get('armor_bonus', 0)}",
-            left, top + 38, color=MUTED,
+            left, top + 38, color=MUTED, max_width=width,
         )
         options = self._trade_options(modal)
         rows = [
@@ -1408,19 +1615,22 @@ class PixelUI:
             for index, (_action, label) in enumerate(options, 1)
         ]
         self._draw_rows(
-            surface, rows, left, top + 82, width, height - 150, row_h, modal,
+            surface, rows, left, top + 82, width,
+            max(0, height - 150), row_h, modal,
         )
-        self._text(
+        self._draw_line(
             surface,
             "J/K: выбор · Enter: выполнить · 1–5: быстрый выбор · X: продажа · B: магазин",
-            left, top + height - 48, color=MUTED, max_width=width,
+            left, top + height - 48, color=MUTED,
+            font=self.game.tiny_font, max_width=width,
         )
         if self.active_npc and (
             self.active_npc.get("elder") or self.active_npc.get("job") == "elder"
         ):
-            self._text(
+            self._draw_line(
                 surface, "V: обзор деревни · 5: задание",
-                left, top + height - 24, color=MUTED, max_width=width,
+                left, top + height - 25, color=MUTED,
+                font=self.game.tiny_font, max_width=width,
             )
 
     def _draw_sell(self, surface, modal, left, top, width, height, row_h, counts):
@@ -1431,21 +1641,17 @@ class PixelUI:
             unit = SELL_PRICES.get(item, max(1, ITEMS[item].get("price", 2) // 2))
             rows.append((f"{_name(item)} ×{amount}",
                          f"{unit} зол./шт. · всего {unit * amount} зол.", ""))
-        self._draw_rows(surface, rows, left, top, width, height - 105, row_h, modal)
-        button_y = top + height - 74
-        self._draw_control(
-            surface, "Enter: продать одну",
-            pygame.Rect(left, button_y, 165, 32),
-        )
-        self._draw_control(
-            surface, "X: продать всю стопку",
-            pygame.Rect(left + 176, button_y, 205, 32),
+        # The footer already carries Enter/X actions; duplicate buttons only
+        # consumed list space and clipped on narrow windows.
+        self._draw_rows(
+            surface, rows, left, top, width, max(0, height - 4),
+            row_h, modal,
         )
 
     def _draw_shop(self, surface, modal, left, top, width, height, row_h, counts):
-        self._text(
+        self._draw_line(
             surface, modal.get("title", "Магазин"), left, top,
-            color=ACCENT, font=self.game.font, max_width=width - 16,
+            color=ACCENT, font=self.game.font, max_width=width,
         )
         offers = modal.get("offers")
         if offers is None:
@@ -1460,10 +1666,11 @@ class PixelUI:
         rows = [(f"{item.get('name', item.get('id'))}  · {item.get('price')} зол.",
                  f"Уже есть: {counts.get(item.get('id'), 0)}", "")
                 for item in offers]
-        self._draw_rows(surface, rows, left, top + 32, width, height - 124, row_h, modal)
-        self._draw_control(
-            surface, "Enter: купить выбранный предмет",
-            pygame.Rect(left, top + height - 62, 300, 32),
+        # Enter is described in the common modal footer, so no separate
+        # purchase button is needed inside the list viewport.
+        self._draw_rows(
+            surface, rows, left, top + 32, width,
+            max(0, height - 36), row_h, modal,
         )
 
     def _draw_entity(self, surface, modal, left, top, width, height):
@@ -1490,17 +1697,35 @@ class PixelUI:
             cargo = info.get("cargo") or entity.get("cargo") or {}
             lines.append("Груз: " + ", ".join(f"{key} ×{value}" for key, value in cargo.items()))
         if entity.get("kind") == "livestock":
-            lines.extend(["F: покормить · Enter: собрать продукцию · M: вся ферма"])
+            lines.append("F: покормить · Enter: собрать продукцию · M: вся ферма")
         elif entity.get("kind") == "animal":
             lines.append("Это животное не принадлежит твоей ферме.")
-        for i, line in enumerate(lines):
-            self._text(surface, line, left, top + i * 34,
-                       color=ACCENT if i == 0 else TEXT, max_width=width - 20)
+
+        line_height = self.game.small_font.get_linesize() + 6
+        visible_rows = max(1, height // max(1, line_height))
+        previous_clip = surface.get_clip()
+        viewport = pygame.Rect(left, top, width, max(0, height))
+        surface.set_clip(previous_clip.clip(viewport))
+        for index, line in enumerate(lines[:visible_rows]):
+            self._draw_line(
+                surface, line, left, top + index * line_height,
+                color=ACCENT if index == 0 else TEXT, max_width=width,
+            )
+        if len(lines) > visible_rows and visible_rows > 0:
+            self._draw_line(
+                surface, "…", left + width - 20,
+                top + (visible_rows - 1) * line_height,
+                color=MUTED, max_width=12,
+            )
+        surface.set_clip(previous_clip)
 
     def _draw_village(self, surface, modal, left, top, width, height):
         data = modal.get("data") or self.village_data
         if not data:
-            self._text(surface, "Запрашиваю состояние поселения…", left, top, color=MUTED)
+            self._draw_line(
+                surface, "Запрашиваю состояние поселения…",
+                left, top, color=MUTED, max_width=width,
+            )
             return
         lines = [
             f"{data.get('name', 'Деревня')} · население {data.get('population', 0)}",
@@ -1516,16 +1741,29 @@ class PixelUI:
         lines.append("Груз торговца: " + (", ".join(f"{_name(k)} ×{v}" for k, v in sorted((data.get("cargo") or {}).items())) or "пусто"))
         if data.get("trader"):
             lines.append(data["trader"])
-        row_height = 25
-        visible_rows = max(1, height // row_height)
-        first = max(0, min(modal.get("scroll", 0), max(0, len(lines) - visible_rows)))
+
+        line_height = self.game.small_font.get_linesize() + 4
+        visible_rows = max(1, max(1, height - line_height) // max(1, line_height))
+        max_scroll = max(0, len(lines) - visible_rows)
+        first = max(0, min(int(modal.get("scroll", 0)), max_scroll))
         modal["scroll"] = first
+        viewport = pygame.Rect(left, top, width, max(0, visible_rows * line_height))
+        previous_clip = surface.get_clip()
+        surface.set_clip(previous_clip.clip(viewport))
         for index, line in enumerate(lines[first:first + visible_rows]):
-            self._text(surface, line, left, top + index * row_height,
-                       color=TEXT, max_width=width - 16)
-        if len(lines) > visible_rows:
-            self._text(surface, f"{first + 1}–{min(len(lines), first + visible_rows)} / {len(lines)}",
-                       left + width - 130, top + height - 22, color=MUTED)
+            self._draw_line(
+                surface, line, left, top + index * line_height,
+                color=TEXT, max_width=max(0, width - 16),
+            )
+        surface.set_clip(previous_clip)
+        if len(lines) > visible_rows and height >= line_height:
+            self._draw_line(
+                surface,
+                f"{first + 1}–{min(len(lines), first + visible_rows)} / {len(lines)}",
+                max(left, left + width - 130), top + height - line_height,
+                color=MUTED, max_width=min(130, width),
+                font=self.game.tiny_font,
+            )
 
     def update_entity_index(self):
         modal = self.modal
