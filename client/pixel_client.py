@@ -28,20 +28,20 @@ from keymap import (
     pygame_control_rows,
 )
 
-# Pygame 2 reports both the legacy resize notification and SDL window events.
-# Its display Surface is already resized when these events are handled.
-DISPLAY_RESIZE_EVENTS = (
-    pygame.VIDEORESIZE,
-    pygame.WINDOWRESIZED,
-    pygame.WINDOWSIZECHANGED,
-)
-
 # Reuse shared combat geometry for local targeting previews; the server remains authoritative.
 from game_support.data import TYPES
 from game_support.logic import aim_preview as game_aim_preview
 from game_support.logic import auto_aim_angle as game_auto_aim_angle
 from game_support.logic import is_ranged as game_is_ranged
 from game_support.logic import reach_ring as game_reach_ring
+
+# Pygame 2 exposes both the legacy VIDEORESIZE event and SDL window events.
+# For RESIZABLE windows, its display Surface is updated before these are handled.
+DISPLAY_RESIZE_EVENTS = (
+    pygame.VIDEORESIZE,
+    pygame.WINDOWRESIZED,
+    pygame.WINDOWSIZECHANGED,
+)
 
 PROTOCOL_VERSION = 4
 TILE_SIZE = 28
