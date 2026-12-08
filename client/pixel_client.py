@@ -390,11 +390,11 @@ class PixelGame:
         self._targeting_cache = None
         self.ui = PixelUI(self)
 
-    def send_action(self, kind: str, **payload):
+    def send_action(self, message_type: str, **payload):
         """Send a server action using the server request/ack protocol."""
         self.request_seq += 1
         request_id = f"{self.name}:{self.request_seq}"
-        self.net.send(t=kind, req_id=request_id, **payload)
+        self.net.send(t=message_type, req_id=request_id, **payload)
         return request_id
 
     @staticmethod

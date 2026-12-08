@@ -2699,3 +2699,37 @@ def test_wrap_ui_text_breaks_long_unspaced_tokens_at_pixel_boundaries():
     assert len(lines) == 3
     assert all(font.size(line)[0] <= 72 for line in lines)
     assert lines[-1].endswith("…")
+
+
+
+def test_livestock_buy_shortcuts_send_species_without_keyword_collision():
+    sent = []
+    game = object.__new__(PixelGame)
+    game.name = "Tester"
+    game.request_seq = 0
+    game.net = SimpleNamespace(send=lambda **message: sent.append(message))
+    ui = PixelUI(game)
+    ui.open("livestock")
+
+    for key, species in (
+        (pygame.K_1, "chicken"),
+        (pygame.K_2, "cow"),
+        (pygame.K_3, "sheep"),
+    ):
+        ui._handle_modal_key(SimpleNamespace(
+            type=pygame.KEYDOWN, key=key,
+            unicode=str(key - pygame.K_0), mod=0,
+        ))
+
+    assert [message["t"] for message in sent] == [
+        "livestock", "livestock", "livestock",
+    ]
+    assert [message["action"] for message in sent] == [
+        "buy", "buy", "buy",
+    ]
+    assert [message["kind"] for message in sent] == [
+        "chicken", "cow", "sheep",
+    ]
+    assert [message["req_id"] for message in sent] == [
+        "Tester:1", "Tester:2", "Tester:3",
+    ]
