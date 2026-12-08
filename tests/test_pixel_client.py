@@ -36,7 +36,8 @@ from pixel_client import (
     PROTOCOL_VERSION, TILE_SIZE, hud_vertical_metrics, resolve_player_name,
 )
 from pixel_ui import (
-    PixelUI, fit_control_label, inventory_content_layout,
+    PixelUI, centered_control_label, dialogue_panel_height,
+    fit_control_label, inventory_content_layout, inventory_row_layout,
     inventory_tab_layout, quest_display_entries,
 )
 import pixel_ui
@@ -2228,7 +2229,6 @@ def test_journal_keeps_eighty_entries_and_scrolls():
 @pytest.mark.parametrize("packet", [
     {"t": "log", "lines": ["Получено 3 золота."]},
     {"t": "info", "text": "Получено 3 золота."},
-    {"t": "result", "text": "Получено 3 золота."},
 ])
 def test_gameplay_messages_are_journaled_without_toasts(packet):
     game = object.__new__(PixelGame)
@@ -2820,3 +2820,104 @@ def test_main_menu_draws_at_compact_and_wide_resolutions():
         menu.draw(surface)
         assert surface.get_clip() == surface.get_rect()
 
+
+
+
+def test_correlated_result_is_not_journaled_twice_but_updates_modal_footer():
+    game = object.__new__(PixelGame)
+    game.logs = []
+    game.sound_enabled = False
+    game._audio_ready = False
+    inbox = queue.Queue()
+    inbox.put({"t": "log", "lines": ["Получено 3 золота."]})
+    inbox.put({
+        "t": "result", "req_id": "Tester:12",
+        "text": "Получено 3 золота.",
+    })
+    game.net = SimpleNamespace(
+        inbox=inbox, last_ping=time.monotonic(),
+        send=lambda **_message: None,
+    )
+    game.ui = PixelUI(game)
+    game.ui.open("crafting")
+    game.auto_attack = None
+    game.closed = False
+
+    game.pump()
+
+    assert game.logs == ["Получено 3 золота."]
+    assert game.ui.modal["message"] == "Получено 3 золота."
+    assert game.ui.toast == ""
+
+
+def test_inventory_control_and_row_labels_are_centered_in_their_cards():
+    pygame.font.init()
+    name_font = pygame.font.Font(None, 20)
+    meta_font = pygame.font.Font(None, 16)
+    rect = pygame.Rect(40, 80, 260, 45)
+
+    _label, label_rect = centered_control_label(name_font, "Инструменты 3", rect)
+    assert label_rect.center == rect.center
+    assert rect.contains(label_rect)
+
+    layout = inventory_row_layout(
+        name_font, meta_font, "Железный меч", 2,
+        "Оружие · экипировано", rect,
+    )
+    name_width = name_font.size(layout["name"])[0]
+    quantity_width = name_font.size(layout["quantity"])[0]
+    group_width = name_width + 8 + quantity_width
+    assert layout["name_pos"][0] + group_width // 2 == rect.centerx
+    meta_rect = pygame.Rect(layout["meta_pos"], meta_font.size(layout["meta"]))
+    assert meta_rect.centerx == rect.centerx
+    block_top = layout["name_pos"][1]
+    block_bottom = layout["meta_pos"][1] + meta_font.get_linesize()
+    assert abs((block_top + block_bottom) // 2 - rect.centery) <= 2
+
+
+def test_dialogue_panel_height_tracks_content_and_caps_long_choice_lists():
+    pygame.font.init()
+    font = pygame.font.Font(None, 20)
+    short_event = {
+        "text": "Выбери поручение.",
+        "dialogue_id": "elder",
+        "choices": [{"text": "Да"}, {"text": "Нет"}],
+    }
+    long_event = {
+        "text": "Длинная реплика. " * 30,
+        "dialogue_id": "elder",
+        "choices": [{"text": f"Вариант {i}"} for i in range(12)],
+    }
+    short_height = dialogue_panel_height(short_event, 640, font, 700)
+    long_height = dialogue_panel_height(long_event, 640, font, 700)
+    assert short_height < long_height
+    assert short_height < 380
+    assert long_height <= 540
+
+
+def test_quest_side_panel_height_follows_wrapped_description():
+    pygame.font.init()
+    game = SimpleNamespace(
+        state={"me": {
+            "name": "Tester", "quest": {
+                "id": "rats", "text": "Убей 5 крыс.",
+                "progress": 2, "target": 5,
+            },
+            "quests_done": [], "story_quests_done": [],
+            "inventory": [],
+        }},
+        name="Tester",
+        font=pygame.font.Font(None, 28),
+        small_font=pygame.font.Font(None, 20),
+        tiny_font=pygame.font.Font(None, 16),
+    )
+    ui = PixelUI(game)
+    ui.side_panel = "quests"
+    surface = pygame.Surface((1280, 720))
+    short_rect = ui._draw_side_panel(surface)
+
+    game.state["me"]["quest"]["text"] = "Принеси Старейшине 6 пшеницы. " * 8
+    long_rect = ui._draw_side_panel(surface)
+
+    assert 150 <= short_rect.height < 380
+    assert short_rect.height < long_rect.height <= 380

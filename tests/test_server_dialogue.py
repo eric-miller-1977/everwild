@@ -423,7 +423,9 @@ def test_elder_offers_and_accepts_an_ordinary_quest():
     _open_elder_work_menu(game, session, elder)
     assert session.writer.messages[-1]["node"] == "work"
 
-    game.act_dialogue(session, {"choice": "accept_quest"})
+    game.act_dialogue(session, {"choice": "choose_quest"})
+    assert session.writer.messages[-1]["node"] == "quest_board"
+    game.act_dialogue(session, {"choice": "take_rats"})
 
     assert session.player.quest == "rats"
     assert session.player.quest_progress == 0
@@ -518,7 +520,7 @@ def test_elder_reports_when_all_ordinary_quests_are_finished():
     assert session.writer.messages[-1]["node"] == "work"
     choices = [c["id"] for c in session.writer.messages[-1]["choices"]]
     assert "all_quests_done" in choices
-    assert "accept_quest" not in choices
+    assert "choose_quest" not in choices
 
     game.act_dialogue(session, {"choice": "all_quests_done"})
     assert session.writer.messages[-1]["node"] == "work_finished"
@@ -527,14 +529,15 @@ def test_elder_reports_when_all_ordinary_quests_are_finished():
 def test_elder_revalidates_quest_choices_against_current_player_state():
     game, session, elder = make_dialogue_session()
     _open_elder_work_menu(game, session, elder)
-    assert "accept_quest" in [
+    game.act_dialogue(session, {"choice": "choose_quest"})
+    assert "take_wheat" in [
         c["id"] for c in session.writer.messages[-1]["choices"]
     ]
 
     # Another event may change quest state after the client received the menu.
     session.player.quest = "rats"
     session.player.quest_progress = 0
-    game.act_dialogue(session, {"choice": "accept_quest"})
+    game.act_dialogue(session, {"choice": "take_wheat"})
 
     assert session.player.quest == "rats"
     assert session.writer.messages[-1]["t"] == "error"
@@ -564,32 +567,17 @@ def test_ordinary_and_story_quests_can_progress_at_the_same_time():
     ]
 
 
-QUEST_SEQUENCE = (
-    ("rats", ()),
-    ("wheat", ("rats",)),
-    ("wood", ("rats", "wheat")),
-    ("wolves", ("rats", "wheat", "wood")),
-    ("goblins", ("rats", "wheat", "wood", "wolves")),
-    ("eggs", ("rats", "wheat", "wood", "wolves", "goblins")),
-    ("bread", ("rats", "wheat", "wood", "wolves", "goblins", "eggs")),
-    ("ore", ("rats", "wheat", "wood", "wolves", "goblins", "eggs", "bread")),
-    ("chests", ("rats", "wheat", "wood", "wolves", "goblins", "eggs", "bread", "ore")),
-    ("bandits", ("rats", "wheat", "wood", "wolves", "goblins", "eggs", "bread", "ore", "chests")),
-    ("goblin_horde", ("rats", "wheat", "wood", "wolves", "goblins", "eggs", "bread", "ore", "chests", "bandits")),
-    ("boss", ("rats", "wheat", "wood", "wolves", "goblins", "eggs", "bread", "ore", "chests", "bandits", "goblin_horde")),
-)
+ORDINARY_QUEST_IDS = tuple(server_module.QUEST_ORDER)
 
 
-@pytest.mark.parametrize(("expected_quest", "completed"), QUEST_SEQUENCE)
-def test_elder_offers_every_ordinary_quest_in_the_original_order(
-    expected_quest, completed,
-):
+@pytest.mark.parametrize("expected_quest", ORDINARY_QUEST_IDS)
+def test_elder_offers_every_uncompleted_ordinary_quest_for_selection(expected_quest):
     game, session, elder = make_dialogue_session()
-    session.player.quests_done.update(completed)
     _open_elder_work_menu(game, session, elder)
-
-    game.act_dialogue(session, {"choice": "accept_quest"})
-
+    game.act_dialogue(session, {"choice": "choose_quest"})
+    choices = [choice["id"] for choice in session.writer.messages[-1]["choices"]]
+    assert f"take_{expected_quest}" in choices
+    game.act_dialogue(session, {"choice": f"take_{expected_quest}"})
     assert session.player.quest == expected_quest
 
 
@@ -696,3 +684,16 @@ def test_chest_progress_unlocks_the_elder_turn_in_choice():
     choices = [c["id"] for c in session.writer.messages[-1]["choices"]]
     assert "complete_quest" in choices
     assert "cancel_quest" not in choices
+
+
+
+def test_elder_quest_board_hides_completed_quests_but_keeps_other_choices():
+    game, session, elder = make_dialogue_session()
+    session.player.quests_done.update({"rats", "wheat"})
+    _open_elder_work_menu(game, session, elder)
+    game.act_dialogue(session, {"choice": "choose_quest"})
+    choices = [choice["id"] for choice in session.writer.messages[-1]["choices"]]
+    assert "take_rats" not in choices
+    assert "take_wheat" not in choices
+    assert "take_wood" in choices
+    assert "take_wolves" in choices
