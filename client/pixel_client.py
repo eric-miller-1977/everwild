@@ -2320,34 +2320,6 @@ class MainMenu:
             controls.get_rect(center=(center_x, min(height - 8, panel.bottom - 9))),
         )
 
-    def run(self) -> str | None:
-        """Show the menu and return the chosen nickname, or None on exit."""
-        pygame.init()
-        self.initialize()
-        clock = pygame.time.Clock()
-        choice = None
-        try:
-            while choice is None:
-                for event in pygame.event.get():
-                    if event.type in DISPLAY_RESIZE_EVENTS:
-                        self._sync_display_surface()
-                    action = self.handle_event(event)
-                    if action is not None:
-                        choice = action
-                        break
-                if choice is not None:
-                    break
-                self.draw(self.screen)
-                pygame.display.flip()
-                clock.tick(60)
-        finally:
-            pygame.key.stop_text_input()
-
-        if choice == "start":
-            return resolve_player_name(self.name)
-        pygame.quit()
-        return None
-
 def build_argument_parser():
     """Build CLI options; windowed mode is the safe default for tiling WMs."""
     parser = argparse.ArgumentParser(description="Everwild Pygame pixel client")
