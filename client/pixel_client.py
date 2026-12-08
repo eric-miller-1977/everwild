@@ -1925,13 +1925,7 @@ class PixelGame:
         elif lower == HOTKEYS["respawn"].lower():
             self.net.send(t="respawn")
         elif lower == HOTKEYS["inventory"].lower():
-            self.ui.open_inventory()
-        elif lower == HOTKEYS["crafting"].lower():
-            self.ui.open_crafting()
-        elif lower == HOTKEYS["skills"].lower():
-            self.ui.open_skills()
-        elif lower == HOTKEYS["livestock"].lower():
-            self.ui.open_livestock()
+            self.ui.open_activity_menu()
         elif ((key == pygame.K_f or lower in ("f", "а"))
               and getattr(event, "mod", 0) & pygame.KMOD_SHIFT):
             self.cancel_auto_attack()
