@@ -28,6 +28,14 @@ from keymap import (
     pygame_control_rows,
 )
 
+# Pygame 2 reports both the legacy resize notification and SDL window events.
+# Its display Surface is already resized when these events are handled.
+DISPLAY_RESIZE_EVENTS = (
+    pygame.VIDEORESIZE,
+    pygame.WINDOWRESIZED,
+    pygame.WINDOWSIZECHANGED,
+)
+
 # Reuse shared combat geometry for local targeting previews; the server remains authoritative.
 from game_support.data import TYPES
 from game_support.logic import aim_preview as game_aim_preview
@@ -1991,6 +1999,32 @@ class PixelGame:
             self.window_size = self.screen.get_size()
         return self.screen
 
+    def _sync_display_size(self):
+        """Adopt the Surface resized by Pygame or the window manager.
+
+        Pygame 2 updates its display Surface for a resizable window. Calling
+        set_mode() again from a resize event destroys and recreates the window,
+        which can feed another resize notification back into a tiling WM.
+        """
+        surface = pygame.display.get_surface()
+        if surface is None:
+            return False
+
+        previous_size = (
+            self.screen.get_size() if self.screen is not None else None
+        )
+        size = surface.get_size()
+        self.screen = surface
+
+        if not self.fullscreen:
+            self.window_size = size
+
+        if size == previous_size:
+            return False
+
+        self.resize_viewport(*size)
+        return True
+
     def draw(self):
         if not self.state or not self.welcome:
             self.screen.fill(MAP_BG)
@@ -2040,11 +2074,8 @@ class PixelGame:
                 for event in pygame.event.get():
                     if event.type == pygame.QUIT:
                         self.closed = True
-                    elif event.type == pygame.VIDEORESIZE:
-                        # A resize notification must never silently turn a
-                        # fullscreen display back into a decorated window.
-                        self._set_display_mode(event.size)
-                        self.resize_viewport(*self.screen.get_size())
+                    elif event.type in DISPLAY_RESIZE_EVENTS:
+                        self._sync_display_size()
                     elif event.type == pygame.TEXTINPUT and self.chat is not None:
                         remaining = max(0, 200 - len(self.chat))
                         self.chat += event.text[:remaining]
@@ -2187,6 +2218,12 @@ class MainMenu:
         if inner.width > 0 and inner.height > 0:
             pygame.draw.rect(surface, (103, 81, 52), inner, 1, border_radius=12)
         return panel
+
+    def _sync_display_surface(self):
+        """Use the display Surface already resized by Pygame 2."""
+        surface = pygame.display.get_surface()
+        if surface is not None:
+            self.screen = surface
 
     def _draw_controls(self, surface, panel):
         """Draw a scrollable, server-independent keyboard reference."""
@@ -2336,8 +2373,8 @@ class MainMenu:
         try:
             while choice is None:
                 for event in pygame.event.get():
-                    if event.type == pygame.VIDEORESIZE and not self.fullscreen:
-                        self.screen = pygame.display.set_mode(event.size, pygame.RESIZABLE)
+                    if event.type in DISPLAY_RESIZE_EVENTS:
+                        self._sync_display_surface()
                     action = self.handle_event(event)
                     if action is not None:
                         choice = action

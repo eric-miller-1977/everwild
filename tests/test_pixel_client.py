@@ -2123,6 +2123,79 @@ def test_fullscreen_toggle_restores_the_previous_window_size(monkeypatch):
     assert game.screen.get_size() == (960, 720)
 
 
+@pytest.mark.parametrize("fullscreen", [False, True])
+def test_window_manager_resize_syncs_surface_without_recreating_mode(
+    monkeypatch, fullscreen,
+):
+    class FakeScreen:
+        def __init__(self, size):
+            self.size = size
+
+        def get_size(self):
+            return self.size
+
+    class DummyNetwork:
+        def __init__(self):
+            self.messages = []
+
+        def send(self, **message):
+            self.messages.append(message)
+
+    original = FakeScreen((1280, 820))
+    resized = FakeScreen((960, 540))
+    game = object.__new__(PixelGame)
+    game.screen = original
+    game.fullscreen = fullscreen
+    game.window_size = original.get_size()
+    game.net = DummyNetwork()
+
+    monkeypatch.setattr(pygame.display, "get_surface", lambda: resized)
+
+    def forbidden_set_mode(*_args, **_kwargs):
+        raise AssertionError("resize notifications must not recreate the display")
+
+    monkeypatch.setattr(pygame.display, "set_mode", forbidden_set_mode)
+
+    assert game._sync_display_size() is True
+    assert game.screen is resized
+    assert game.window_size == (
+        original.get_size() if fullscreen else resized.get_size()
+    )
+    assert len(game.net.messages) == 1
+    assert game.net.messages[0] == {
+        "t": "resize",
+        "half_w": (game.viewport_tiles_w - 1) // 2,
+        "half_h": (game.viewport_tiles_h - 1) // 2,
+    }
+
+    # Pygame can report both VIDEORESIZE and SDL window resize events for the
+    # same geometry. Re-syncing an unchanged Surface must not send duplicates.
+    assert game._sync_display_size() is False
+    assert len(game.net.messages) == 1
+
+
+def test_main_menu_resize_reuses_the_existing_display_surface(monkeypatch):
+    class FakeScreen:
+        def __init__(self, size):
+            self.size = size
+
+        def get_size(self):
+            return self.size
+
+    resized = FakeScreen((960, 540))
+    menu = MainMenu("127.0.0.1", 7777, fullscreen=False)
+    menu.screen = FakeScreen((1280, 820))
+    monkeypatch.setattr(pygame.display, "get_surface", lambda: resized)
+
+    def forbidden_set_mode(*_args, **_kwargs):
+        raise AssertionError("the main menu must not recreate the display on resize")
+
+    monkeypatch.setattr(pygame.display, "set_mode", forbidden_set_mode)
+    menu._sync_display_surface()
+
+    assert menu.screen is resized
+
+
 def test_viewport_requests_enough_odd_tiles_to_cover_the_full_window():
     class DummyNetwork:
         def __init__(self):
