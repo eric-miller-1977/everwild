@@ -2778,7 +2778,7 @@ def test_random_player_name_is_valid_and_blank_name_uses_it():
     generated = resolve_player_name("")
     assert generated
     assert len(generated) <= MAX_PLAYER_NAME
-    assert re.fullmatch(r".+-\\d{4}", generated)
+    assert re.fullmatch(r".+-\d{4}", generated)
 
     assert resolve_player_name("  Wanderer  ") == "Wanderer"
     assert resolve_player_name("   ") != ""
