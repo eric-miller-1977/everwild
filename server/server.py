@@ -56,7 +56,7 @@ from husbandry import advance_livestock, livestock_status
 from mechanics import angle_of, bfs_path, bfs_step, entity_at, has_los, hit, in_reach, \
     compute_visible, provoke, walkable
 from skills import spend_skill_point
-from trading import (armor_upgrade_cost, buy_potion, quest_action,
+from trading import (armor_upgrade_cost, buy_potion, next_quest, quest_action,
                      sell_item, sell_meat, sync_quest_progress,
                      upgrade_armor, upgrade_weapon, weapon_upgrade_cost)
 from village_sim import (PROFESSION_NAMES, advance_day_clock,
@@ -1047,15 +1047,73 @@ class GameServer:
 
     @staticmethod
     def dialogue_context(s):
-        quest = s.player.story_quest
+        player = s.player
+        story_quest = player.story_quest
+        ordinary_quest = QUESTS.get(player.quest)
+        if ordinary_quest is not None:
+            sync_quest_progress(player)
+        ordinary_ready = bool(
+            ordinary_quest is not None
+            and player.quest_progress >= ordinary_quest['target']
+        )
         return {
-            'caravan_available': quest is None and 'lost_caravan' not in s.player.story_quests_done,
-            'caravan_active': bool(quest and quest['stage'] == 'find_trader'),
-            'caravan_ready': bool(quest and quest['stage'] == 'report'),
+            'caravan_available': (
+                story_quest is None
+                and 'lost_caravan' not in player.story_quests_done
+            ),
+            'caravan_active': bool(
+                story_quest and story_quest['stage'] == 'find_trader'
+            ),
+            'caravan_ready': bool(
+                story_quest and story_quest['stage'] == 'report'
+            ),
+            'ordinary_quest_available': (
+                player.quest is None and next_quest(player) is not None
+            ),
+            'ordinary_quest_active': ordinary_quest is not None,
+            'ordinary_quest_ready': ordinary_ready,
+            'ordinary_quest_incomplete': (
+                ordinary_quest is not None and not ordinary_ready
+            ),
         }
 
     def apply_dialogue_effect(self, s, effect):
         """Apply trusted effects attached to a validated dialogue choice."""
+        if effect == 'accept_ordinary_quest':
+            if s.player.quest is not None or next_quest(s.player) is None:
+                return False
+            s.say(quest_action(s.view))
+            return s.player.quest is not None
+        if effect == 'ordinary_quest_status':
+            quest = QUESTS.get(s.player.quest)
+            if quest is None:
+                return False
+            sync_quest_progress(s.player)
+            s.say(
+                f'Твоё поручение: {quest["text"]}. '
+                f'Прогресс: {s.player.quest_progress}/{quest["target"]}.'
+            )
+            return True
+        if effect == 'complete_ordinary_quest':
+            quest = QUESTS.get(s.player.quest)
+            if quest is None:
+                return False
+            sync_quest_progress(s.player)
+            if s.player.quest_progress < quest['target']:
+                return False
+            s.say(quest_action(s.view))
+            return True
+        if effect == 'cancel_ordinary_quest':
+            quest = QUESTS.get(s.player.quest)
+            if quest is None:
+                return False
+            sync_quest_progress(s.player)
+            if s.player.quest_progress >= quest['target']:
+                return False
+            s.player.quest = None
+            s.player.quest_progress = 0
+            s.say('Поручение отменено.')
+            return True
         if effect == 'accept_caravan':
             if s.player.story_quest is not None or 'lost_caravan' in s.player.story_quests_done:
                 return False

@@ -6,9 +6,41 @@
       "text": "Старейшина внимательно смотрит на тебя. «Рад видеть тебя в нашей деревне. О чём хочешь поговорить?»",
       "choices": [
         {"id": "village", "text": "Расскажи о деревне.", "next": "village"},
+        {"id": "work", "text": "У тебя есть для меня поручение?", "next": "work"},
         {"id": "trouble", "text": "Есть ли у деревни проблемы?", "next": "trouble"},
         {"id": "road", "text": "Что находится за пределами деревни?", "next": "road"},
         {"id": "goodbye", "text": "Пока.", "next": null}
+      ]
+    },
+    "work": {
+      "text": "Старейшина открывает книгу поручений. «Давай посмотрим, чем ты можешь помочь деревне».",
+      "choices": [
+        {"id": "accept_quest", "text": "Я готов взяться за поручение.", "next": "work_accepted", "when": "ordinary_quest_available", "effect": "accept_ordinary_quest"},
+        {"id": "quest_status", "text": "Как продвигается моё поручение?", "next": "work", "when": "ordinary_quest_active", "effect": "ordinary_quest_status"},
+        {"id": "complete_quest", "text": "Я выполнил поручение.", "next": "work_completed", "when": "ordinary_quest_ready", "effect": "complete_ordinary_quest"},
+        {"id": "cancel_quest", "text": "Я хочу отказаться от поручения.", "next": "work_cancelled", "when": "ordinary_quest_incomplete", "effect": "cancel_ordinary_quest"},
+        {"id": "back", "text": "Вернуться к разговору.", "next": "greeting"}
+      ]
+    },
+    "work_accepted": {
+      "text": "«Спасибо, что взялся за работу. Возвращайся, когда выполнишь поручение».",
+      "choices": [
+        {"id": "back", "text": "Я отправляюсь.", "next": "greeting"},
+        {"id": "goodbye", "text": "До встречи.", "next": null}
+      ]
+    },
+    "work_completed": {
+      "text": "«Отличная работа. Деревня ценит твою помощь».",
+      "choices": [
+        {"id": "back", "text": "Что ещё нужно сделать?", "next": "greeting"},
+        {"id": "goodbye", "text": "До встречи.", "next": null}
+      ]
+    },
+    "work_cancelled": {
+      "text": "«Понимаю. Иногда приходится менять планы. Возможно, позже найдётся другая работа».",
+      "choices": [
+        {"id": "back", "text": "Вернуться к разговору.", "next": "greeting"},
+        {"id": "goodbye", "text": "До встречи.", "next": null}
       ]
     },
     "village": {
