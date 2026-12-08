@@ -32,8 +32,8 @@ def _load_server_config():
     return module
 
 from pixel_client import (
-    HUD_BOTTOM_MARGIN, Network, PixelGame, PROTOCOL_VERSION,
-    TILE_SIZE, hud_vertical_metrics,
+    HUD_BOTTOM_MARGIN, MAX_PLAYER_NAME, MainMenu, Network, PixelGame,
+    PROTOCOL_VERSION, TILE_SIZE, hud_vertical_metrics, resolve_player_name,
 )
 from pixel_ui import (
     PixelUI, fit_control_label, inventory_content_layout,

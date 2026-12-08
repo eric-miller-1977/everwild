@@ -2144,8 +2144,7 @@ class MainMenu:
         if event.type != pygame.KEYDOWN:
             return None
 
-        key, char = normalize_pygame_event(event)
-        lower = char.lower()
+        key, _char = normalize_pygame_event(event)
         if key == pygame.K_ESCAPE:
             return "exit"
         if key == pygame.K_UP:
@@ -2205,7 +2204,7 @@ class MainMenu:
             subtitle.get_rect(center=(center_x, panel.y + int(panel.height * 0.24))),
         )
 
-        label_y = panel.y + int(panel.height * 0.34)
+        label_y = panel.y + int(panel.height * 0.31)
         label = self.body_font.render("Имя персонажа", True, (243, 226, 192))
         surface.blit(label, (panel.x + 42, label_y))
 
@@ -2220,13 +2219,12 @@ class MainMenu:
         visible_name = fit_text(self.body_font, visible_name, max(0, field.width - 28))
         name_surface = self.body_font.render(visible_name, True, name_color)
         surface.blit(name_surface, (field.x + 12, field.y + 10))
-        if pygame.time.get_ticks() % 900 < 450:
-            caret_x = field.x + 12 + name_surface.get_width() + 2
-            if caret_x < field.right - 10:
-                pygame.draw.line(
-                    surface, (247, 235, 206),
-                    (caret_x, field.y + 9), (caret_x, field.bottom - 9), 2,
-                )
+        caret_x = field.x + 12 + name_surface.get_width() + 2
+        if caret_x < field.right - 10:
+            pygame.draw.line(
+                surface, (247, 235, 206),
+                (caret_x, field.y + 9), (caret_x, field.bottom - 9), 2,
+            )
 
         hint = self.small_font.render(
             "Поле необязательно · максимум 20 символов", True, (185, 174, 145),
