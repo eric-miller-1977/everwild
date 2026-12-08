@@ -145,7 +145,10 @@ def wrap_ui_text(font, value: str, max_width: int, max_lines: int) -> list[str]:
     if current and len(lines) < max_lines and (not lines or lines[-1] != current):
         lines.append(current)
     if truncated and lines:
-        lines[-1] = fit_control_label(font, lines[-1], max_width)
+        last = lines[-1]
+        while last and font.size(last + "…")[0] > max_width:
+            last = last[:-1]
+        lines[-1] = last + "…"
     return lines[:max_lines]
 
 
