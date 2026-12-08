@@ -410,3 +410,62 @@ def test_dialogue_load_oserror_is_logged_and_session_is_cleared(
         and record.exc_info is not None
         for record in caplog.records
     )
+
+
+
+def _open_elder_work_menu(game, session, elder):
+    game.start_npc_dialogue(session, elder, "elder")
+    game.act_dialogue(session, {"choice": "work"})
+
+
+def test_elder_offers_and_accepts_an_ordinary_quest():
+    game, session, elder = make_dialogue_session()
+    _open_elder_work_menu(game, session, elder)
+    assert session.writer.messages[-1]["node"] == "work"
+
+    game.act_dialogue(session, {"choice": "accept_quest"})
+
+    assert session.player.quest == "rats"
+    assert session.player.quest_progress == 0
+    assert session.writer.messages[-1]["node"] == "work_accepted"
+
+
+def test_elder_can_check_ordinary_quest_without_cancelling_it():
+    game, session, elder = make_dialogue_session()
+    session.player.quest = "rats"
+    session.player.quest_progress = 2
+    _open_elder_work_menu(game, session, elder)
+
+    game.act_dialogue(session, {"choice": "quest_status"})
+
+    assert session.player.quest == "rats"
+    assert session.player.quest_progress == 2
+    assert session.writer.messages[-1]["node"] == "work"
+
+
+def test_elder_can_turn_in_a_completed_ordinary_quest():
+    game, session, elder = make_dialogue_session()
+    session.player.quest = "rats"
+    session.player.quest_progress = 5
+    before_gold = session.player.gold
+    _open_elder_work_menu(game, session, elder)
+
+    game.act_dialogue(session, {"choice": "complete_quest"})
+
+    assert session.player.quest is None
+    assert "rats" in session.player.quests_done
+    assert session.player.gold == before_gold + 20
+    assert session.writer.messages[-1]["node"] == "work_completed"
+
+
+def test_elder_can_cancel_an_incomplete_ordinary_quest():
+    game, session, elder = make_dialogue_session()
+    session.player.quest = "rats"
+    session.player.quest_progress = 2
+    _open_elder_work_menu(game, session, elder)
+
+    game.act_dialogue(session, {"choice": "cancel_quest"})
+
+    assert session.player.quest is None
+    assert session.player.quest_progress == 0
+    assert session.writer.messages[-1]["node"] == "work_cancelled"

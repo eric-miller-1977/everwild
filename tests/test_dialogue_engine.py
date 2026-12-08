@@ -13,7 +13,7 @@ def test_elder_dialogue_starts_with_expected_choices():
     assert node["node"] == "greeting"
     assert node["text"]
     assert [choice["id"] for choice in node["choices"]] == [
-        "village", "trouble", "road", "goodbye"
+        "village", "work", "trouble", "road", "goodbye"
     ]
 
 
@@ -166,3 +166,29 @@ def test_city_dialogues_are_available_for_guards_officials_and_craftsmen():
         assert node["node"] == "greeting"
         assert node["text"]
         assert node["choices"]
+
+
+
+def test_elder_work_choices_follow_ordinary_quest_state():
+    available = get_node(
+        "elder", "work", {"ordinary_quest_available": True},
+    )
+    assert "accept_quest" in [c["id"] for c in available["choices"]]
+
+    active = get_node(
+        "elder", "work", {"ordinary_quest_active": True,
+                          "ordinary_quest_incomplete": True},
+    )
+    active_ids = [c["id"] for c in active["choices"]]
+    assert "quest_status" in active_ids
+    assert "cancel_quest" in active_ids
+    assert "complete_quest" not in active_ids
+
+    ready = get_node(
+        "elder", "work", {"ordinary_quest_active": True,
+                          "ordinary_quest_ready": True},
+    )
+    ready_ids = [c["id"] for c in ready["choices"]]
+    assert "quest_status" in ready_ids
+    assert "complete_quest" in ready_ids
+    assert "cancel_quest" not in ready_ids
