@@ -626,7 +626,9 @@ def test_elder_turns_in_every_completed_non_boss_quest(quest_id):
     assert session.writer.messages[-1]["node"] == "work_completed"
 
 
-def test_boss_quest_completes_through_the_world_event_without_a_turn_in():
+def test_boss_quest_completes_through_the_world_event_without_a_turn_in(
+    monkeypatch,
+):
     game, session, _elder = make_dialogue_session()
     boss = server_module.entities.Entity(
         session.player.x + 1, session.player.y, "G", "Король гоблинов",
@@ -635,13 +637,30 @@ def test_boss_quest_completes_through_the_world_event_without_a_turn_in():
     session.level.entities.append(boss)
     session.player.quest = "boss"
     before_gold = session.player.gold
+    boss_info = server_module.handle_kill.__globals__["TYPES"]["G"]
+    ordinary_gold_drop = boss_info.get("gold", (0, 0))[0]
 
+    class DeterministicLoot:
+        @staticmethod
+        def randint(low, _high):
+            return low
+
+        @staticmethod
+        def random():
+            return 1.0
+
+    monkeypatch.setitem(
+        server_module.handle_kill.__globals__, "RNG", DeterministicLoot,
+    )
     server_module.handle_kill(session.view, boss)
 
     assert boss not in session.level.entities
     assert session.player.quest is None
     assert "boss" in session.player.quests_done
-    assert session.player.gold == before_gold + server_module.QUESTS["boss"]["reward"]
+    assert session.player.gold == (
+        before_gold + server_module.QUESTS["boss"]["reward"]
+        + ordinary_gold_drop
+    )
 
 
 def test_kill_progress_unlocks_the_elder_turn_in_choice():
