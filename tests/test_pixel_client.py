@@ -33,7 +33,8 @@ def _load_server_config():
 
 from pixel_client import (
     HUD_BOTTOM_MARGIN, MAX_PLAYER_NAME, MainMenu, Network, PixelGame,
-    PROTOCOL_VERSION, TILE_SIZE, hud_vertical_metrics, resolve_player_name,
+    PROTOCOL_VERSION, TILE_SIZE, build_argument_parser,
+    hud_vertical_metrics, resolve_player_name,
 )
 from pixel_ui import (
     PixelUI, centered_control_label, dialogue_panel_height,
@@ -896,7 +897,7 @@ def test_v_no_longer_toggles_or_displays_the_weapon_radius():
 )
 
 
-def test_display_mode_keeps_fullscreen_as_the_default(
+def test_display_mode_uses_the_requested_mode(
     monkeypatch, fullscreen, window_size, expected_size, expected_flags,
 ):
     game = object.__new__(PixelGame)
@@ -916,6 +917,21 @@ def test_display_mode_keeps_fullscreen_as_the_default(
     if not fullscreen:
         assert game.window_size == window_size
 
+
+
+def test_windowed_mode_is_the_default_and_fullscreen_is_opt_in():
+    from inspect import signature
+
+    assert signature(PixelGame).parameters["fullscreen"].default is False
+    assert MainMenu("127.0.0.1", 7777).fullscreen is False
+
+    parser = build_argument_parser()
+    assert parser.parse_args([]).fullscreen is False
+    assert parser.parse_args(["--windowed"]).fullscreen is False
+    assert parser.parse_args(["--fullscreen"]).fullscreen is True
+
+    with pytest.raises(SystemExit):
+        parser.parse_args(["--windowed", "--fullscreen"])
 
 
 def _held_movement_game():
