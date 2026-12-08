@@ -11,6 +11,7 @@ from array import array
 import json
 import math
 import queue
+import secrets
 import socket
 import sys
 import threading
@@ -74,6 +75,12 @@ AUTO_ATTACK_INTERVAL = 0.50
 WALK_ANIMATION_DURATION = 0.36
 WALK_ANIMATION_FRAME_INTERVAL = 0.12
 CHATTER_RADIUS = 9
+MAX_PLAYER_NAME = 20
+PLAYER_NAME_PREFIXES = (
+    "Лесной Лис", "Тихий Ворон", "Медный Ёж", "Северный Барс",
+    "Рыжий Сокол", "Смелый Волк", "Старый Следопыт", "Быстрый Енот",
+    "Туманный Лис", "Зоркий Ястреб", "Лунный Кот", "Крепкий Дуб",
+)
 CAMERA_SMOOTHING = 12.0
 CAMERA_SNAP_DISTANCE = TILE_SIZE * 3
 MAP_BG = (35, 51, 40)
@@ -1894,7 +1901,7 @@ class PixelGame:
         direction = self._direction(event)
 
         if self.aim_angle is not None:
-            if key in (pygame.K_ESCAPE, pygame.K_q, pygame.K_x) or lower in ("q", "x"):
+            if key in (pygame.K_ESCAPE, pygame.K_x) or lower == "x":
                 self.aim_angle = None
             elif lower == "h":
                 step = self._aim_rotation_step()
@@ -1920,10 +1927,6 @@ class PixelGame:
                     self._start_action_animation(
                         angle, "tool", item_id=me.get("tool"),
                     )
-                return
-            # Escape cancels; Q is intentionally unavailable until the
-            # pending mode is cancelled so a stray key cannot close the game.
-            if lower == HOTKEYS["quit"].lower():
                 return
             # Former diagonal keys are intentionally inert while targeting.
             # This keeps B/N from opening skills or switching the pending action.
@@ -1972,8 +1975,6 @@ class PixelGame:
             self.ui.open_pause()
         elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
             self._open_chat()
-        elif key == pygame.K_q or lower == HOTKEYS["quit"].lower():
-            self.closed = True
 
     def toggle_fullscreen(self):
         """Switch display mode while preserving the last user-sized window."""
@@ -2093,22 +2094,251 @@ class PixelGame:
             pygame.quit()
 
 
+def generate_random_player_name() -> str:
+    """Create a readable, unlikely-to-collide nickname within the server limit."""
+    prefix = secrets.choice(PLAYER_NAME_PREFIXES)
+    suffix = secrets.randbelow(9000) + 1000
+    return f"{prefix}-{suffix}"[:MAX_PLAYER_NAME]
+
+
+def resolve_player_name(value: str | None) -> str:
+    """Normalize a user nickname or generate one when the field is left blank."""
+    name = "".join(
+        character for character in str(value or "").strip()
+        if character.isprintable()
+    )[:MAX_PLAYER_NAME]
+    return name or generate_random_player_name()
+
+
+class MainMenu:
+    """Keyboard-driven start screen shown before any server connection is opened."""
+
+    OPTIONS = ("Начать игру", "Выход")
+
+    def __init__(self, host: str, port: int, *, name: str | None = None,
+                 fullscreen: bool = True):
+        self.host = str(host)
+        self.port = int(port)
+        self.name = "".join(
+            character for character in str(name or "")
+            if character.isprintable()
+        )[:MAX_PLAYER_NAME]
+        self.fullscreen = bool(fullscreen)
+        self.selected = 0
+        self.screen = None
+        self.title_font = None
+        self.body_font = None
+        self.small_font = None
+
+    def handle_event(self, event):
+        """Update menu state; return start/exit only for an explicit choice."""
+        if event.type == pygame.QUIT:
+            return "exit"
+        if event.type == pygame.TEXTINPUT:
+            addition = "".join(
+                character for character in event.text
+                if character.isprintable()
+            )
+            self.name = (self.name + addition)[:MAX_PLAYER_NAME]
+            return None
+        if event.type != pygame.KEYDOWN:
+            return None
+
+        key, _char = normalize_pygame_event(event)
+        if key == pygame.K_ESCAPE:
+            return "exit"
+        if key == pygame.K_UP:
+            self.selected = (self.selected - 1) % len(self.OPTIONS)
+        elif key == pygame.K_DOWN:
+            self.selected = (self.selected + 1) % len(self.OPTIONS)
+        elif key == pygame.K_BACKSPACE:
+            self.name = self.name[:-1]
+        elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+            return "start" if self.selected == 0 else "exit"
+        return None
+
+    def draw(self, surface):
+        """Draw the main menu with proportions that adapt to window dimensions."""
+        width, height = surface.get_size()
+        surface.fill((25, 37, 32))
+
+        # Quiet layered forest silhouettes frame the menu without competing
+        # with its text or reducing the usable space in compact windows.
+        pygame.draw.rect(surface, (30, 48, 39), (0, int(height * 0.72), width, height))
+        for index, x in enumerate(range(-28, width + 50, 92)):
+            base_y = height - 8
+            tree_h = 74 + (index % 3) * 18
+            tree_w = 42 + (index % 2) * 12
+            pygame.draw.polygon(
+                surface, (20, 43, 34),
+                [(x, base_y), (x + tree_w // 2, base_y - tree_h),
+                 (x + tree_w, base_y)],
+            )
+            pygame.draw.rect(
+                surface, (20, 43, 34),
+                (x + tree_w // 2 - 4, base_y - 10, 8, 14),
+            )
+
+        panel_width = max(1, min(640, width - 32))
+        panel_height = max(1, min(520, height - 32))
+        panel = pygame.Rect(
+            (width - panel_width) // 2,
+            (height - panel_height) // 2,
+            panel_width, panel_height,
+        )
+        pygame.draw.rect(surface, (13, 23, 19), panel.move(6, 7), border_radius=18)
+        pygame.draw.rect(surface, (57, 49, 37), panel, border_radius=16)
+        pygame.draw.rect(surface, (177, 138, 79), panel, 3, border_radius=16)
+        inner = panel.inflate(-12, -12)
+        if inner.width > 0 and inner.height > 0:
+            pygame.draw.rect(surface, (103, 81, 52), inner, 1, border_radius=12)
+
+        center_x = panel.centerx
+        title = self.title_font.render("EVERWILD", True, (244, 204, 125))
+        surface.blit(title, title.get_rect(center=(center_x, panel.y + int(panel.height * 0.12))))
+        subtitle = self.body_font.render(
+            "Путешествие начинается здесь", True, (202, 190, 160),
+        )
+        surface.blit(
+            subtitle,
+            subtitle.get_rect(center=(center_x, panel.y + int(panel.height * 0.24))),
+        )
+
+        label_y = panel.y + int(panel.height * 0.31)
+        label = self.body_font.render("Имя персонажа", True, (243, 226, 192))
+        surface.blit(label, (panel.x + 42, label_y))
+
+        field = pygame.Rect(
+            panel.x + 36, panel.y + int(panel.height * 0.405),
+            max(1, panel.width - 72), 42,
+        )
+        pygame.draw.rect(surface, (29, 35, 29), field, border_radius=7)
+        pygame.draw.rect(surface, (193, 153, 91), field, 2, border_radius=7)
+        visible_name = self.name or "Оставь пустым — имя будет случайным"
+        name_color = (247, 235, 206) if self.name else (152, 147, 126)
+        visible_name = fit_text(self.body_font, visible_name, max(0, field.width - 28))
+        name_surface = self.body_font.render(visible_name, True, name_color)
+        surface.blit(name_surface, (field.x + 12, field.y + 10))
+        caret_x = field.x + 12 + name_surface.get_width() + 2
+        if caret_x < field.right - 10:
+            pygame.draw.line(
+                surface, (247, 235, 206),
+                (caret_x, field.y + 9), (caret_x, field.bottom - 9), 2,
+            )
+
+        hint = self.small_font.render(
+            "Поле необязательно · максимум 20 символов", True, (185, 174, 145),
+        )
+        surface.blit(
+            hint,
+            hint.get_rect(center=(center_x, panel.y + int(panel.height * 0.555))),
+        )
+
+        button_width = max(1, min(360, panel.width - 72))
+        button_height = max(34, min(46, panel.height // 8))
+        button_x = center_x - button_width // 2
+        for index, option in enumerate(self.OPTIONS):
+            button_y = panel.y + int(panel.height * (0.605 + index * 0.13))
+            button = pygame.Rect(button_x, button_y, button_width, button_height)
+            selected = index == self.selected
+            color = (119, 84, 43) if selected else (77, 65, 48)
+            pygame.draw.rect(surface, (33, 29, 23), button.move(0, 3), border_radius=8)
+            pygame.draw.rect(surface, color, button, border_radius=8)
+            pygame.draw.rect(
+                surface, (226, 177, 91) if selected else (133, 104, 66),
+                button, 2 if selected else 1, border_radius=8,
+            )
+            option_surface = self.body_font.render(option, True, (255, 240, 204))
+            surface.blit(option_surface, option_surface.get_rect(center=button.center))
+
+        server_label = fit_text(
+            self.small_font, f"Сервер: {self.host}:{self.port}",
+            max(0, panel.width - 32),
+        )
+        server_text = self.small_font.render(
+            server_label, True, (174, 165, 140),
+        )
+        surface.blit(
+            server_text,
+            server_text.get_rect(center=(center_x, panel.bottom - 32)),
+        )
+        controls_label = fit_text(
+            self.small_font, "↑/↓ — выбор   Enter — подтвердить   Esc — выход",
+            max(0, panel.width - 32),
+        )
+        controls = self.small_font.render(
+            controls_label, True, (174, 165, 140),
+        )
+        surface.blit(
+            controls,
+            controls.get_rect(center=(center_x, min(height - 8, panel.bottom - 9))),
+        )
+
+    def run(self) -> str | None:
+        """Show the menu and return the chosen nickname, or None on exit."""
+        pygame.init()
+        flags = 0 if self.fullscreen else pygame.RESIZABLE
+        self.screen = pygame.display.set_mode(
+            (0, 0) if self.fullscreen else (1280, 820), flags,
+        )
+        pygame.display.set_caption("Everwild — Главное меню")
+        pygame.mouse.set_visible(False)
+        self.title_font = pygame.font.Font(None, 56)
+        self.body_font = pygame.font.Font(None, 28)
+        self.small_font = pygame.font.Font(None, 19)
+        clock = pygame.time.Clock()
+        choice = None
+        pygame.key.start_text_input()
+        try:
+            while choice is None:
+                for event in pygame.event.get():
+                    if event.type == pygame.VIDEORESIZE and not self.fullscreen:
+                        self.screen = pygame.display.set_mode(event.size, pygame.RESIZABLE)
+                    action = self.handle_event(event)
+                    if action is not None:
+                        choice = action
+                        break
+                if choice is not None:
+                    break
+                self.draw(self.screen)
+                pygame.display.flip()
+                clock.tick(60)
+        finally:
+            pygame.key.stop_text_input()
+
+        if choice == "start":
+            return resolve_player_name(self.name)
+        pygame.quit()
+        return None
+
+
 def main():
     parser = argparse.ArgumentParser(description="Everwild Pygame pixel client")
     parser.add_argument("host", nargs="?", default="127.0.0.1")
     parser.add_argument("port", nargs="?", type=int, default=7777)
-    parser.add_argument("--name", default=None)
+    parser.add_argument(
+        "--name", default=None,
+        help="Заранее заполнить имя в главном меню; можно оставить пустым",
+    )
     parser.add_argument(
         "--windowed", action="store_true",
-        help="Запустить в обычном изменяемом окне вместо полноэкранного режима",
+        help="Запустить главное меню и игру в обычном изменяемом окне",
     )
     args = parser.parse_args()
-    name = args.name or input("Имя персонажа: ").strip()
-    if not name:
-        parser.error("Имя не может быть пустым")
+
+    # The start screen is deliberately shown before constructing PixelGame:
+    # no socket connection or server session exists until "Начать игру".
+    name = MainMenu(
+        args.host, args.port, name=args.name,
+        fullscreen=not args.windowed,
+    ).run()
+    if name is None:
+        return
+
     try:
         PixelGame(args.host, args.port, name, fullscreen=not args.windowed).run()
     except OSError as exc:
+        pygame.quit()
         sys.exit(f"Не удалось подключиться к {args.host}:{args.port}: {exc}")
 
 
