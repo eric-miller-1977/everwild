@@ -2473,3 +2473,14 @@ def test_city_fortification_tiles_have_dedicated_sprites():
     assert all(sprite.get_size() == (16, 16) for sprite in sprites)
     assert all(sprite.get_flags() & pygame.SRCALPHA for sprite in sprites)
     assert len({pygame.image.tostring(sprite, "RGBA") for sprite in sprites}) == len(keys)
+
+
+def test_launch_scripts_keep_executable_permissions():
+    for path in (
+        REPO_ROOT / "server" / "server.py",
+        REPO_ROOT / "client" / "pixel_client.py",
+    ):
+        assert path.stat().st_mode & 0o111 == 0o111
+        assert path.read_text(encoding="utf-8").splitlines()[0] == (
+            "#!/usr/bin/env python3"
+        )
