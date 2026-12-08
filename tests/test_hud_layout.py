@@ -14,8 +14,8 @@ os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 pygame = pytest.importorskip("pygame")
 
 from pixel_client import (  # noqa: E402
-    HUD_BOTTOM_COMPACT_WIDTH, HUD_BOTTOM_MARGIN, HUD_CONTROLS_GAP,
-    HUD_CONTROLS_HEIGHT, HUD_LOG_LINES, HUD_LOG_MAX_WIDTH,
+    HUD_BOTTOM_COMPACT_WIDTH, HUD_BOTTOM_MARGIN, HUD_LOG_LINES,
+    HUD_LOG_MAX_WIDTH,
     HUD_LOG_MIN_WIDTH, HUD_LOG_OUTER_MARGIN, HUD_LOG_PAD,
     HUD_MAP_GAP, HUD_MAP_TOP, HUD_TOP_MARGIN, HUD_WORLD_GAP,
     HUD_WORLD_HEIGHT, TILE_SIZE, PixelGame, hud_log_panel_width,
@@ -50,18 +50,14 @@ def test_wide_layout_has_two_stacked_columns_and_a_lower_left_journal():
     player = pygame.Rect(panels["player"])
     world = pygame.Rect(panels["world"])
     quest = pygame.Rect(panels["quest"])
-    controls = pygame.Rect(panels["controls"])
     journal = pygame.Rect(panels["journal"])
 
     assert panels["mode"] == "wide"
+    assert "controls" not in panels
     assert player.left == world.left == 12
     assert world.top == player.bottom + HUD_WORLD_GAP
     assert quest.top == player.top
     assert quest.left > player.right
-    assert controls.left == quest.left
-    assert controls.width == quest.width
-    assert controls.top == quest.bottom + HUD_CONTROLS_GAP
-    assert controls.height == HUD_CONTROLS_HEIGHT
     assert journal.left == 12
     assert journal.bottom == height - HUD_BOTTOM_MARGIN
     assert panels["map_top"] == 0
@@ -74,15 +70,14 @@ def test_narrow_layout_stacks_all_four_cards_without_hiding_them():
     player = pygame.Rect(panels["player"])
     world = pygame.Rect(panels["world"])
     quest = pygame.Rect(panels["quest"])
-    controls = pygame.Rect(panels["controls"])
     journal = pygame.Rect(panels["journal"])
 
     assert panels["mode"] == "compact"
-    assert player.left == world.left == quest.left == controls.left == 12
+    assert "controls" not in panels
+    assert player.left == world.left == quest.left == 12
     assert player.bottom < world.top
     assert world.bottom < quest.top
-    assert quest.bottom < controls.top
-    assert controls.bottom < journal.top
+    assert quest.bottom < journal.top
 
 
 def test_short_window_keeps_all_panels_visible_over_the_map():
@@ -90,7 +85,7 @@ def test_short_window_keeps_all_panels_visible_over_the_map():
     assert panels["mode"] == "wide"
     assert panels["world"] is not None
     assert panels["quest"] is not None
-    assert panels["controls"] is not None
+    assert "controls" not in panels
     assert panels["journal"] is not None
 
 
@@ -144,7 +139,7 @@ def make_game():
     return game
 
 
-def test_draw_places_the_separate_quest_and_controls_cards_over_the_map():
+def test_draw_places_quest_card_over_the_map_without_a_controls_card():
     width, height = 1280, 430
     game = make_game()
     surface = RecordingSurface((width, height))
@@ -166,7 +161,6 @@ def test_draw_places_the_separate_quest_and_controls_cards_over_the_map():
     player = pygame.Rect(panels["player"])
     world = pygame.Rect(panels["world"])
     quest = pygame.Rect(panels["quest"])
-    controls = pygame.Rect(panels["controls"])
     journal = pygame.Rect(panels["journal"])
 
     def blits_inside(rect):
@@ -179,10 +173,9 @@ def test_draw_places_the_separate_quest_and_controls_cards_over_the_map():
     assert blits_inside(player)
     assert blits_inside(world)
     assert blits_inside(quest)
-    assert blits_inside(controls)
     assert blits_inside(journal)
+    assert "controls" not in panels
     assert world.top == player.bottom + HUD_WORLD_GAP
-    assert controls.top == quest.bottom + HUD_CONTROLS_GAP
     assert journal.left == 12
     assert journal.bottom == height - HUD_BOTTOM_MARGIN
     assert geo["log_lines"] == HUD_LOG_LINES

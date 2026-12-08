@@ -26,7 +26,9 @@ HOTKEYS = {
     "skills": "B",
     "livestock": "M",
     "manual_aim": "Shift+F",
-    "pending_actions": "G: инструмент / Z: посев-сбор / N: удобрение",
+    "tool": "G",
+    "farm": "Z",
+    "fertilize": "N",
     "chat": "Enter",
     "pause": "Esc/Space",
     "side_panels": "Tab/1/2",
@@ -63,15 +65,28 @@ def direction_for_char(char):
     return MOVE_DIRECTIONS.get(normalize_char(char).lower())
 
 
-def pygame_hud_controls():
-    """Build concise, authoritative keyboard hints for the Pygame HUD."""
+def pygame_control_rows():
+    """Return the complete keyboard guide from the authoritative hotkey table."""
     return (
-        f"{HOTKEYS['move']}: ход · {HOTKEYS['interact']}: взаимодействие · "
-        f"{HOTKEYS['manual_aim']}: прицел · {HOTKEYS['inventory']}: рюкзак · "
-        f"{HOTKEYS['crafting']}: ремесло · {HOTKEYS['skills']}: навыки · "
-        f"{HOTKEYS['livestock']}: ферма",
-        f"{HOTKEYS['pending_actions']} · цель: {HOTKEYS['action_directions']} · "
-        f"{HOTKEYS['wait']}: пропуск · {HOTKEYS['respawn']}: возрождение · "
-        f"{HOTKEYS['chat']}: чат · {HOTKEYS['pause']}: меню · "
-        f"{HOTKEYS['side_panels']}: панели · {HOTKEYS['journal']}: журнал",
+        (HOTKEYS["move"], "Перемещение по миру"),
+        (HOTKEYS["interact"], "Взаимодействие с объектами и персонажами"),
+        (HOTKEYS["manual_aim"], "Ручное прицеливание"),
+        (HOTKEYS["action_directions"], "Выбрать направление действия"),
+        (HOTKEYS["tool"], "Применить инструмент"),
+        (HOTKEYS["farm"], "Посев или сбор урожая"),
+        (HOTKEYS["fertilize"], "Удобрить грядку"),
+        (HOTKEYS["wait"], "Пропустить ход"),
+        (HOTKEYS["respawn"], "Возродиться после гибели"),
+        (HOTKEYS["inventory"], "Открыть рюкзак"),
+        (HOTKEYS["crafting"], "Открыть ремесло"),
+        (HOTKEYS["skills"], "Открыть навыки"),
+        (HOTKEYS["livestock"], "Управление скотом"),
+        ("H/L", "Переключить категорию в рюкзаке"),
+        ("J/K", "Перемещение по спискам и прокрутка"),
+        (HOTKEYS["chat"], "Открыть чат; отправить сообщение"),
+        (HOTKEYS["pause"], "Открыть игровое меню"),
+        (HOTKEYS["side_panels"], "Статистика и задания"),
+        (HOTKEYS["journal"], "Открыть журнал событий"),
+        ("Enter", "Подтвердить выбор в окнах"),
+        ("Esc", "Назад или закрыть окно"),
     )
