@@ -2056,43 +2056,69 @@ class PixelGame:
             self.screen.blit(rendered, (18, 8))
         self.ui.draw(self.screen)
 
-    def run(self):
-        pygame.init()
+    def initialize(self, *, screen=None):
+        """Prepare fonts, audio and gameplay on an existing or new display."""
         self.font = pygame.font.Font(None, HUD_FONT_SIZES[0])
         self.small_font = pygame.font.Font(None, HUD_FONT_SIZES[1])
         self.tiny_font = pygame.font.Font(None, HUD_FONT_SIZES[2])
         self.bold_tiny_font = pygame.font.Font(None, HUD_FONT_SIZES[2])
         self.bold_tiny_font.set_bold(True)
         self._setup_audio()
-        self._set_display_mode()
+
+        if screen is None:
+            self._set_display_mode()
+        else:
+            current = pygame.display.get_surface()
+            self.screen = current if current is not None else screen
+            self._last_display_size = self.screen.get_size()
+            if not self.fullscreen:
+                self.window_size = self._last_display_size
+
         pygame.mouse.set_visible(False)
         pygame.event.set_blocked((
             pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN,
             pygame.MOUSEBUTTONUP, pygame.MOUSEWHEEL,
         ))
         pygame.display.set_caption("Everwild — Pixel Client")
-        clock = pygame.time.Clock()
         self.resize_viewport(*self.screen.get_size())
+
+    def handle_event(self, event):
+        """Dispatch one event while the main application loop is in game mode."""
+        if event.type == pygame.QUIT:
+            self.closed = True
+        elif event.type in DISPLAY_RESIZE_EVENTS:
+            self._sync_display_size()
+        elif event.type == pygame.TEXTINPUT and self.chat is not None:
+            remaining = max(0, 200 - len(self.chat))
+            self.chat += event.text[:remaining]
+        elif event.type == pygame.KEYDOWN:
+            self.handle_key(event)
+        elif event.type == pygame.KEYUP:
+            self.handle_key_up(event)
+        elif event.type == pygame.WINDOWFOCUSLOST:
+            self.clear_held_movement()
+            self.cancel_auto_attack()
+
+    def update(self):
+        """Advance client-side input repetition and visual combat behavior."""
+        self.update_held_movement()
+        self.update_auto_attack()
+
+    def run(self):
+        """Run the game directly, creating a display only when none is supplied."""
+        pygame.init()
         try:
+            self.initialize()
+            clock = pygame.time.Clock()
             while not self.closed:
                 self.pump()
+                if self.closed:
+                    break
                 for event in pygame.event.get():
-                    if event.type == pygame.QUIT:
-                        self.closed = True
-                    elif event.type in DISPLAY_RESIZE_EVENTS:
-                        self._sync_display_size()
-                    elif event.type == pygame.TEXTINPUT and self.chat is not None:
-                        remaining = max(0, 200 - len(self.chat))
-                        self.chat += event.text[:remaining]
-                    elif event.type == pygame.KEYDOWN:
-                        self.handle_key(event)
-                    elif event.type == pygame.KEYUP:
-                        self.handle_key_up(event)
-                    elif event.type == pygame.WINDOWFOCUSLOST:
-                        self.clear_held_movement()
-                        self.cancel_auto_attack()
-                self.update_held_movement()
-                self.update_auto_attack()
+                    self.handle_event(event)
+                if self.closed:
+                    break
+                self.update()
                 self.draw()
                 pygame.display.flip()
                 clock.tick(60)
@@ -2136,6 +2162,19 @@ class MainMenu:
         self.title_font = None
         self.body_font = None
         self.small_font = None
+
+    def initialize(self):
+        """Create the application's display once and prepare the menu fonts."""
+        flags = pygame.FULLSCREEN if self.fullscreen else pygame.RESIZABLE
+        self.screen = pygame.display.set_mode(
+            (0, 0) if self.fullscreen else (1280, 820), flags,
+        )
+        pygame.display.set_caption("Everwild")
+        pygame.mouse.set_visible(False)
+        self.title_font = pygame.font.Font(None, 56)
+        self.body_font = pygame.font.Font(None, 28)
+        self.small_font = pygame.font.Font(None, 19)
+        return self.screen
 
     def handle_event(self, event):
         """Handle nickname entry and keyboard navigation in the start menu."""
@@ -2292,42 +2331,75 @@ class MainMenu:
             controls.get_rect(center=(center_x, min(height - 8, panel.bottom - 9))),
         )
 
-    def run(self) -> str | None:
-        """Show the menu and return the chosen nickname, or None on exit."""
-        pygame.init()
-        flags = 0 if self.fullscreen else pygame.RESIZABLE
-        self.screen = pygame.display.set_mode(
-            (0, 0) if self.fullscreen else (1280, 820), flags,
-        )
-        pygame.display.set_caption("Everwild — Главное меню")
-        pygame.mouse.set_visible(False)
-        self.title_font = pygame.font.Font(None, 56)
-        self.body_font = pygame.font.Font(None, 28)
-        self.small_font = pygame.font.Font(None, 19)
+
+
+
+def run_client(host: str, port: int, *, name: str | None = None,
+               fullscreen: bool = False):
+    """Run the start menu and game in one window and one shared event loop."""
+    pygame.init()
+    menu = MainMenu(host, port, name=name, fullscreen=fullscreen)
+    game = None
+    running = True
+    try:
+        menu.initialize()
         clock = pygame.time.Clock()
-        choice = None
         pygame.key.start_text_input()
-        try:
-            while choice is None:
-                for event in pygame.event.get():
+
+        while running and (game is None or not game.closed):
+            events = pygame.event.get()
+
+            if game is None:
+                for event in events:
                     if event.type in DISPLAY_RESIZE_EVENTS:
-                        self._sync_display_surface()
-                    action = self.handle_event(event)
-                    if action is not None:
-                        choice = action
+                        menu._sync_display_surface()
+                    action = menu.handle_event(event)
+                    if action == "start":
+                        pygame.key.stop_text_input()
+                        game = PixelGame(
+                            host, port, resolve_player_name(menu.name),
+                            fullscreen=fullscreen,
+                        )
+                        display = pygame.display.get_surface()
+                        game.initialize(
+                            screen=display if display is not None else menu.screen,
+                        )
                         break
-                if choice is not None:
+                    if action == "exit":
+                        running = False
+                        break
+
+                if game is None:
+                    if running:
+                        menu.draw(menu.screen)
+                else:
+                    # The event that starts the game belongs to the menu.
+                    # Continue rendering the game in this same application frame.
+                    game.pump()
+                    if not game.closed:
+                        game.update()
+                        game.draw()
+            else:
+                game.pump()
+                if game.closed:
                     break
-                self.draw(self.screen)
+                for event in events:
+                    game.handle_event(event)
+                if not game.closed:
+                    game.update()
+                    game.draw()
+
+            if running and (game is None or not game.closed):
                 pygame.display.flip()
                 clock.tick(60)
-        finally:
+    finally:
+        try:
             pygame.key.stop_text_input()
-
-        if choice == "start":
-            return resolve_player_name(self.name)
+        except pygame.error:
+            pass
+        if game is not None:
+            game.net.close()
         pygame.quit()
-        return None
 
 def build_argument_parser():
     """Build CLI options; windowed mode is the safe default for tiling WMs."""
@@ -2354,19 +2426,14 @@ def build_argument_parser():
 def main(argv=None):
     args = build_argument_parser().parse_args(argv)
 
-    # The start screen is deliberately shown before constructing PixelGame:
-    # no socket connection or server session exists until "Начать игру".
-    name = MainMenu(
-        args.host, args.port, name=args.name,
-        fullscreen=args.fullscreen,
-    ).run()
-    if name is None:
-        return
-
+    # The menu does not open a network session. Selecting "Начать игру"
+    # switches the UI state inside the same window and event loop.
     try:
-        PixelGame(args.host, args.port, name, fullscreen=args.fullscreen).run()
+        run_client(
+            args.host, args.port, name=args.name,
+            fullscreen=args.fullscreen,
+        )
     except OSError as exc:
-        pygame.quit()
         sys.exit(f"Не удалось подключиться к {args.host}:{args.port}: {exc}")
 
 
