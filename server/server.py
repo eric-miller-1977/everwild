@@ -65,7 +65,7 @@ from village_sim import (PROFESSION_NAMES, advance_day_clock,
 PROTOCOL_VERSION = 4
 MAX_LINE = 64 * 1024
 MAX_NAME = 20
-MAX_HALF_W, MAX_HALF_H = 40, 40
+MAX_HALF_W, MAX_HALF_H = 48, 40
 RESPAWN_SECONDS = 5.0
 
 # Тестовый инвентарь творческого режима: количество каждого предмета.

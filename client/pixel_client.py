@@ -36,6 +36,8 @@ from game_support.logic import reach_ring as game_reach_ring
 
 PROTOCOL_VERSION = 4
 TILE_SIZE = 28
+MAX_VIEW_HALF_W = 48
+MAX_VIEW_HALF_H = 40
 
 HUD_FONT_SIZES = (28, 21, 17)
 HUD_PAD = 10
@@ -53,31 +55,16 @@ HUD_LOG_OUTER_MARGIN = 12
 HUD_MIN_RIGHT_W = 220
 HUD_TOP_MARGIN = 10
 HUD_TOP_HEIGHT = 82
-HUD_TOP_GAP = 10
 HUD_WORLD_GAP = 8
 HUD_WORLD_HEIGHT = 82
-HUD_NARROW_MAP_TOP = (
-    HUD_TOP_MARGIN + HUD_TOP_HEIGHT + HUD_WORLD_GAP
-    + HUD_WORLD_HEIGHT + HUD_WORLD_GAP + 88 + HUD_TOP_GAP
-)
-HUD_MAP_TOP = (
-    HUD_TOP_MARGIN + HUD_TOP_HEIGHT + HUD_WORLD_GAP
-    + HUD_WORLD_HEIGHT + HUD_TOP_GAP
-)
-HUD_MAP_GAP = 8
+HUD_MAP_TOP = 0
+HUD_MAP_GAP = 0
 HUD_BOTTOM_MARGIN = 10
 HUD_BOTTOM_COMPACT_WIDTH = 760
 HUD_BOTTOM_HEIGHT = 82
-HUD_BOTTOM_COMPACT_HEIGHT = 88
-HUD_COMPACT_VERTICAL_HEIGHT = 562
-HUD_COMPACT_TOP_MARGIN = 6
-HUD_COMPACT_TOP_HEIGHT = 44
-HUD_COMPACT_TOP_GAP = 6
-HUD_COMPACT_MAP_TOP = (
-    HUD_COMPACT_TOP_MARGIN + HUD_COMPACT_TOP_HEIGHT + HUD_COMPACT_TOP_GAP
-)
-HUD_COMPACT_MAP_GAP = 6
-HUD_COMPACT_BOTTOM_MARGIN = 6
+HUD_BOTTOM_COMPACT_HEIGHT = 82
+HUD_CONTROLS_GAP = 8
+HUD_CONTROLS_HEIGHT = 82
 
 # The server enforces a 120 ms movement cooldown; a slightly longer client
 # repeat interval avoids sending commands that are guaranteed to be rejected.
@@ -222,101 +209,70 @@ def hud_log_panel_width(screen_width, lines, font):
 
 
 def hud_vertical_metrics(height, width=None):
-    """Return the reserved top/map/footer geometry for this window size."""
-    width = 1280 if width is None else max(1, int(width))
-    if height < 100:
-        return 12, HUD_MAP_GAP, HUD_BOTTOM_MARGIN, True
-    if height < HUD_COMPACT_VERTICAL_HEIGHT:
-        return (
-            HUD_COMPACT_MAP_TOP, HUD_COMPACT_MAP_GAP,
-            HUD_COMPACT_BOTTOM_MARGIN, True,
-        )
-    map_top = (
-        HUD_MAP_TOP if width >= HUD_BOTTOM_COMPACT_WIDTH
-        else HUD_NARROW_MAP_TOP
-    )
-    return map_top, HUD_MAP_GAP, HUD_BOTTOM_MARGIN, False
+    """The map uses the complete window; HUD panels no longer reserve map bands."""
+    return 0, 0, HUD_BOTTOM_MARGIN, False
 
 
 def hud_stack_layout(title_ls, small_ls, tiny_ls, width, *,
                      ping_w=0, log_lines=HUD_LOG_LINES, max_height=None,
                      compact_vertical=False):
-    """Reserve a bottom-left journal panel; the task panel now lives at the top."""
-    if compact_vertical:
-        log_lines = 0
-    requested_lines = max(0, int(log_lines))
-    fallback = None
-    for count in range(requested_lines, -1, -1):
-        text_h = (
-            count * tiny_ls + (count - 1) * HUD_LINE_GAP
-            if count else 0
-        )
-        panel_h = text_h + 2 * HUD_LOG_PAD if count else 0
-        geo = {
-            "mode": (
-                "tiny" if compact_vertical else
-                "wide" if width >= HUD_BOTTOM_COMPACT_WIDTH else "compact"
-            ),
-            "compact_vertical": compact_vertical,
-            "bottom_h": panel_h,
-            "bottom_w": max(1, int(width) - 2 * HUD_LOG_OUTER_MARGIN),
-            "bottom_x": HUD_LOG_OUTER_MARGIN,
-            "log_lines": count,
-            "log_panel_h": panel_h,
-            "log_stack_h": 0,
-            "total_h": panel_h,
-            "over_budget": max_height is not None and panel_h > max_height,
-        }
-        fallback = ({}, panel_h, geo)
-        if max_height is None or panel_h <= max_height:
-            return fallback
-    return fallback
+    """Return the always-visible lower-left event journal geometry."""
+    count = max(0, int(log_lines))
+    text_h = (
+        count * tiny_ls + (count - 1) * HUD_LINE_GAP
+        if count else 0
+    )
+    panel_h = text_h + 2 * HUD_LOG_PAD if count else 0
+    over_budget = max_height is not None and panel_h > max_height
+    geo = {
+        "mode": "wide" if width >= HUD_BOTTOM_COMPACT_WIDTH else "compact",
+        "compact_vertical": False,
+        "bottom_h": panel_h,
+        "bottom_w": max(1, int(width) - 2 * HUD_LOG_OUTER_MARGIN),
+        "bottom_x": HUD_LOG_OUTER_MARGIN,
+        "log_lines": count,
+        "log_panel_h": panel_h,
+        "log_stack_h": 0,
+        "total_h": panel_h,
+        "over_budget": over_budget,
+    }
+    return {}, panel_h, geo
 
 
 def hud_panel_layout(width, height, journal_height=0):
-    """Return stable corner anchors for the player, world, quest and journal panels."""
+    """Return two stacked HUD columns and the lower-left event journal."""
     width = max(1, int(width))
     height = max(1, int(height))
-    if height < HUD_COMPACT_VERTICAL_HEIGHT:
-        return {
-            "mode": "tiny",
-            "player": (
-                12, HUD_COMPACT_TOP_MARGIN,
-                max(1, width - 24), HUD_COMPACT_TOP_HEIGHT,
-            ),
-            "world": None,
-            "quest": None,
-            "journal": None,
-            "map_top": HUD_COMPACT_MAP_TOP,
-        }
-
-    journal_width = min(max(1, width - 24), HUD_LOG_MAX_WIDTH)
     journal = (
         HUD_LOG_OUTER_MARGIN,
         height - HUD_BOTTOM_MARGIN - max(0, int(journal_height)),
-        journal_width,
+        min(max(1, width - 24), HUD_LOG_MAX_WIDTH),
         max(0, int(journal_height)),
     ) if journal_height else None
 
     if width >= HUD_BOTTOM_COMPACT_WIDTH:
-        card_width = min(440, max(280, (width - 36) // 2))
-        quest_width = min(640, max(360, (width - 36) // 2))
+        left_width = min(440, max(280, (width - 36) // 2))
+        right_width = min(620, max(280, (width - 36) // 2))
+        right_x = width - 12 - right_width
         return {
             "mode": "wide",
-            "player": (12, HUD_TOP_MARGIN, card_width, HUD_TOP_HEIGHT),
+            "player": (12, HUD_TOP_MARGIN, left_width, HUD_TOP_HEIGHT),
             "world": (
                 12, HUD_TOP_MARGIN + HUD_TOP_HEIGHT + HUD_WORLD_GAP,
-                card_width, HUD_WORLD_HEIGHT,
+                left_width, HUD_WORLD_HEIGHT,
             ),
-            "quest": (
-                width - 12 - quest_width, HUD_TOP_MARGIN,
-                quest_width, HUD_BOTTOM_HEIGHT,
+            "quest": (right_x, HUD_TOP_MARGIN, right_width, HUD_BOTTOM_HEIGHT),
+            "controls": (
+                right_x, HUD_TOP_MARGIN + HUD_BOTTOM_HEIGHT + HUD_CONTROLS_GAP,
+                right_width, HUD_CONTROLS_HEIGHT,
             ),
             "journal": journal,
-            "map_top": HUD_MAP_TOP,
+            "map_top": 0,
         }
 
     card_width = max(1, width - 24)
+    quest_y = HUD_TOP_MARGIN + HUD_TOP_HEIGHT + HUD_WORLD_GAP + HUD_WORLD_HEIGHT + HUD_WORLD_GAP
+    controls_y = quest_y + HUD_BOTTOM_COMPACT_HEIGHT + HUD_CONTROLS_GAP
     return {
         "mode": "compact",
         "player": (12, HUD_TOP_MARGIN, card_width, HUD_TOP_HEIGHT),
@@ -324,14 +280,12 @@ def hud_panel_layout(width, height, journal_height=0):
             12, HUD_TOP_MARGIN + HUD_TOP_HEIGHT + HUD_WORLD_GAP,
             card_width, HUD_WORLD_HEIGHT,
         ),
-        "quest": (
-            12,
-            HUD_TOP_MARGIN + HUD_TOP_HEIGHT + HUD_WORLD_GAP
-            + HUD_WORLD_HEIGHT + HUD_WORLD_GAP,
-            card_width, HUD_BOTTOM_COMPACT_HEIGHT,
+        "quest": (12, quest_y, card_width, HUD_BOTTOM_COMPACT_HEIGHT),
+        "controls": (
+            12, controls_y, card_width, HUD_CONTROLS_HEIGHT,
         ),
         "journal": journal,
-        "map_top": HUD_NARROW_MAP_TOP,
+        "map_top": 0,
     }
 
 
@@ -821,10 +775,10 @@ class PixelGame:
         viewport_h = max(1, getattr(self, "viewport_tiles_h", view_h))
         x0, y0 = int(view.get("x0", 0)), int(view.get("y0", 0))
         map_w, map_h = viewport_w * TILE_SIZE, viewport_h * TILE_SIZE
-        base_offset_x = max(0, (surface.get_width() - map_w) // 2)
-        base_offset_y = hud_vertical_metrics(
-            surface.get_height(), surface.get_width(),
-        )[0]
+        # Center the requested world viewport on the display, allowing it to
+        # extend past every edge so the map remains visible behind the HUD.
+        base_offset_x = (surface.get_width() - map_w) // 2
+        base_offset_y = (surface.get_height() - map_h) // 2
         camera_x, camera_y = self._camera_position(
             player_x, player_y, map_w, map_h,
             world_w=level.get("w"), world_h=level.get("h"),
@@ -1399,14 +1353,7 @@ class PixelGame:
     def draw_hud(self, surface, map_bottom, state):
         h, w = surface.get_height(), surface.get_width()
         _title_ls, _small_ls, tiny_ls = self._hud_line_sizes()
-        map_top, map_gap, bottom_margin, compact_vertical = (
-            hud_vertical_metrics(h, w)
-        )
-        map_budget = h - map_top - map_gap - TILE_SIZE - bottom_margin
-        _bands, journal_h, geo = self._hud_stack_layout(
-            w, max_height=map_budget,
-            compact_vertical=compact_vertical,
-        )
+        _bands, journal_h, geo = self._hud_stack_layout(w)
         panels = hud_panel_layout(w, h, journal_h)
 
         me = state.get("me", {})
@@ -1439,57 +1386,9 @@ class PixelGame:
             quest_text = "Нет активного задания"
         controls, controls2 = pygame_hud_controls()
 
+        # Upper-left: player identity, health and progression.
         player_rect = pygame.Rect(panels["player"])
         self._draw_hud_card(surface, player_rect)
-
-        if panels["mode"] == "tiny":
-            identity_width = max(60, min(260, int(player_rect.width * 0.30)))
-            identity = fit_text(
-                self.small_font,
-                f"{me.get('name', self.name)} · Ур. {level}",
-                identity_width,
-            )
-            surface.blit(
-                self.small_font.render(identity, True, TEXT),
-                (player_rect.x + 10, player_rect.y + 2),
-            )
-            hp_label = self.tiny_font.render(
-                f"HP {hp}/{maxhp}", True, TEXT,
-            )
-            hp_label_rect = hp_label.get_rect(
-                topleft=(player_rect.x + identity_width + 22, player_rect.y + 5),
-            )
-            surface.blit(hp_label, hp_label_rect)
-            hp_bar = pygame.Rect(
-                hp_label_rect.right + 8, player_rect.y + 9,
-                max(20, player_rect.right - 10 - hp_label_rect.right - 8),
-                8,
-            )
-            self._draw_hud_bar(surface, hp_bar, hp, maxhp, (174, 70, 62))
-
-            second_row_y = player_rect.y + 27
-            left_width = max(1, (player_rect.width - 30) // 2)
-            compact_quest = fit_text(
-                self.tiny_font, f"Задание: {quest_text}", left_width,
-            )
-            compact_meta = fit_text(
-                self.tiny_font,
-                f"{day_text} · {gold} зол. · {ping_text}",
-                max(1, player_rect.width - left_width - 30),
-            )
-            surface.blit(
-                self.tiny_font.render(compact_quest, True, TEXT),
-                (player_rect.x + 10, second_row_y),
-            )
-            meta_surface = self.tiny_font.render(compact_meta, True, MUTED)
-            surface.blit(
-                meta_surface,
-                meta_surface.get_rect(
-                    midright=(player_rect.right - 10, second_row_y + 7),
-                ),
-            )
-            return
-
         name = fit_text(
             self.font, me.get("name", self.name),
             max(20, player_rect.width - 132),
@@ -1505,7 +1404,6 @@ class PixelGame:
                 topright=(player_rect.right - 12, player_rect.y + 10),
             ),
         )
-
         hp_label = self.small_font.render(f"HP {hp}/{maxhp}", True, TEXT)
         hp_label_rect = hp_label.get_rect(
             topleft=(player_rect.x + 12, player_rect.y + 38),
@@ -1517,7 +1415,6 @@ class PixelGame:
             10,
         )
         self._draw_hud_bar(surface, hp_bar, hp, maxhp, (174, 70, 62))
-
         xp_label = self.tiny_font.render(
             f"ОПЫТ {xp}/{xp_next}", True, MUTED,
         )
@@ -1532,6 +1429,7 @@ class PixelGame:
         )
         self._draw_hud_bar(surface, xp_bar, xp, xp_next, (179, 145, 76))
 
+        # Second left card: time, gold, location and network latency.
         world_rect = pygame.Rect(panels["world"])
         self._draw_hud_card(surface, world_rect)
         gold_label = self.small_font.render(
@@ -1562,76 +1460,48 @@ class PixelGame:
             ),
         )
 
+        # Upper-right is deliberately two separate cards, matching the left column.
         quest_rect = pygame.Rect(panels["quest"])
         self._draw_hud_card(surface, quest_rect)
-        if panels["mode"] == "wide":
-            split_x = quest_rect.x + int(quest_rect.width * 0.43)
-            pygame.draw.line(
-                surface, (75, 91, 70),
-                (split_x, quest_rect.y + 12),
-                (split_x, quest_rect.bottom - 12), 1,
-            )
-            surface.blit(
-                self.tiny_font.render("ЗАДАНИЕ", True, ACCENT),
-                (quest_rect.x + 14, quest_rect.y + 7),
-            )
-            quest_surface = self.small_font.render(
-                fit_text(
-                    self.small_font, quest_text,
-                    max(20, split_x - quest_rect.x - 28),
-                ), True, TEXT,
-            )
-            surface.blit(
-                quest_surface, (quest_rect.x + 14, quest_rect.y + 31),
-            )
-            controls_x = split_x + 16
-            controls_w = quest_rect.right - controls_x - 14
-            surface.blit(
-                self.tiny_font.render(
-                    fit_text(self.tiny_font, controls, controls_w),
-                    True, MUTED,
-                ),
-                (controls_x, quest_rect.y + 10),
-            )
-            surface.blit(
-                self.tiny_font.render(
-                    fit_text(self.tiny_font, controls2, controls_w),
-                    True, MUTED,
-                ),
-                (controls_x, quest_rect.y + 37),
-            )
-        else:
-            surface.blit(
-                self.tiny_font.render("ЗАДАНИЕ", True, ACCENT),
-                (quest_rect.x + 12, quest_rect.y + 5),
-            )
-            surface.blit(
-                self.small_font.render(
-                    fit_text(self.small_font, quest_text, quest_rect.width - 24),
-                    True, TEXT,
-                ),
-                (quest_rect.x + 12, quest_rect.y + 22),
-            )
-            surface.blit(
-                self.tiny_font.render(
-                    fit_text(self.tiny_font, controls, quest_rect.width - 24),
-                    True, MUTED,
-                ),
-                (quest_rect.x + 12, quest_rect.y + 49),
-            )
-            surface.blit(
-                self.tiny_font.render(
-                    fit_text(self.tiny_font, controls2, quest_rect.width - 24),
-                    True, MUTED,
-                ),
-                (quest_rect.x + 12, quest_rect.y + 67),
-            )
+        surface.blit(
+            self.tiny_font.render("ЗАДАНИЕ", True, ACCENT),
+            (quest_rect.x + 12, quest_rect.y + 7),
+        )
+        quest_surface = self.small_font.render(
+            fit_text(self.small_font, quest_text, quest_rect.width - 24),
+            True, TEXT,
+        )
+        surface.blit(
+            quest_surface, (quest_rect.x + 12, quest_rect.y + 31),
+        )
 
+        controls_rect = pygame.Rect(panels["controls"])
+        self._draw_hud_card(surface, controls_rect)
+        surface.blit(
+            self.tiny_font.render("УПРАВЛЕНИЕ", True, ACCENT),
+            (controls_rect.x + 12, controls_rect.y + 6),
+        )
+        surface.blit(
+            self.tiny_font.render(
+                fit_text(self.tiny_font, controls, controls_rect.width - 24),
+                True, MUTED,
+            ),
+            (controls_rect.x + 12, controls_rect.y + 29),
+        )
+        surface.blit(
+            self.tiny_font.render(
+                fit_text(self.tiny_font, controls2, controls_rect.width - 24),
+                True, MUTED,
+            ),
+            (controls_rect.x + 12, controls_rect.y + 52),
+        )
+
+        # The event journal remains fixed to the lower-left edge, over the map.
         if geo["log_lines"]:
             recent_logs = self.logs[-geo["log_lines"]:]
             log_w = hud_log_panel_width(w, recent_logs, self.tiny_font)
             log_x = HUD_LOG_OUTER_MARGIN
-            log_y = h - bottom_margin - geo["log_panel_h"]
+            log_y = h - HUD_BOTTOM_MARGIN - geo["log_panel_h"]
             log_rect = pygame.Rect(
                 log_x, log_y, log_w, geo["log_panel_h"],
             )
@@ -1662,6 +1532,7 @@ class PixelGame:
                     (log_rect.x + HUD_LOG_PAD,
                      log_rect.y + HUD_LOG_PAD + i * (tiny_ls + HUD_LINE_GAP)),
                 )
+
 
 
     def _direction(self, event):
@@ -2110,34 +1981,26 @@ class PixelGame:
         return self.fullscreen
 
     def resize_viewport(self, width: int, height: int):
-        """Keep the server tile window within the map area reserved above the HUD."""
-        visible_w = max(1, width // TILE_SIZE)
-        map_top, map_gap, bottom_margin, compact_vertical = hud_vertical_metrics(
-            height, width,
-        )
-        map_budget = height - map_top - map_gap - TILE_SIZE - bottom_margin
-        _bands, _content_h, geo = self._hud_stack_layout(
-            width, max_height=map_budget,
-            compact_vertical=compact_vertical,
-        )
-        render_h = max(
-            1,
-            (
-                height - geo["total_h"] - map_top
-                - map_gap - bottom_margin
-            ) // TILE_SIZE,
-        )
-        # The centered camera requests a symmetric odd number of rows.
-        render_h = min(81, render_h)
-        render_h -= (render_h + 1) % 2
-        server_visible_h = max(11, render_h)
-        half_w = max(5, min(40, (visible_w - 1) // 2))
-        half_h = max(5, min(40, (server_visible_h - 1) // 2))
+        """Request an odd tile viewport large enough to cover the full display."""
+        def covering_tiles(pixels, max_half):
+            max_tiles = max_half * 2 + 1
+            count = min(
+                max_tiles,
+                max(11, math.ceil(max(1, pixels) / TILE_SIZE)),
+            )
+            if count % 2 == 0:
+                count = count + 1 if count < max_tiles else count - 1
+            return count
 
-        # Keep the requested viewport stable when server data clips at level edges.
-        self.viewport_tiles_w = half_w * 2 + 1
-        self.viewport_tiles_h = min(half_h * 2 + 1, render_h)
+        visible_w = covering_tiles(width, MAX_VIEW_HALF_W)
+        visible_h = covering_tiles(height, MAX_VIEW_HALF_H)
+        half_w = (visible_w - 1) // 2
+        half_h = (visible_h - 1) // 2
+
+        self.viewport_tiles_w = visible_w
+        self.viewport_tiles_h = visible_h
         self.net.send(t="resize", half_w=half_w, half_h=half_h)
+
 
     def _set_display_mode(self, window_size=None):
         """Create the display in fullscreen by default, preserving windowed mode on request."""
