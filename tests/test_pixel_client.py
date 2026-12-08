@@ -3063,3 +3063,134 @@ def test_quest_side_panel_height_follows_wrapped_description():
 
     assert 150 <= short_rect.height < 380
     assert short_rect.height < long_rect.height <= 380
+
+
+def test_game_runtime_reuses_the_menu_display_surface(monkeypatch):
+    class FakeScreen:
+        def get_size(self):
+            return (960, 540)
+
+    class FakeFont:
+        def set_bold(self, _value):
+            pass
+
+    screen = FakeScreen()
+    viewport_sizes = []
+    game = object.__new__(PixelGame)
+    game.fullscreen = False
+    game.window_size = (1280, 820)
+    game._setup_audio = lambda: None
+    game.resize_viewport = lambda width, height: viewport_sizes.append(
+        (width, height),
+    )
+
+    monkeypatch.setattr(pygame.display, "get_surface", lambda: screen)
+
+    def forbidden_set_mode(*_args, **_kwargs):
+        raise AssertionError("game startup must reuse the menu display")
+
+    monkeypatch.setattr(pygame.display, "set_mode", forbidden_set_mode)
+    monkeypatch.setattr(pygame.display, "set_caption", lambda *_args: None)
+    monkeypatch.setattr(pygame.font, "Font", lambda *_args: FakeFont())
+    monkeypatch.setattr(pygame.mouse, "set_visible", lambda *_args: None)
+    monkeypatch.setattr(pygame.event, "set_blocked", lambda *_args: None)
+
+    game.initialize_runtime(screen)
+
+    assert game.screen is screen
+    assert game.window_size == (960, 540)
+    assert game._last_display_size == (960, 540)
+    assert viewport_sizes == [(960, 540)]
+
+
+def test_main_menu_to_game_transition_uses_one_display(monkeypatch):
+    import pixel_client
+
+    class FakeScreen:
+        def get_size(self):
+            return (1280, 820)
+
+    screen = FakeScreen()
+    set_mode_calls = []
+    event_batches = [
+        [SimpleNamespace(
+            type=pygame.KEYDOWN, key=pygame.K_RETURN, unicode="", mod=0,
+        )],
+        [SimpleNamespace(type=pygame.QUIT)],
+    ]
+    closed_networks = []
+    created_games = []
+
+    def set_mode(size, flags):
+        set_mode_calls.append((size, flags))
+        return screen
+
+    monkeypatch.setattr(pixel_client.pygame, "init", lambda: None)
+    monkeypatch.setattr(pixel_client.pygame, "quit", lambda: None)
+    monkeypatch.setattr(
+        pixel_client.pygame.display, "set_mode", set_mode,
+    )
+    monkeypatch.setattr(
+        pixel_client.pygame.display, "set_caption", lambda *_args: None,
+    )
+    monkeypatch.setattr(
+        pixel_client.pygame.display, "flip", lambda: None,
+    )
+    monkeypatch.setattr(
+        pixel_client.pygame.mouse, "set_visible", lambda *_args: None,
+    )
+    monkeypatch.setattr(
+        pixel_client.pygame.key, "start_text_input", lambda: None,
+    )
+    monkeypatch.setattr(
+        pixel_client.pygame.key, "stop_text_input", lambda: None,
+    )
+    monkeypatch.setattr(
+        pixel_client.pygame.font, "Font", lambda *_args: object(),
+    )
+    monkeypatch.setattr(
+        pixel_client.pygame.event, "get",
+        lambda: event_batches.pop(0),
+    )
+
+    class FakeClock:
+        def tick(self, _fps):
+            pass
+
+    monkeypatch.setattr(
+        pixel_client.pygame.time, "Clock", FakeClock,
+    )
+
+    class FakeGame:
+        def __init__(self, _host, _port, _name, *, fullscreen=False):
+            self.closed = False
+            self.fullscreen = fullscreen
+            self.net = SimpleNamespace(
+                close=lambda: closed_networks.append(True),
+            )
+            created_games.append(self)
+
+        def initialize_runtime(self, existing_screen):
+            self.screen = existing_screen
+
+        def pump(self):
+            pass
+
+        def update_held_movement(self):
+            pass
+
+        def update_auto_attack(self):
+            pass
+
+        def draw(self):
+            pass
+
+    monkeypatch.setattr(pixel_client, "PixelGame", FakeGame)
+
+    pixel_client.main([])
+
+    assert set_mode_calls == [((1280, 820), pygame.RESIZABLE)]
+    assert len(created_games) == 1
+    assert created_games[0].screen is screen
+    assert created_games[0].closed is True
+    assert closed_networks == [True]
