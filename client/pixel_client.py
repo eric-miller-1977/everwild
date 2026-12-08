@@ -350,7 +350,7 @@ class Network:
 
 class PixelGame:
     def __init__(
-        self, host: str, port: int, name: str, *, fullscreen: bool = True,
+        self, host: str, port: int, name: str, *, fullscreen: bool = False,
     ):
         self.name = name
         self.fullscreen = bool(fullscreen)
@@ -2124,7 +2124,7 @@ class MainMenu:
     OPTIONS = ("Начать игру", "Управление", "Выход")
 
     def __init__(self, host: str, port: int, *, name: str | None = None,
-                 fullscreen: bool = True):
+                 fullscreen: bool = False):
         self.host = str(host)
         self.port = int(port)
         self.name = "".join(
@@ -2398,7 +2398,8 @@ class MainMenu:
         pygame.quit()
         return None
 
-def main():
+def build_argument_parser():
+    """Build CLI options; windowed mode is the safe default for tiling WMs."""
     parser = argparse.ArgumentParser(description="Everwild Pygame pixel client")
     parser.add_argument("host", nargs="?", default="127.0.0.1")
     parser.add_argument("port", nargs="?", type=int, default=7777)
@@ -2406,23 +2407,33 @@ def main():
         "--name", default=None,
         help="Заранее заполнить имя в главном меню; можно оставить пустым",
     )
-    parser.add_argument(
-        "--windowed", action="store_true",
-        help="Запустить главное меню и игру в обычном изменяемом окне",
+    display_mode = parser.add_mutually_exclusive_group()
+    display_mode.add_argument(
+        "--windowed", dest="fullscreen", action="store_false",
+        help="Запустить в оконном режиме (режим по умолчанию)",
     )
-    args = parser.parse_args()
+    display_mode.add_argument(
+        "--fullscreen", dest="fullscreen", action="store_true",
+        help="Запустить главное меню и игру на весь экран",
+    )
+    parser.set_defaults(fullscreen=False)
+    return parser
+
+
+def main(argv=None):
+    args = build_argument_parser().parse_args(argv)
 
     # The start screen is deliberately shown before constructing PixelGame:
     # no socket connection or server session exists until "Начать игру".
     name = MainMenu(
         args.host, args.port, name=args.name,
-        fullscreen=not args.windowed,
+        fullscreen=args.fullscreen,
     ).run()
     if name is None:
         return
 
     try:
-        PixelGame(args.host, args.port, name, fullscreen=not args.windowed).run()
+        PixelGame(args.host, args.port, name, fullscreen=args.fullscreen).run()
     except OSError as exc:
         pygame.quit()
         sys.exit(f"Не удалось подключиться к {args.host}:{args.port}: {exc}")
