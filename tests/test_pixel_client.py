@@ -37,9 +37,9 @@ from pixel_client import (
 )
 from pixel_ui import (
     PixelUI, fit_control_label, inventory_content_layout,
-    inventory_tab_layout,
+    inventory_tab_layout, quest_display_entries,
 )
-import pixel_ui, quest_display_entries
+import pixel_ui
 from keymap import normalize_pygame_event, pygame_hud_controls
 
 
