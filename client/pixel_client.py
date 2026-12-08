@@ -25,7 +25,7 @@ from pixel_assets import draw_chatter_bubble, entity_sprite_key, make_sprite
 from pixel_ui import ITEMS, PixelUI, quest_display_entries
 from keymap import (
     HOTKEYS, MOVE_DIRECTIONS, direction_for_char, normalize_pygame_event,
-    pygame_hud_controls,
+    pygame_control_rows,
 )
 
 # Reuse shared combat geometry for local targeting previews; the server remains authoritative.
@@ -64,8 +64,6 @@ HUD_BOTTOM_MARGIN = 10
 HUD_BOTTOM_COMPACT_WIDTH = 760
 HUD_BOTTOM_HEIGHT = 82
 HUD_BOTTOM_COMPACT_HEIGHT = 82
-HUD_CONTROLS_GAP = 8
-HUD_CONTROLS_HEIGHT = 82
 
 # The server enforces a 120 ms movement cooldown; a slightly longer client
 # repeat interval avoids sending commands that are guaranteed to be rejected.
@@ -269,17 +267,12 @@ def hud_panel_layout(width, height, journal_height=0):
                 left_width, HUD_WORLD_HEIGHT,
             ),
             "quest": (right_x, HUD_TOP_MARGIN, right_width, HUD_BOTTOM_HEIGHT),
-            "controls": (
-                right_x, HUD_TOP_MARGIN + HUD_BOTTOM_HEIGHT + HUD_CONTROLS_GAP,
-                right_width, HUD_CONTROLS_HEIGHT,
-            ),
             "journal": journal,
             "map_top": 0,
         }
 
     card_width = max(1, width - 24)
     quest_y = HUD_TOP_MARGIN + HUD_TOP_HEIGHT + HUD_WORLD_GAP + HUD_WORLD_HEIGHT + HUD_WORLD_GAP
-    controls_y = quest_y + HUD_BOTTOM_COMPACT_HEIGHT + HUD_CONTROLS_GAP
     return {
         "mode": "compact",
         "player": (12, HUD_TOP_MARGIN, card_width, HUD_TOP_HEIGHT),
@@ -288,9 +281,6 @@ def hud_panel_layout(width, height, journal_height=0):
             card_width, HUD_WORLD_HEIGHT,
         ),
         "quest": (12, quest_y, card_width, HUD_BOTTOM_COMPACT_HEIGHT),
-        "controls": (
-            12, controls_y, card_width, HUD_CONTROLS_HEIGHT,
-        ),
         "journal": journal,
         "map_top": 0,
     }
@@ -1396,8 +1386,6 @@ class PixelGame:
             )
             for entry in quest_entries
         ] or ["Нет активного задания"]
-        controls, controls2 = pygame_hud_controls()
-
         # Upper-left: player identity, health and progression.
         player_rect = pygame.Rect(panels["player"])
         self._draw_hud_card(surface, player_rect)
@@ -1492,27 +1480,6 @@ class PixelGame:
                     + line_index * self.small_font.get_linesize(),
                 ),
             )
-
-        controls_rect = pygame.Rect(panels["controls"])
-        self._draw_hud_card(surface, controls_rect)
-        surface.blit(
-            self.tiny_font.render("УПРАВЛЕНИЕ", True, ACCENT),
-            (controls_rect.x + 12, controls_rect.y + 6),
-        )
-        surface.blit(
-            self.tiny_font.render(
-                fit_text(self.tiny_font, controls, controls_rect.width - 24),
-                True, MUTED,
-            ),
-            (controls_rect.x + 12, controls_rect.y + 29),
-        )
-        surface.blit(
-            self.tiny_font.render(
-                fit_text(self.tiny_font, controls2, controls_rect.width - 24),
-                True, MUTED,
-            ),
-            (controls_rect.x + 12, controls_rect.y + 52),
-        )
 
         # The event journal remains fixed to the lower-left edge, over the map.
         if geo["log_lines"]:
@@ -1963,11 +1930,11 @@ class PixelGame:
                 self.aim_angle = float(getattr(self, "last_angle", 0.0)) % 360
         elif lower == HOTKEYS["journal"].lower():
             self.ui.open_journal()
-        elif lower == "g":
+        elif lower == HOTKEYS["tool"].lower():
             self.pending_action = "tool"
-        elif lower == "z":
+        elif lower == HOTKEYS["farm"].lower():
             self.pending_action = "farm"
-        elif lower == "n":
+        elif lower == HOTKEYS["fertilize"].lower():
             self.pending_action = "fertilize"
         elif key == pygame.K_TAB:
             self.ui.toggle_side_panel()
@@ -2117,7 +2084,7 @@ def resolve_player_name(value: str | None) -> str:
 class MainMenu:
     """Keyboard-driven start screen shown before any server connection is opened."""
 
-    OPTIONS = ("Начать игру", "Выход")
+    OPTIONS = ("Начать игру", "Управление", "Выход")
 
     def __init__(self, host: str, port: int, *, name: str | None = None,
                  fullscreen: bool = True):
@@ -2129,26 +2096,45 @@ class MainMenu:
         )[:MAX_PLAYER_NAME]
         self.fullscreen = bool(fullscreen)
         self.selected = 0
+        self.page = "menu"
+        self.control_scroll = 0
         self.screen = None
         self.title_font = None
         self.body_font = None
         self.small_font = None
 
     def handle_event(self, event):
-        """Update menu state; return start/exit only for an explicit choice."""
+        """Update the main menu or its non-interactive keyboard reference."""
         if event.type == pygame.QUIT:
             return "exit"
         if event.type == pygame.TEXTINPUT:
-            addition = "".join(
-                character for character in event.text
-                if character.isprintable()
-            )
-            self.name = (self.name + addition)[:MAX_PLAYER_NAME]
+            if self.page == "menu":
+                addition = "".join(
+                    character for character in event.text
+                    if character.isprintable()
+                )
+                self.name = (self.name + addition)[:MAX_PLAYER_NAME]
             return None
         if event.type != pygame.KEYDOWN:
             return None
 
         key, _char = normalize_pygame_event(event)
+        if self.page == "controls":
+            if key == pygame.K_ESCAPE or key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                self.page = "menu"
+            elif key in (pygame.K_UP, pygame.K_PAGEUP):
+                self.control_scroll = max(0, self.control_scroll - 1)
+            elif key in (pygame.K_DOWN, pygame.K_PAGEDOWN):
+                self.control_scroll = min(
+                    max(0, len(pygame_control_rows()) - 1),
+                    self.control_scroll + 1,
+                )
+            elif key == pygame.K_HOME:
+                self.control_scroll = 0
+            elif key == pygame.K_END:
+                self.control_scroll = max(0, len(pygame_control_rows()) - 1)
+            return None
+
         if key == pygame.K_ESCAPE:
             return "exit"
         if key == pygame.K_UP:
@@ -2158,16 +2144,20 @@ class MainMenu:
         elif key == pygame.K_BACKSPACE:
             self.name = self.name[:-1]
         elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-            return "start" if self.selected == 0 else "exit"
+            if self.selected == 0:
+                return "start"
+            if self.selected == 1:
+                self.page = "controls"
+                self.control_scroll = 0
+            else:
+                return "exit"
         return None
 
-    def draw(self, surface):
-        """Draw the main menu with proportions that adapt to window dimensions."""
+    def _draw_frame(self, surface):
+        """Draw the shared forest background and parchment panel."""
         width, height = surface.get_size()
         surface.fill((25, 37, 32))
 
-        # Quiet layered forest silhouettes frame the menu without competing
-        # with its text or reducing the usable space in compact windows.
         pygame.draw.rect(surface, (30, 48, 39), (0, int(height * 0.72), width, height))
         for index, x in enumerate(range(-28, width + 50, 92)):
             base_y = height - 8
@@ -2184,7 +2174,7 @@ class MainMenu:
             )
 
         panel_width = max(1, min(640, width - 32))
-        panel_height = max(1, min(520, height - 32))
+        panel_height = max(1, min(580, height - 32))
         panel = pygame.Rect(
             (width - panel_width) // 2,
             (height - panel_height) // 2,
@@ -2196,6 +2186,54 @@ class MainMenu:
         inner = panel.inflate(-12, -12)
         if inner.width > 0 and inner.height > 0:
             pygame.draw.rect(surface, (103, 81, 52), inner, 1, border_radius=12)
+        return panel
+
+    def _draw_controls(self, surface, panel):
+        """Draw a scrollable, server-independent keyboard reference."""
+        title = self.body_font.render("УПРАВЛЕНИЕ", True, (244, 204, 125))
+        surface.blit(title, title.get_rect(center=(panel.centerx, panel.y + 31)))
+
+        rows = pygame_control_rows()
+        row_height = 23
+        list_top = panel.y + 67
+        list_bottom = panel.bottom - 47
+        visible_count = max(1, (list_bottom - list_top) // row_height)
+        max_scroll = max(0, len(rows) - visible_count)
+        self.control_scroll = min(max(0, self.control_scroll), max_scroll)
+
+        key_x = panel.x + 34
+        description_x = panel.x + 142
+        description_width = max(0, panel.right - description_x - 28)
+        for index, (keys, description) in enumerate(
+            rows[self.control_scroll:self.control_scroll + visible_count]
+        ):
+            y = list_top + index * row_height
+            key_text = fit_text(self.body_font, keys, max(0, description_x - key_x - 12))
+            key_surface = self.small_font.render(key_text, True, (241, 190, 91))
+            surface.blit(key_surface, (key_x, y + 1))
+            description_text = fit_text(
+                self.small_font, description, description_width,
+            )
+            description_surface = self.small_font.render(
+                description_text, True, (202, 190, 160),
+            )
+            surface.blit(description_surface, (description_x, y + 3))
+
+        footer = self.small_font.render(
+            "↑/↓: прокрутка · Enter / Esc: назад", True, (174, 165, 140),
+        )
+        surface.blit(
+            footer,
+            footer.get_rect(center=(panel.centerx, panel.bottom - 21)),
+        )
+
+    def draw(self, surface):
+        """Draw the main menu or the keyboard-reference page."""
+        width, height = surface.get_size()
+        panel = self._draw_frame(surface)
+        if self.page == "controls":
+            self._draw_controls(surface, panel)
+            return
 
         center_x = panel.centerx
         title = self.title_font.render("EVERWILD", True, (244, 204, 125))
@@ -2208,12 +2246,12 @@ class MainMenu:
             subtitle.get_rect(center=(center_x, panel.y + int(panel.height * 0.24))),
         )
 
-        label_y = panel.y + int(panel.height * 0.31)
+        label_y = panel.y + int(panel.height * 0.28)
         label = self.body_font.render("Имя персонажа", True, (243, 226, 192))
         surface.blit(label, (panel.x + 42, label_y))
 
         field = pygame.Rect(
-            panel.x + 36, panel.y + int(panel.height * 0.405),
+            panel.x + 36, panel.y + int(panel.height * 0.36),
             max(1, panel.width - 72), 42,
         )
         pygame.draw.rect(surface, (29, 35, 29), field, border_radius=7)
@@ -2235,14 +2273,16 @@ class MainMenu:
         )
         surface.blit(
             hint,
-            hint.get_rect(center=(center_x, panel.y + int(panel.height * 0.555))),
+            hint.get_rect(center=(center_x, panel.y + int(panel.height * 0.50))),
         )
 
         button_width = max(1, min(360, panel.width - 72))
-        button_height = max(34, min(46, panel.height // 8))
+        button_height = max(30, min(44, panel.height // 10))
+        button_gap = max(5, panel.height // 80)
         button_x = center_x - button_width // 2
+        first_button_y = panel.y + int(panel.height * 0.535)
         for index, option in enumerate(self.OPTIONS):
-            button_y = panel.y + int(panel.height * (0.605 + index * 0.13))
+            button_y = first_button_y + index * (button_height + button_gap)
             button = pygame.Rect(button_x, button_y, button_width, button_height)
             selected = index == self.selected
             color = (119, 84, 43) if selected else (77, 65, 48)
@@ -2314,7 +2354,6 @@ class MainMenu:
             return resolve_player_name(self.name)
         pygame.quit()
         return None
-
 
 def main():
     parser = argparse.ArgumentParser(description="Everwild Pygame pixel client")
