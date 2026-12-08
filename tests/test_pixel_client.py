@@ -38,7 +38,8 @@ from pixel_client import (
 from pixel_ui import (
     PixelUI, fit_control_label, inventory_content_layout,
     inventory_tab_layout,
-), quest_display_entries
+)
+import pixel_ui, quest_display_entries
 from keymap import normalize_pygame_event, pygame_hud_controls
 
 
@@ -2568,3 +2569,19 @@ def test_inventory_draws_without_control_or_text_layout_errors(size):
 
     assert ui.modal["kind"] == "inventory"
     assert 0 <= ui.modal["cursor"] < len(ui._inventory_items())
+
+
+
+def test_inventory_description_wrapping_respects_pixel_width_and_line_budget():
+    pygame.font.init()
+    font = pygame.font.Font(None, 20)
+    lines = pixel_ui.wrap_ui_text(
+        font,
+        "Длинное описание предмета должно аккуратно переноситься между строками.",
+        max_width=115,
+        max_lines=2,
+    )
+
+    assert 1 <= len(lines) <= 2
+    assert all(font.size(line)[0] <= 115 for line in lines)
+    assert lines[-1].endswith("…")
