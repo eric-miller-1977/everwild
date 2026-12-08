@@ -2165,7 +2165,7 @@ class MainMenu:
 
     def initialize(self):
         """Create the application's display once and prepare the menu fonts."""
-        flags = 0 if self.fullscreen else pygame.RESIZABLE
+        flags = pygame.FULLSCREEN if self.fullscreen else pygame.RESIZABLE
         self.screen = pygame.display.set_mode(
             (0, 0) if self.fullscreen else (1280, 820), flags,
         )

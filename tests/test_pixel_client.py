@@ -2253,6 +2253,32 @@ def test_main_menu_resize_reuses_the_existing_display_surface(monkeypatch):
     assert menu.screen is resized
 
 
+@pytest.mark.parametrize(
+    ("fullscreen", "expected_size", "expected_flags"),
+    [
+        (False, (1280, 820), pygame.RESIZABLE),
+        (True, (0, 0), pygame.FULLSCREEN),
+    ],
+)
+def test_main_menu_initialization_uses_the_requested_display_mode(
+    monkeypatch, fullscreen, expected_size, expected_flags,
+):
+    pygame.font.init()
+    display = pygame.Surface((1280, 820))
+    calls = []
+    monkeypatch.setattr(
+        pygame.display, "set_mode",
+        lambda size, flags: calls.append((size, flags)) or display,
+    )
+    monkeypatch.setattr(pygame.display, "set_caption", lambda *_args: None)
+    monkeypatch.setattr(pygame.mouse, "set_visible", lambda *_args: None)
+
+    menu = MainMenu("127.0.0.1", 7777, fullscreen=fullscreen)
+
+    assert menu.initialize() is display
+    assert calls == [(expected_size, expected_flags)]
+
+
 def test_pixel_game_initialization_reuses_the_menu_display(monkeypatch):
     pygame.font.init()
     display = pygame.Surface((960, 540))
