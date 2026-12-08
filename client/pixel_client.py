@@ -542,7 +542,6 @@ class PixelGame:
             elif kind == "log":
                 for line in packet.get("lines") or []:
                     self.add_log(line)
-                    self.ui.notify(line)
             elif kind == "pong":
                 self._accept_pong()
             elif kind == "ack":
@@ -563,7 +562,8 @@ class PixelGame:
                         else message
                     )
                     self.add_log(display_message)
-                    self.ui.notify(display_message)
+                    if kind == "error":
+                        self.ui.notify(display_message)
             elif kind == "chat":
                 self.add_log(f'<{packet.get("from", "?")}> {packet.get("text", "")}')
             elif kind == "entity":

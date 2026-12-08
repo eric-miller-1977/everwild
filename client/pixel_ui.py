@@ -145,7 +145,7 @@ class PixelUI:
             if self.modal and self.modal["kind"] == "dialogue":
                 self.close()
             if packet.get("reason") == "finished":
-                self.notify("Разговор завершён.")
+                self.game.add_log("Разговор завершён.")
         elif kind == "entity":
             if self.active_entity:
                 if self.active_entity.get("kind") == "livestock":
