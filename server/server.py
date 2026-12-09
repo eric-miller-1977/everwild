@@ -56,9 +56,9 @@ from husbandry import advance_livestock, livestock_status
 from mechanics import angle_of, bfs_path, bfs_step, entity_at, has_los, hit, in_reach, \
     compute_visible, provoke, walkable
 from skills import spend_skill_point
-from trading import (armor_upgrade_cost, buy_potion, next_quest, quest_action,
+from trading import (buy_potion, next_quest, quest_action,
                      sell_item, sell_meat, sync_quest_progress,
-                     upgrade_armor, upgrade_weapon, weapon_upgrade_cost)
+                     upgrade_weapon, weapon_upgrade_cost)
 from village_sim import (PROFESSION_NAMES, advance_day_clock,
                          advance_village_production, update_villagers)
 
@@ -441,6 +441,7 @@ class GameServer:
             'hp': o.player.hp, 'maxhp': o.player.maxhp,
             'level': o.player.level,
             'weapon': o.player.equipped_weapon,
+            'armor': o.player.equipped_armor,
             'tool': o.player.equipped_tool,
             'facing_angle': round(getattr(o, 'facing_angle', 45.0), 2),
         } for o in self.players_on(lvl)
@@ -499,8 +500,10 @@ class GameServer:
                 'level': p.level, 'xp': p.xp, 'xp_next': xp_to_next(p.level),
                 'skill_points': p.skill_points, 'skills': dict(p.skills),
                 'gold': p.gold, 'kills': p.kills,
-                'weapon_bonus': p.weapon, 'armor_bonus': p.armor,
-                'weapon': p.equipped_weapon, 'tool': p.equipped_tool,
+                'weapon_bonus': p.weapon,
+                'weapon': p.equipped_weapon, 'armor': p.equipped_armor,
+                'armor_defense': (ITEMS.get(p.equipped_armor) or {}).get('defense', 0),
+                'tool': p.equipped_tool,
                 'crop': p.selected_crop, 'water': p.watering_can_uses,
                 'quest': quest,
                 'quests_done': sorted(p.quests_done),
@@ -847,6 +850,9 @@ class GameServer:
         if info['kind'] == 'weapon':
             p.equipped_weapon = item
             s.say(f'Экипировано оружие: {info["name"]}.')
+        elif info['kind'] == 'armor':
+            p.equipped_armor = item
+            s.say(f'Экипирован доспех: {info["name"]} (+{info["defense"]} к защите).')
         elif info['kind'] == 'tool':
             p.equipped_tool = item
             s.say(f'Экипирован инструмент: {info["name"]}.')
@@ -1373,8 +1379,6 @@ class GameServer:
         category = getattr(npc, 'shop_category', None) or 'general'
         if item_id == '__upgrade_weapon__':
             return category == 'weapons'
-        if item_id == '__upgrade_armor__':
-            return category == 'armor'
         info = ITEMS.get(item_id)
         if not isinstance(info, dict) or 'price' not in info:
             return False
@@ -1382,7 +1386,7 @@ class GameServer:
         if category == 'weapons':
             return kind == 'weapon' or item_id in {'arrow', 'bolt', 'stone'}
         if category == 'armor':
-            return False
+            return kind == 'armor'
         if category == 'food':
             return kind == 'consumable'
         if category == 'materials':
@@ -1407,12 +1411,6 @@ class GameServer:
                 'id': '__upgrade_weapon__',
                 'name': 'Улучшить оружие (+1 к урону)',
                 'price': weapon_upgrade_cost(player),
-            })
-        elif category == 'armor':
-            offers.append({
-                'id': '__upgrade_armor__',
-                'name': 'Улучшить доспех (+1 к защите)',
-                'price': armor_upgrade_cost(player),
             })
         return offers
 
@@ -1464,7 +1462,6 @@ class GameServer:
         simple = {
             'buy_potion': buy_potion,
             'upgrade_weapon': upgrade_weapon,
-            'upgrade_armor': upgrade_armor,
             'sell_meat': sell_meat,
         }
         if action in simple:
@@ -1474,7 +1471,6 @@ class GameServer:
                 or category == 'general'
                 or (action == 'buy_potion' and category == 'food')
                 or (action == 'upgrade_weapon' and category == 'weapons')
-                or (action == 'upgrade_armor' and category == 'armor')
             )
             if not allowed:
                 s.say('Этот торговец не предоставляет такую услугу.')
@@ -1492,8 +1488,6 @@ class GameServer:
                 s.say('Этого товара нет в ассортименте этой лавки.')
             elif item_id == '__upgrade_weapon__':
                 s.say(upgrade_weapon(s.view))
-            elif item_id == '__upgrade_armor__':
-                s.say(upgrade_armor(s.view))
             else:
                 tier = min(getattr(npc, 'village', 0), 2)
                 info = ITEMS.get(item_id)
