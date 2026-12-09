@@ -1869,7 +1869,7 @@ class PixelUI:
         )
         self._draw_line(
             surface,
-            f"Золото: {me.get('gold', 0)} · Оружие +{me.get('weapon_bonus', 0)} · Защита +{me.get('armor_defense', 0)}",
+            f"Золото: {me.get('gold', 0)} · Оружие +{me.get('weapon_bonus', 0)} · Доспех +{me.get('armor_defense', 0)}",
             left, top + 38, color=MUTED, max_width=width,
         )
         options = self._trade_options(modal)
