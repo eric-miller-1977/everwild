@@ -775,9 +775,10 @@ class PixelUI:
                 if type(index) is int:
                     self.send("livestock", action="collect", index=index)
         elif kind == "trade":
+            me = self.game.state.get("me", {})
             actions = [
                 action for action, _label
-                in self._trade_options(self.modal)
+                in self._trade_options(self.modal, me.get("weapon_bonus", 0))
             ]
             selected = self._selected(actions)
             if selected:
