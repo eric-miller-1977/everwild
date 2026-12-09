@@ -1361,3 +1361,95 @@ def test_player_state_exposes_equipped_armor_and_defense(game, session):
 
     assert state["me"]["armor"] == "chainmail"
     assert state["me"]["armor_defense"] == 2
+
+
+def test_all_buyable_items_sell_for_no_more_than_their_buy_price():
+    from data import SELL_PRICES
+
+    for item_id, info in server_module.ITEMS.items():
+        if "price" not in info:
+            continue
+        buy_price = info["price"]
+        sell_price = SELL_PRICES.get(
+            item_id, max(1, info.get("price", 2) // 2),
+        )
+        assert sell_price <= buy_price, (
+            f"{item_id}: sells for {sell_price}, buys for {buy_price}"
+        )
+
+    assert SELL_PRICES["wheat"] == 2
+
+
+@pytest.mark.parametrize(
+    ("rank", "expected_cost"),
+    [(0, 40), (1, 70), (2, 100)],
+)
+def test_weapon_upgrade_costs_are_40_70_and_100(session, rank, expected_cost):
+    session.player.weapon = rank
+
+    assert server_module.weapon_upgrade_cost(session.player) == expected_cost
+
+
+def test_weapon_upgrade_stops_at_plus_three_without_spending_gold(session):
+    player = session.player
+    player.inventory.set("gold", 210)
+
+    for expected_rank, expected_cost in ((1, 40), (2, 70), (3, 100)):
+        before = player.gold
+        message = server_module.upgrade_weapon({"player": player})
+
+        assert message == "Оружие улучшено: +1 к урону."
+        assert player.weapon == expected_rank
+        assert player.gold == before - expected_cost
+
+    remaining_gold = player.gold
+    message = server_module.upgrade_weapon({"player": player})
+
+    assert "предел" in message.lower()
+    assert player.weapon == server_module.MAX_WEAPON_UPGRADE
+    assert player.gold == remaining_gold
+
+
+def test_weapon_merchant_hides_upgrade_offer_at_maximum_rank(session):
+    merchant = SimpleNamespace(shop_category="weapons", village=0)
+    player = session.player
+
+    player.weapon = server_module.MAX_WEAPON_UPGRADE - 1
+    offers_before_cap = server_module.GameServer.merchant_offers(merchant, player)
+    upgrade_offer = next(
+        offer for offer in offers_before_cap
+        if offer["id"] == "__upgrade_weapon__"
+    )
+    assert upgrade_offer["price"] == 100
+
+    player.weapon = server_module.MAX_WEAPON_UPGRADE
+    offers_at_cap = server_module.GameServer.merchant_offers(merchant, player)
+    assert all(offer["id"] != "__upgrade_weapon__" for offer in offers_at_cap)
+
+
+def test_early_quest_chain_grants_hatchet_then_pickaxe_before_wheat(game, session):
+    player = session.player
+    assert player.inventory.count("hatchet") == 0
+    assert player.inventory.count("pickaxe") == 0
+
+    # Complete the first quest and receive the tool needed to gather wood.
+    server_module.quest_action(session.view)
+    assert player.quest == "rats"
+    player.quest_progress = server_module.QUESTS["rats"]["target"]
+    server_module.quest_action(session.view)
+    assert player.inventory.count("hatchet") == 1
+
+    # Wood is now the next delivery quest; handing it in grants the pickaxe.
+    server_module.quest_action(session.view)
+    assert player.quest == "wood"
+    player.inventory.add("wood", server_module.QUESTS["wood"]["target"])
+    server_module.quest_action(session.view)
+    assert player.inventory.count("wood") == 0
+    assert player.inventory.count("pickaxe") == 1
+
+    # Wheat follows only after both bootstrap gathering tools were awarded.
+    server_module.quest_action(session.view)
+    assert player.quest == "wheat"
+    assert player.inventory.count("hatchet") == 1
+    assert player.inventory.count("pickaxe") == 1
+    assert player.gold == 55
