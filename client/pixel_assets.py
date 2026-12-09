@@ -1294,7 +1294,25 @@ def make_sprite(kind: str, *, frame: int = 0, variant: int = 0) -> pygame.Surfac
     image = pygame.Surface((16, 16), pygame.SRCALPHA)
     p = lambda color, x, y, w=1, h=1: pygame.draw.rect(image, color, (x, y, w, h))
 
-    if kind in ("player", *NPC_SPRITES.values(), "npc_resident",
+    if kind == "armor_leather":
+        pygame.draw.polygon(image, (133, 78, 48), [(5, 7), (11, 7), (13, 12), (11, 14), (5, 14), (3, 12)])
+        pygame.draw.line(image, (202, 145, 83), (5, 8), (11, 8), 1)
+        pygame.draw.line(image, (83, 48, 34), (8, 8), (8, 13), 1)
+        p((219, 173, 104), 4, 9, 2, 2)
+        p((219, 173, 104), 10, 9, 2, 2)
+    elif kind == "armor_chain":
+        pygame.draw.polygon(image, (91, 104, 108), [(5, 7), (11, 7), (13, 12), (11, 14), (5, 14), (3, 12)])
+        for x in (5, 7, 9, 11):
+            for y in (9, 11, 13):
+                image.set_at((x, y), (183, 190, 184))
+        pygame.draw.line(image, (221, 218, 196), (5, 8), (11, 8), 1)
+    elif kind == "armor_plate":
+        pygame.draw.polygon(image, (106, 121, 128), [(5, 7), (11, 7), (13, 12), (11, 14), (5, 14), (3, 12)])
+        pygame.draw.line(image, (218, 220, 207), (5, 8), (11, 8), 1)
+        pygame.draw.line(image, (64, 78, 88), (8, 8), (8, 13), 1)
+        p((166, 181, 184), 4, 9, 2, 2)
+        p((166, 181, 184), 10, 9, 2, 2)
+    elif kind in ("player", *NPC_SPRITES.values(), "npc_resident",
                 "npc_farmer", "npc_herder", "npc_trader", "npc_guard",
                 "entity_b", "entity_g", "entity_G", "entity_A",
                 "entity_I", "entity_U", "entity_H"):
