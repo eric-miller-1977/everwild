@@ -774,6 +774,123 @@ def test_cooldown_acknowledges_without_running_action(game, session, monkeypatch
 
 
 
+def _melee_test_arena(session, *, enemy_position, hp=100, reach=1):
+    level = server_module.entities.Level(
+        "Melee recovery test",
+        [[server_module.config.GRASS for _ in range(12)] for _ in range(12)],
+    )
+    session.view["current"] = level
+    session.player.x, session.player.y = 3, 3
+    enemy = server_module.entities.Entity(
+        enemy_position[0], enemy_position[1], "r", "Гоблин",
+        hp, (1, 2), kind="enemy", reach=reach,
+    )
+    level.entities.append(enemy)
+    return level, enemy
+
+
+def test_melee_hit_locks_movement_until_adjacent_enemy_gets_attack_turn(
+    game, session,
+):
+    level, enemy = _melee_test_arena(session, enemy_position=(4, 3))
+    game.shared["clock"] = 12
+    player_hp = session.player.hp
+
+    game.act_attack(session, {"angle": 0.0})
+
+    assert enemy.hp < enemy.maxhp
+    assert session.move_locked_until_tick == 13
+    assert game.build_state(session)["me"]["move_locked_until_tick"] == 13
+
+    game.act_move(session, {"dx": -1, "dy": 0})
+    assert (session.player.x, session.player.y) == (3, 3)
+
+    game.tick()
+
+    assert game.shared["clock"] == 13
+    assert session.player.hp < player_hp  # The adjacent enemy answered.
+    assert session.move_locked_until_tick == 13
+
+    game.act_move(session, {"dx": -1, "dy": 0})
+    assert (session.player.x, session.player.y) == (2, 3)
+
+
+def test_spear_recovery_covers_enemy_closing_step_and_attack(
+    game, session,
+):
+    _level, enemy = _melee_test_arena(
+        session, enemy_position=(5, 3), reach=1,
+    )
+    session.player.equipped_weapon = "spear"
+    game.shared["clock"] = 20
+    player_hp = session.player.hp
+
+    game.act_attack(session, {"angle": 0.0})
+
+    assert enemy.hp < enemy.maxhp
+    assert session.move_locked_until_tick == 22
+
+    game.tick()
+    assert (enemy.x, enemy.y) == (4, 3)
+    assert session.player.hp == player_hp
+    assert game.shared["clock"] == 21
+    game.act_move(session, {"dx": -1, "dy": 0})
+    assert (session.player.x, session.player.y) == (3, 3)
+
+    game.tick()
+    assert session.player.hp < player_hp
+    assert game.shared["clock"] == 22
+    game.act_move(session, {"dx": -1, "dy": 0})
+    assert (session.player.x, session.player.y) == (2, 3)
+
+
+@pytest.mark.parametrize(
+    ("weapon_id", "ammo_id", "weapon_range"),
+    [("bow", "arrow", 5), ("crossbow", "bolt", 6),
+     ("stone_weapon", "stone", 4)],
+)
+def test_ranged_attack_does_not_lock_movement(
+    game, session, weapon_id, ammo_id, weapon_range,
+):
+    _level, enemy = _melee_test_arena(
+        session, enemy_position=(3 + weapon_range, 3),
+    )
+    session.player.equipped_weapon = weapon_id
+    session.player.inventory.add(ammo_id, 1)
+
+    game.act_attack(session, {"angle": 0.0})
+
+    assert enemy.hp < enemy.maxhp
+    assert session.move_locked_until_tick == 0
+    game.act_move(session, {"dx": 0, "dy": 1})
+    assert (session.player.x, session.player.y) == (3, 4)
+
+
+def test_lethal_melee_hit_does_not_apply_movement_recovery(game, session):
+    _level, enemy = _melee_test_arena(
+        session, enemy_position=(4, 3), hp=1,
+    )
+
+    game.act_attack(session, {"angle": 0.0})
+
+    assert enemy not in session.level.entities
+    assert session.move_locked_until_tick == 0
+
+
+def test_successful_hammer_stun_does_not_apply_melee_recovery(
+    game, session, monkeypatch,
+):
+    _level, enemy = _melee_test_arena(session, enemy_position=(4, 3))
+    session.player.equipped_weapon = "hammer"
+    monkeypatch.setattr(server_module.RNG, "random", lambda: 0.0)
+
+    game.act_attack(session, {"angle": 0.0})
+
+    assert enemy.hp < enemy.maxhp
+    assert enemy.stunned == 1
+    assert session.move_locked_until_tick == 0
+
+
 def test_resize_updates_session_viewport_and_clamps_values(game, session):
     game.handle(session, {"t": "resize", "half_w": 500, "half_h": -10})
 
