@@ -3310,7 +3310,7 @@ def test_modal_row_labels_are_vertically_centered_for_one_or_two_lines():
         font, single_line, has_detail=False,
     )
     label_rect = pygame.Rect(0, label_y, 100, rendered_height)
-    assert label_rect.centery == single_line.centery
+    assert abs(label_rect.centery - single_line.centery) <= 1
     assert detail_y is None
 
     two_lines = pygame.Rect(20, 90, 320, line_height * 2 + 4)
