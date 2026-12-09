@@ -162,18 +162,34 @@ def test_sell_last_equipped_weapon_unequips_it(state, player):
 
 def test_delivery_quest_consumes_items_and_grants_rewards(state, player):
     player.quests_done.add("rats")
-    player.inventory.add("wheat", 6)
+
+    # The lumber delivery now comes before wheat and guarantees the pickaxe.
+    assert "Принеси Старейшине 8 древесины" in quest_action(state)
+    assert player.quest == "wood"
+    player.inventory.add("wood", 8)
+    assert player.quest_progress == 0
+
+    result = quest_action(state)
+    assert result.startswith("Задание выполнено!")
+    assert player.quest is None
+    assert player.quest_progress == 0
+    assert player.inventory.count("wood") == 0
+    assert player.inventory.count("fertilizer") == 3
+    assert player.inventory.count("pickaxe") == 1
+    assert player.gold == 125
+    assert "wood" in player.quests_done
 
     assert "Принеси Старейшине 6 пшеницы" in quest_action(state)
     assert player.quest == "wheat"
-    assert player.quest_progress == 6
+    player.inventory.add("wheat", 6)
+    assert player.quest_progress == 0
 
     result = quest_action(state)
     assert result.startswith("Задание выполнено!")
     assert player.quest is None
     assert player.quest_progress == 0
     assert player.inventory.count("wheat") == 0
-    assert player.gold == 120
+    assert player.gold == 145
     assert player.inventory.count("carrot_seed") == 3
     assert player.inventory.count("potato_seed") == 3
     assert "wheat" in player.quests_done
@@ -181,14 +197,14 @@ def test_delivery_quest_consumes_items_and_grants_rewards(state, player):
 
 def test_incomplete_delivery_quest_can_be_cancelled_without_rewards(state, player):
     player.quests_done.add("rats")
-    player.inventory.add("wheat", 2)
+    player.inventory.add("wood", 2)
     quest_action(state)
     before_gold = player.gold
     assert quest_action(state) == "Задание отменено."
     assert player.quest is None
-    assert player.inventory.count("wheat") == 2
+    assert player.inventory.count("wood") == 2
     assert player.gold == before_gold
-    assert "wheat" not in player.quests_done
+    assert "wood" not in player.quests_done
 
 
 def test_xp_threshold_and_multiple_levelups(state, player):
