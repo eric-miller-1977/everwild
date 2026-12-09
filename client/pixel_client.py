@@ -1818,9 +1818,23 @@ class PixelGame:
         last_key = next(reversed(self.held_move_keys))
         return self.held_move_keys[last_key]
 
+    def _movement_recovery_active(self):
+        """Read the server's tick-based melee recovery from the latest state."""
+        state = getattr(self, "state", None) or {}
+        me = state.get("me") or {}
+        try:
+            current_tick = int(state.get("tick", 0))
+            locked_until = int(me.get("move_locked_until_tick", 0))
+        except (TypeError, ValueError, OverflowError):
+            return False
+        return current_tick < locked_until
+
     def _send_move(self, direction):
+        if self._movement_recovery_active():
+            return False
         dx, dy = direction
         self.net.send(t="move", dx=dx, dy=dy)
+        return True
 
     def _start_held_movement(self, key, direction):
         """Move immediately, then repeat while this physical key stays down."""
@@ -1857,6 +1871,10 @@ class PixelGame:
         if (self.ui.modal or self.chat is not None or self.aim_angle is not None
                 or self.pending_action is not None or self.closed):
             self.clear_held_movement()
+            return
+        # Keep held keys during recovery, but do not send movement commands.
+        # The authoritative state unlocks them after the NPC response tick.
+        if self._movement_recovery_active():
             return
         direction = self._held_move_direction()
         if direction is None:
