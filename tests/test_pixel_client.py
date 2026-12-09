@@ -40,6 +40,7 @@ from pixel_ui import (
     PixelUI, centered_control_label, dialogue_panel_height,
     fit_control_label, inventory_content_layout, inventory_row_layout,
     inventory_tab_layout, quest_display_entries,
+    centered_row_text_positions,
 )
 import pixel_ui
 from keymap import normalize_pygame_event, pygame_control_rows
@@ -3295,6 +3296,32 @@ def test_inventory_control_and_row_labels_are_centered_in_their_cards():
     block_top = layout["name_pos"][1]
     block_bottom = layout["meta_pos"][1] + meta_font.get_linesize()
     assert abs((block_top + block_bottom) // 2 - rect.centery) <= 2
+
+
+
+def test_modal_row_labels_are_vertically_centered_for_one_or_two_lines():
+    pygame.font.init()
+    font = pygame.font.Font(None, 22)
+    line_height = font.get_linesize()
+    rendered_height = font.get_height()
+
+    single_line = pygame.Rect(20, 40, 320, 34)
+    label_y, detail_y = centered_row_text_positions(
+        font, single_line, has_detail=False,
+    )
+    label_rect = pygame.Rect(0, label_y, 100, rendered_height)
+    assert abs(label_rect.centery - single_line.centery) <= 1
+    assert detail_y is None
+
+    two_lines = pygame.Rect(20, 90, 320, line_height * 2 + 4)
+    label_y, detail_y = centered_row_text_positions(
+        font, two_lines, has_detail=True,
+    )
+    first_line = pygame.Rect(0, label_y, 100, rendered_height)
+    second_line = pygame.Rect(0, detail_y, 100, rendered_height)
+    assert detail_y - label_y == line_height
+    assert abs((first_line.top + second_line.bottom) // 2 - two_lines.centery) <= 1
+
 
 
 def test_dialogue_panel_height_tracks_content_and_caps_long_choice_lists():
