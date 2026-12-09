@@ -9,8 +9,8 @@ from config import (
 from entities import Level, spawn
 
 
+# This order is clockwise; _rotation_steps uses it to rotate regions.
 REGION_SIDES = ("north", "east", "south", "west")
-REGION_IDS = ("frostlands", "desert", "swamp", "quarry")
 OPPOSITE_SIDE = {
     "north": "south",
     "east": "west",
@@ -53,6 +53,9 @@ REGIONS = {
         "home_entry": (1, WORLD_H // 2),
     },
 }
+
+# Derive this from the registry so every region participates in world layout.
+REGION_IDS = tuple(REGIONS)
 
 
 def _rotation_steps(region_id, home_side):

@@ -18,7 +18,6 @@ from worldgen import build_village, generate_world  # noqa: E402
 from regions import (  # noqa: E402
     OPPOSITE_SIDE, REGION_IDS, REGION_SIDES, REGIONS, generate_region,
     heartlands_entry_for_side, region_entry_for_home_side,
-    region_gate_for_home_side,
 )
 
 
@@ -108,14 +107,14 @@ def test_region_return_gate_rotates_to_face_the_home_region(home_side):
     finally:
         RNG.setstate(previous_rng_state)
 
-    center = WORLD_W // 2
-    gate_positions = {
-        "north": (center, 0),
-        "east": (WORLD_W - 1, center),
-        "south": (center, WORLD_H - 1),
-        "west": (0, center),
+    # Explicit coordinates keep this check independent of the rotation helper.
+    expected_gates = {
+        "north": (WORLD_W // 2, 0),
+        "east": (WORLD_W - 1, WORLD_H // 2),
+        "south": (WORLD_W // 2 - 1, WORLD_H - 1),
+        "west": (0, WORLD_H // 2 - 1),
     }
-    gate = region_gate_for_home_side("quarry", home_side)
+    gate = expected_gates[home_side]
     expected_world_entry = heartlands_entry_for_side(
         OPPOSITE_SIDE[home_side],
     )

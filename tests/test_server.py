@@ -1212,10 +1212,10 @@ def test_four_randomized_border_gates_connect_regions_and_return_home(game, sess
     center = server_module.config.WORLD_W // 2
     middle = server_module.config.WORLD_H // 2
     cases = {
-        "north": ((center, 1), (0, -1), (0, 1)),
-        "east": ((server_module.config.WORLD_W - 2, middle), (1, 0), (-1, 0)),
-        "south": ((center, server_module.config.WORLD_H - 2), (0, 1), (0, -1)),
-        "west": ((1, middle), (-1, 0), (1, 0)),
+        "north": ((center, 1), (0, -1)),
+        "east": ((server_module.config.WORLD_W - 2, middle), (1, 0)),
+        "south": ((center, server_module.config.WORLD_H - 2), (0, 1)),
+        "west": ((1, middle), (-1, 0)),
     }
     side_steps = {
         "north": (0, -1),
@@ -1228,7 +1228,7 @@ def test_four_randomized_border_gates_connect_regions_and_return_home(game, sess
     assert set(game.region_layout.values()) == set(server_module.REGIONS)
 
     for world_side, region_id in game.region_layout.items():
-        home_start, outward, inward = cases[world_side]
+        home_start, outward = cases[world_side]
         region_entry = game.world.exits[
             {
                 "north": (center, 0),
