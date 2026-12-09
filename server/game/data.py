@@ -252,7 +252,7 @@ SELL_PRICES = {
     'pickaxe': 25, 'hatchet': 18, 'shovel': 13, 'rake': 10,
     'arrow': 1, 'bolt': 1, 'stone': 1,
     'iron_ore': 8, 'wood': 3, 'board': 5, 'soil': 1,
-    'wheat_seed': 1, 'wheat': 4,
+    'wheat_seed': 1, 'wheat': 2,
     'carrot_seed': 2, 'potato_seed': 2,
     'carrot': 3, 'potato': 3, 'fertilizer': 3,
     'watering_can': 17, 'bread': 5, 'vegetable_stew': 8,
@@ -271,6 +271,8 @@ KIND_NAMES = {
     'tool': 'Инструменты',
     'material': 'Материалы',
 }
+
+MAX_WEAPON_UPGRADE = 3
 
 XP_BASE = 20
 XP_STEP = 10
@@ -395,13 +397,13 @@ TYPES = {
 #   chest   — открыть target сундуков после взятия задания.
 QUESTS = {
     'rats': dict(text='Убей 5 крыс', target=5, key='r', reward=20, xp=15,
-                 reward_items={'potion': 2}),
+                 reward_items={'potion': 2, 'hatchet': 1}),
     'wheat': dict(text='Принеси Старейшине 6 пшеницы', kind='deliver',
                   item='wheat', target=6, reward=20, xp=12,
                   reward_items={'carrot_seed': 3, 'potato_seed': 3}),
     'wood': dict(text='Принеси Старейшине 8 древесины', kind='deliver',
                  item='wood', target=8, reward=25, xp=15,
-                 reward_items={'fertilizer': 3}),
+                 reward_items={'fertilizer': 3, 'pickaxe': 1}),
     'wolves': dict(text='Убей 3 волков', target=3, key='w', reward=28,
                    xp=20, reward_items={'potion': 1}),
     'goblins': dict(text='Убей 3 гоблинов', target=3, key='g', reward=35,
@@ -424,7 +426,7 @@ QUESTS = {
     'boss': dict(text='Победи Короля гоблинов в глубине пещер', target=1,
                  key='G', reward=120, xp=100),
 }
-QUEST_ORDER = ['rats', 'wheat', 'wood', 'wolves', 'goblins', 'eggs', 'bread',
+QUEST_ORDER = ['rats', 'wood', 'wheat', 'wolves', 'goblins', 'eggs', 'bread',
                'ore', 'chests', 'bandits', 'goblin_horde', 'boss']
 
 CHEST_LOOT = {
