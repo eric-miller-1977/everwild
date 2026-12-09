@@ -22,6 +22,7 @@ from types import SimpleNamespace
 import pygame
 
 from pixel_assets import draw_chatter_bubble, entity_sprite_key, make_sprite
+from storybook import draw_map as draw_storybook_map
 from pixel_ui import ITEMS, PixelUI, quest_display_entries
 from keymap import (
     HOTKEYS, MOVE_DIRECTIONS, direction_for_char, normalize_pygame_event,
@@ -354,11 +355,12 @@ class Network:
 class PixelGame:
     def __init__(
         self, host: str, port: int, name: str, *, fullscreen: bool = False,
-        isometric: bool = False,
+        isometric: bool = False, storybook: bool = False,
     ):
         self.name = name
         self.fullscreen = bool(fullscreen)
         self.isometric = bool(isometric)
+        self.storybook = bool(storybook)
         self._iso_tile_cache = {}
         self._iso_camera = None
         self.window_size = (1280, 820)
@@ -1123,6 +1125,8 @@ class PixelGame:
         return height
 
     def draw_map(self, surface, state):
+        if getattr(self, "storybook", False):
+            return draw_storybook_map(self, surface, state)
         if getattr(self, "isometric", False):
             return self._draw_map_isometric(surface, state)
         level, cells = self._map_data(state)
@@ -2599,7 +2603,8 @@ class MainMenu:
     OPTIONS = ("Начать игру", "Выход")
 
     def __init__(self, host: str, port: int, *, name: str | None = None,
-                 fullscreen: bool = False, isometric: bool = False):
+                 fullscreen: bool = False, isometric: bool = False,
+                 storybook: bool = False):
         self.host = str(host)
         self.port = int(port)
         self.name = "".join(
@@ -2608,6 +2613,7 @@ class MainMenu:
         )[:MAX_PLAYER_NAME]
         self.fullscreen = bool(fullscreen)
         self.isometric = bool(isometric)
+        self.storybook = bool(storybook)
         self.selected = 0
         self.screen = None
         self.title_font = None
@@ -2786,11 +2792,13 @@ class MainMenu:
 
 
 def run_client(host: str, port: int, *, name: str | None = None,
-               fullscreen: bool = False, isometric: bool = False):
+               fullscreen: bool = False, isometric: bool = False,
+               storybook: bool = False):
     """Run the start menu and game in one window and one shared event loop."""
     pygame.init()
     menu = MainMenu(
         host, port, name=name, fullscreen=fullscreen, isometric=isometric,
+        storybook=storybook,
     )
     game = None
     running = True
@@ -2812,6 +2820,8 @@ def run_client(host: str, port: int, *, name: str | None = None,
                         game_options = {"fullscreen": fullscreen}
                         if isometric:
                             game_options["isometric"] = True
+                        if storybook:
+                            game_options["storybook"] = True
                         game = PixelGame(
                             host, port, resolve_player_name(menu.name),
                             **game_options,
@@ -2866,9 +2876,14 @@ def build_argument_parser():
         "--name", default=None,
         help="Заранее заполнить имя в главном меню; можно оставить пустым",
     )
-    parser.add_argument(
+    projection = parser.add_mutually_exclusive_group()
+    projection.add_argument(
         "--isometric", action="store_true",
         help="Включить экспериментальную изометрическую проекцию карты",
+    )
+    projection.add_argument(
+        "--storybook", action="store_true",
+        help="Включить экспериментальный рисованный стиль мира",
     )
     display_mode = parser.add_mutually_exclusive_group()
     display_mode.add_argument(
@@ -2892,6 +2907,7 @@ def main(argv=None):
         run_client(
             args.host, args.port, name=args.name,
             fullscreen=args.fullscreen, isometric=args.isometric,
+            storybook=args.storybook,
         )
     except OSError as exc:
         sys.exit(f"Не удалось подключиться к {args.host}:{args.port}: {exc}")
