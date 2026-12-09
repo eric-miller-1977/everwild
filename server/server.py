@@ -45,7 +45,7 @@ from logic import (MODE_EXPLORE, _advance_crops, _ambient_step, threats_near,
                    open_chest, player_attack, use_item, use_tool,
                    PATROL_CHANCE)
 import husbandry
-from regions import REGIONS, generate_region
+from regions import OPPOSITE_SIDE, REGIONS, generate_region
 import dialogue_engine
 from ai.controller import decide_npc_action, perceive_target
 from ai.performance import (
@@ -184,6 +184,10 @@ class GameServer:
         self.ghost = ghost
         self.shared['log'] = []
         self.world = self.shared['world']
+        self.region_layout = dict(getattr(self.world, 'region_layout', {}))
+        self.region_sides = {
+            region_id: side for side, region_id in self.region_layout.items()
+        }
         self.regions = {'heartlands': self.world}
         self.start_region_id = config.START_REGION if start_region is None else start_region
         if self.start_region_id == 'heartlands':
@@ -207,7 +211,15 @@ class GameServer:
     def get_region(self, region_id):
         """Return a cached region, generating it only on first visit."""
         if region_id not in self.regions:
-            self.regions[region_id] = generate_region(region_id)
+            world_side = self.region_sides.get(region_id)
+            home_side = (
+                OPPOSITE_SIDE[world_side]
+                if world_side is not None
+                else REGIONS[region_id]["home_side"]
+            )
+            self.regions[region_id] = generate_region(
+                region_id, home_side=home_side,
+            )
         return self.regions[region_id]
 
     def _use_region_exit(self, s, position):

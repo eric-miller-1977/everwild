@@ -1208,16 +1208,36 @@ def test_build_command_places_station_and_includes_it_in_state_packet(game, sess
 
 
 
-def test_three_border_gates_connect_remaining_regions_and_return_home(game, session):
-    cases = (
-        # home position, direction into the gate, region, region entry,
-        # direction back, and the matching home-world return point.
-        ((120, 1), (0, -1), "frostlands", (120, 238), (0, 1), (120, 1)),
-        ((238, 120), (1, 0), "desert", (1, 120), (-1, 0), (238, 120)),
-        ((120, 238), (0, 1), "swamp", (120, 1), (0, -1), (120, 238)),
-    )
+def test_four_randomized_border_gates_connect_regions_and_return_home(game, session):
+    center = server_module.config.WORLD_W // 2
+    middle = server_module.config.WORLD_H // 2
+    cases = {
+        "north": ((center, 1), (0, -1)),
+        "east": ((server_module.config.WORLD_W - 2, middle), (1, 0)),
+        "south": ((center, server_module.config.WORLD_H - 2), (0, 1)),
+        "west": ((1, middle), (-1, 0)),
+    }
+    side_steps = {
+        "north": (0, -1),
+        "east": (1, 0),
+        "south": (0, 1),
+        "west": (-1, 0),
+    }
 
-    for home_start, outward, region_id, region_entry, inward, home_return in cases:
+    assert set(game.region_layout) == set(cases)
+    assert set(game.region_layout.values()) == set(server_module.REGIONS)
+
+    for world_side, region_id in game.region_layout.items():
+        home_start, outward = cases[world_side]
+        region_entry = game.world.exits[
+            {
+                "north": (center, 0),
+                "east": (server_module.config.WORLD_W - 1, middle),
+                "south": (center, server_module.config.WORLD_H - 1),
+                "west": (0, middle),
+            }[world_side]
+        ][1]
+
         session.view["current"] = game.world
         session.player.x, session.player.y = home_start
         game.act_move(session, {"dx": outward[0], "dy": outward[1]})
@@ -1225,10 +1245,12 @@ def test_three_border_gates_connect_remaining_regions_and_return_home(game, sess
         assert session.level.region_id == region_id
         assert (session.player.x, session.player.y) == region_entry
 
-        game.act_move(session, {"dx": inward[0], "dy": inward[1]})
+        home_side = session.level.home_side
+        return_step = side_steps[home_side]
+        game.act_move(session, {"dx": return_step[0], "dy": return_step[1]})
 
         assert session.level is game.world
-        assert (session.player.x, session.player.y) == home_return
+        assert (session.player.x, session.player.y) == home_start
 
 
 def test_region_state_reports_region_identity(game, session):
@@ -1261,16 +1283,25 @@ def test_quarry_mining_improves_with_depth_and_can_find_crystals(
         server_module.RNG, "randint", lambda low, _high: low,
     )
 
-    for x, value, expected_item in (
-        (200, 0.50, "stone"),
-        (150, 0.10, "iron_ore"),
-        (80, 0.05, "crystal"),
+    for distance, value, expected_item in (
+        (38, 0.50, "stone"),
+        (88, 0.10, "iron_ore"),
+        (158, 0.05, "crystal"),
     ):
-        session.player.x = x - 1
-        quarry.grid[120][x] = server_module.config.ROCK
+        if quarry.home_side == "east":
+            x, y, dx, dy = quarry.w - 2 - distance, 120, -1, 0
+        elif quarry.home_side == "west":
+            x, y, dx, dy = 1 + distance, 120, 1, 0
+        elif quarry.home_side == "south":
+            x, y, dx, dy = 120, quarry.h - 2 - distance, 0, -1
+        else:
+            x, y, dx, dy = 120, 1 + distance, 0, 1
+
+        session.player.x, session.player.y = x - dx, y - dy
+        quarry.grid[y][x] = server_module.config.ROCK
         roll[0] = value
         before = session.player.inventory.count(expected_item)
 
-        assert server_module.use_tool(session.view, 1, 0)
-        assert quarry.grid[120][x] == server_module.config.CAVE
+        assert server_module.use_tool(session.view, dx, dy)
+        assert quarry.grid[y][x] == server_module.config.CAVE
         assert session.player.inventory.count(expected_item) == before + 1

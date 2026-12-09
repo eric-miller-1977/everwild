@@ -206,7 +206,14 @@ def use_tool(state, dx, dy):
         # Deeper quarry rock is richer: iron becomes more common and rare
         # crystals appear only beyond the old inner workings.
         if getattr(lvl, 'region_id', None) == 'quarry':
-            depth = max(0, lvl.w - 2 - x)
+            home_side = getattr(lvl, 'home_side', 'east')
+            depth_from_entry = {
+                'east': lvl.w - 2 - x,
+                'west': x - 1,
+                'south': lvl.h - 2 - y,
+                'north': y - 1,
+            }
+            depth = max(0, depth_from_entry[home_side])
             roll = RNG.random()
             if depth >= 120 and roll < 0.12:
                 resource_id, resource_name, amount = 'crystal', 'горный кристалл', 1
