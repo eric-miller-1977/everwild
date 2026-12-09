@@ -3382,6 +3382,7 @@ def test_armor_inventory_action_equips_selected_item():
     ui.open("inventory")
 
     assert ui._inventory_category_for_item("leather_armor") == "armor"
+    assert "armor" in {category for category, _label, _count in ui._inventory_tabs()}
     ui._item_action()
 
     assert actions == [("equip", {"item": "leather_armor"})]
