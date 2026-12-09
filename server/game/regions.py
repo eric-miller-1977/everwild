@@ -9,9 +9,20 @@ from config import (
 from entities import Level, spawn
 
 
+REGION_SIDES = ("north", "east", "south", "west")
+REGION_IDS = ("frostlands", "desert", "swamp", "quarry")
+OPPOSITE_SIDE = {
+    "north": "south",
+    "east": "west",
+    "south": "north",
+    "west": "east",
+}
+
+
 REGIONS = {
     "frostlands": {
         "name": "Северные пустоши",
+        "home_side": "south",
         "ground": SNOW,
         "gate": (WORLD_W // 2, WORLD_H - 1),
         "entry": (WORLD_W // 2, WORLD_H - 2),
@@ -19,6 +30,7 @@ REGIONS = {
     },
     "desert": {
         "name": "Пылающие пески",
+        "home_side": "west",
         "ground": SAND,
         "gate": (0, WORLD_H // 2),
         "entry": (1, WORLD_H // 2),
@@ -26,6 +38,7 @@ REGIONS = {
     },
     "swamp": {
         "name": "Топкие болота",
+        "home_side": "north",
         "ground": MUD,
         "gate": (WORLD_W // 2, 0),
         "entry": (WORLD_W // 2, 1),
@@ -33,12 +46,130 @@ REGIONS = {
     },
     "quarry": {
         "name": "Старые каменоломни",
+        "home_side": "east",
         "ground": CAVE,
         "gate": (WORLD_W - 1, WORLD_H // 2),
         "entry": (WORLD_W - 2, WORLD_H // 2),
         "home_entry": (1, WORLD_H // 2),
     },
 }
+
+
+def _rotation_steps(region_id, home_side):
+    """Clockwise quarter-turns needed to face the home region."""
+    if home_side not in REGION_SIDES:
+        raise ValueError(f"Неизвестная сторона дома: {home_side!r}")
+    default_side = REGIONS[region_id]["home_side"]
+    return (REGION_SIDES.index(home_side)
+            - REGION_SIDES.index(default_side)) % len(REGION_SIDES)
+
+
+def _rotate_position(position, turns, width=WORLD_W, height=WORLD_H):
+    if position is None:
+        return None
+    x, y = position
+    for _ in range(turns):
+        x, y = height - 1 - y, x
+        width, height = height, width
+    return (x, y) if isinstance(position, tuple) else [x, y]
+
+
+def region_entry_for_home_side(region_id, home_side):
+    """Return the inner entry cell after orienting a region toward its home."""
+    cfg = REGIONS[region_id]
+    return _rotate_position(
+        cfg["entry"], _rotation_steps(region_id, home_side),
+    )
+
+
+def _rotate_level(level, turns):
+    """Rotate a generated region and all stored coordinates clockwise."""
+    for _ in range(turns):
+        old_w, old_h = level.w, level.h
+
+        def point(position):
+            x, y = position
+            return old_h - 1 - y, x
+
+        def optional_point(position):
+            if position is None:
+                return None
+            return point(position)
+
+        def rotate_bounds(bounds):
+            if bounds is None:
+                return None
+            x0, y0, x1, y1 = bounds
+            corners = (
+                point((x0, y0)), point((x0, y1)),
+                point((x1, y0)), point((x1, y1)),
+            )
+            xs = [p[0] for p in corners]
+            ys = [p[1] for p in corners]
+            return min(xs), min(ys), max(xs), max(ys)
+
+        level.grid = [list(row) for row in zip(*level.grid[::-1])]
+        if level.biomes is not None:
+            level.biomes = [list(row) for row in zip(*level.biomes[::-1])]
+        level.w, level.h = old_h, old_w
+
+        level.player_start = optional_point(level.player_start)
+        level.cave_pos = optional_point(level.cave_pos)
+        level.up_stair = optional_point(level.up_stair)
+        level.down_stair = optional_point(level.down_stair)
+        level.exits = {
+            point(gate): (target, point(entry))
+            for gate, (target, entry) in level.exits.items()
+        }
+        level.structures = [
+            {**structure, "x": point((structure["x"], structure["y"]))[0],
+             "y": point((structure["x"], structure["y"]))[1]}
+            for structure in level.structures
+        ]
+        level.crops = {point(position): crop
+                       for position, crop in level.crops.items()}
+        level.seen = {point(position) for position in level.seen}
+        level.villages = [
+            (
+                *point((village[0], village[1])),
+                *rotate_bounds(village[2:6]),
+            )
+            for village in level.villages
+        ]
+
+        for entity in level.entities:
+            entity.x, entity.y = point((entity.x, entity.y))
+            for attribute in (
+                "home", "home_pos", "work_pos", "schedule_target",
+                "play_target", "ai_last_seen_position",
+            ):
+                value = getattr(entity, attribute, None)
+                if (isinstance(value, (tuple, list)) and len(value) == 2
+                        and all(isinstance(part, (int, float)) for part in value)):
+                    setattr(entity, attribute, point(value))
+            entity.pen_bounds = rotate_bounds(
+                getattr(entity, "pen_bounds", None),
+            )
+            for attribute in (
+                "patrol_route", "ai_generated_patrol_route", "caravan_path",
+            ):
+                route = getattr(entity, attribute, None)
+                if isinstance(route, (list, tuple)):
+                    setattr(entity, attribute, [point(position) for position in route])
+
+            # Cached paths are cheap to rebuild and may contain grid-specific data.
+            entity.ai_cached_path = None
+            entity.ai_cached_path_goal = None
+            entity.ai_cached_path_from = None
+            entity.ai_cached_path_grid = None
+            identity = str(entity.char) + str(entity.kind)
+            identity_score = sum(
+                (index + 1) * ord(value)
+                for index, value in enumerate(identity)
+            )
+            entity.ai_schedule_seed = (
+                int(entity.x) * 31 + int(entity.y) * 17 + identity_score
+            )
 
 
 def _ellipse(grid, cx, cy, rx, ry, tile):
@@ -281,11 +412,14 @@ def _populate(level, region_id):
             add(char, name=name, profession=job, profession_name=role)
 
 
-def generate_region(region_id):
-    """Generate one persistent 240×240 wilderness region with its own wildlife and exit."""
+def generate_region(region_id, home_side=None):
+    """Generate one wilderness region, orienting its return gate toward home."""
     if region_id not in REGIONS:
         raise ValueError(f"Неизвестный регион: {region_id}")
     cfg = REGIONS[region_id]
+    home_side = cfg["home_side"] if home_side is None else home_side
+    turns = _rotation_steps(region_id, home_side)
+
     grid = _make_terrain(region_id)
     _open_approach(grid, region_id)
     level = Level(cfg["name"], grid, region_id=region_id)
@@ -295,4 +429,8 @@ def generate_region(region_id):
         cfg["gate"]: ("heartlands", cfg["home_entry"]),
     }
     _populate(level, region_id)
+
+    if turns:
+        _rotate_level(level, turns)
+    level.home_side = home_side
     return level

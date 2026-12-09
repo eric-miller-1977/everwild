@@ -4,6 +4,9 @@ from config import (CAVE, DOOR, FIELD, FLOOR, FOREST, GRASS, HOUSE, MOUNTAIN,
                     RNG, ROAD, ROCK, REGION_GATE, STAIRS_DOWN, TREE, WATER, WORLD_H, WORLD_W)
 from entities import Level, spawn
 from mechanics import reachable_from
+from regions import (
+    OPPOSITE_SIDE, REGION_IDS, REGION_SIDES, region_entry_for_home_side,
+)
 
 
 def make_biomes():
@@ -208,6 +211,10 @@ def populate_world(grid, biomes, villages, reach, start, protected=None):
 
 
 def generate_world():
+    region_ids = list(REGION_IDS)
+    RNG.shuffle(region_ids)
+    region_layout = dict(zip(REGION_SIDES, region_ids))
+
     biomes, seeds = make_biomes()
     grid = [[GRASS] * WORLD_W for _ in range(WORLD_H)]
     for y in range(1, WORLD_H - 1):
@@ -320,12 +327,22 @@ def generate_world():
     lvl = Level(name='Мир', grid=grid, is_dungeon=False,
                 biomes=biomes, villages=villages, region_id='heartlands')
     lvl.region_name = 'Родные земли'
-    lvl.exits = {
-        (center, 0): ('frostlands', (center, WORLD_H - 2)),
-        (WORLD_W - 1, side): ('desert', (1, side)),
-        (center, WORLD_H - 1): ('swamp', (center, 1)),
-        (0, side): ('quarry', (WORLD_W - 2, side)),
+    home_gate_positions = {
+        "north": (center, 0),
+        "east": (WORLD_W - 1, side),
+        "south": (center, WORLD_H - 1),
+        "west": (0, side),
     }
+    lvl.exits = {
+        home_gate_positions[world_side]: (
+            region_id,
+            region_entry_for_home_side(
+                region_id, OPPOSITE_SIDE[world_side],
+            ),
+        )
+        for world_side, region_id in region_layout.items()
+    }
+    lvl.region_layout = region_layout
     lvl.entities = entities
     lvl.cave_pos = cave_pos
     lvl.player_start = start

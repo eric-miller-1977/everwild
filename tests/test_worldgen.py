@@ -13,7 +13,10 @@ from config import (  # noqa: E402
 from dungeon import generate_dungeon  # noqa: E402
 from mechanics import compute_visible, reachable_from  # noqa: E402
 from worldgen import build_village, generate_world  # noqa: E402
-from regions import REGIONS, generate_region  # noqa: E402
+from regions import (  # noqa: E402
+    OPPOSITE_SIDE, REGION_IDS, REGION_SIDES, REGIONS, generate_region,
+    region_entry_for_home_side,
+)
 
 
 def test_village_houses_never_overwrite_existing_roads():
@@ -54,6 +57,86 @@ def test_generated_surface_is_square_and_uses_expanded_dimensions():
 
     assert WORLD_W == WORLD_H == 240
     assert (world.w, world.h) == (WORLD_W, WORLD_H)
+
+
+def test_neighbor_regions_are_a_seeded_random_permutation():
+    previous_rng_state = RNG.getstate()
+    try:
+        RNG.seed(20261228)
+        first = generate_world()
+        first_layout = dict(first.region_layout)
+
+        RNG.seed(20261228)
+        repeated = generate_world()
+        repeated_layout = dict(repeated.region_layout)
+
+        RNG.seed(20261229)
+        another = generate_world()
+        another_layout = dict(another.region_layout)
+    finally:
+        RNG.setstate(previous_rng_state)
+
+    assert tuple(first_layout) == REGION_SIDES
+    assert set(first_layout.values()) == set(REGION_IDS)
+    assert len(set(first_layout.values())) == len(REGION_IDS)
+    assert repeated_layout == first_layout
+    assert another_layout != first_layout
+
+    center, middle = WORLD_W // 2, WORLD_H // 2
+    gates = {
+        "north": (center, 0),
+        "east": (WORLD_W - 1, middle),
+        "south": (center, WORLD_H - 1),
+        "west": (0, middle),
+    }
+    for side, region_id in first_layout.items():
+        expected_entry = region_entry_for_home_side(
+            region_id, OPPOSITE_SIDE[side],
+        )
+        assert first.exits[gates[side]] == (region_id, expected_entry)
+
+
+@pytest.mark.parametrize("home_side", REGION_SIDES)
+def test_region_return_gate_rotates_to_face_the_home_region(home_side):
+    previous_rng_state = RNG.getstate()
+    try:
+        RNG.seed(20261250 + REGION_SIDES.index(home_side))
+        region = generate_region("quarry", home_side=home_side)
+    finally:
+        RNG.setstate(previous_rng_state)
+
+    center = WORLD_W // 2
+    gate_positions = {
+        "north": (center, 0),
+        "east": (WORLD_W - 1, center),
+        "south": (center, WORLD_H - 1),
+        "west": (0, center),
+    }
+    entry_positions = {
+        "north": (center, 1),
+        "east": (WORLD_W - 2, center),
+        "south": (center, WORLD_H - 2),
+        "west": (1, center),
+    }
+    home_world_entries = {
+        "north": (center, 1),
+        "east": (WORLD_W - 2, center),
+        "south": (center, WORLD_H - 2),
+        "west": (1, center),
+    }
+
+    gate = gate_positions[home_side]
+    assert region.home_side == home_side
+    assert region.player_start == entry_positions[home_side]
+    assert region.exits == {
+        gate: ("heartlands", home_world_entries[OPPOSITE_SIDE[home_side]]),
+    }
+    assert region.grid[gate[1]][gate[0]] == REGION_GATE
+    assert region.grid[region.player_start[1]][region.player_start[0]] in WALKABLE
+    assert all(
+        region.grid[item["y"]][item["x"]] in WALKABLE
+        for item in region.structures
+    )
 
 
 def test_generated_dungeon_floors_are_square_and_use_expanded_dimensions():
