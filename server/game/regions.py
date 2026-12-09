@@ -82,6 +82,14 @@ def region_entry_for_home_side(region_id, home_side):
     )
 
 
+def region_gate_for_home_side(region_id, home_side):
+    """Return the border gate after rotating the region toward its home."""
+    cfg = REGIONS[region_id]
+    return _rotate_position(
+        cfg["gate"], _rotation_steps(region_id, home_side),
+    )
+
+
 def heartlands_entry_for_side(side):
     """Return the cell just inside the matching border gate in Heartlands."""
     center = WORLD_W // 2
