@@ -990,6 +990,7 @@ class PixelGame:
             animation_key = self._entity_animation_key(other, "player", index)
             frame = self._movement_frame(animation_key, ox, oy)
             surface.blit(self._sprite("player", frame), (px, py))
+            self._draw_armor_overlay(surface, px, py, other.get("armor"))
             self._draw_held_equipment(
                 surface, px, py, other.get("weapon") or other.get("tool"),
                 float(other.get("facing_angle", 45.0)),
@@ -999,6 +1000,7 @@ class PixelGame:
             px, py = self._cell_screen_pos(player_x, player_y, x0, y0, offset_x, offset_y)
             frame = self._movement_frame(("player", "local"), player_x, player_y)
             surface.blit(self._sprite("player", frame), (px, py))
+            self._draw_armor_overlay(surface, px, py, me.get("armor"))
             self._draw_player_health_bar(surface, px, py, me)
 
         phase = (state.get("day") or {}).get("phase", "day")
@@ -1717,6 +1719,12 @@ class PixelGame:
             "duration": duration,
         }
         self._play_sound("tool" if kind == "tool" else "attack")
+
+    def _draw_armor_overlay(self, surface, px, py, armor_id):
+        """Draw the visual overlay for the player's equipped armor."""
+        sprite_key = ITEMS.get(armor_id, {}).get("sprite")
+        if sprite_key:
+            surface.blit(self._sprite(sprite_key), (px, py))
 
     def _draw_held_equipment(self, surface, px, py, item_id, angle=45.0):
         """Draw the equipped 16x16 item sprite rotated toward the facing direction."""
