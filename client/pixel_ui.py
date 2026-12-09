@@ -539,7 +539,7 @@ class PixelUI:
         tabs = [
             (category, label, counts[category])
             for category, label in INVENTORY_CATEGORY_LABELS
-            if category != "other" or counts["other"] > 0
+            if category not in ("other", "armor") or counts[category] > 0
         ]
         return tabs
 
