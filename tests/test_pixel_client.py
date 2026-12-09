@@ -253,6 +253,44 @@ def test_crafting_direction_accepts_only_cardinal_vim_keys():
         )) is None
 
 
+@pytest.mark.parametrize(
+    ("char", "expected_tab"),
+    [("h", "recipes"), ("H", "recipes"), ("l", "stations"), ("L", "stations")],
+)
+def test_crafting_tabs_switch_with_hl_shortcuts(char, expected_tab):
+    ui = PixelUI(SimpleNamespace(state={}))
+    ui.open("crafting")
+    ui.modal["cursor"] = 3
+
+    handled = ui._handle_modal_key(SimpleNamespace(
+        key=pygame.K_UNKNOWN, unicode=char,
+    ))
+
+    assert handled is True
+    assert ui.modal["tab"] == expected_tab
+    assert ui.modal["cursor"] == 0
+
+
+def test_crafting_hl_keep_direction_meaning_while_placing_station():
+    ui = PixelUI(SimpleNamespace(state={}))
+    ui.open("crafting")
+    ui.modal["tab"] = "stations"
+    ui.modal["placing"] = True
+    sent = []
+    ui._stations = lambda: [("workbench", {})]
+    ui._selected = lambda _rows: ("workbench", {})
+    ui.send = lambda action, **payload: sent.append((action, payload))
+
+    handled = ui._handle_modal_key(SimpleNamespace(
+        key=pygame.K_UNKNOWN, unicode="l",
+    ))
+
+    assert handled is True
+    assert ui.modal["tab"] == "stations"
+    assert ui.modal["placing"] is False
+    assert sent == [("build", {"station": "workbench", "dx": 1, "dy": 0})]
+
+
 def test_pixel_q_is_not_a_quit_shortcut_while_targeting():
     commands = []
     game = object.__new__(PixelGame)
