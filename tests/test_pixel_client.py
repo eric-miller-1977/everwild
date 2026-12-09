@@ -1184,6 +1184,33 @@ def test_hjk_movement_repeats_while_key_is_held_and_stops_on_release():
     assert game.held_move_keys == {}
 
 
+def test_held_movement_waits_for_server_melee_recovery_tick():
+    game = _held_movement_game()
+    game.state = {
+        "tick": 10,
+        "me": {"move_locked_until_tick": 11},
+    }
+    event = SimpleNamespace(key=pygame.K_h, unicode="h", mod=0)
+
+    game.handle_key(event)
+
+    assert game.net.commands == []
+    assert game.held_move_keys == {pygame.K_h: (-1, 0)}
+
+    game.update_held_movement(now=game.next_move_at + 1.0)
+    assert game.net.commands == []
+    assert game.held_move_keys == {pygame.K_h: (-1, 0)}
+
+    # A state snapshot is sent only after the server has processed the NPC turn.
+    game.state = {
+        "tick": 11,
+        "me": {"move_locked_until_tick": 11},
+    }
+    game.update_held_movement(now=game.next_move_at + 1.0)
+
+    assert game.net.commands == [{"t": "move", "dx": -1, "dy": 0}]
+
+
 def test_russian_layout_held_movement_releases_same_sdl_key_that_started_it():
     game = _held_movement_game()
     # Pygame reports the layout's logical key symbol (L) while unicode
