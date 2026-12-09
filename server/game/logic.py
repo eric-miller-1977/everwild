@@ -529,7 +529,7 @@ def open_chest(state, chest):
         for _try in range(6):
             item_id, _w, (lo, hi) = RNG.choices(
                 table, weights=[r[1] for r in table])[0]
-            if ITEMS[item_id]['kind'] in ('weapon', 'tool') and player.inventory.has(item_id):
+            if ITEMS[item_id]['kind'] in ('weapon', 'armor', 'tool') and player.inventory.has(item_id):
                 continue
             n = RNG.randint(lo, hi)
             player.inventory.add(item_id, n)
