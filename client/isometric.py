@@ -6,8 +6,8 @@ import math
 
 ISO_TILE_WIDTH = 32
 ISO_TILE_HEIGHT = 16
-ISO_HALF_WIDTH = ISO_TILE_WIDTH / 2
-ISO_HALF_HEIGHT = ISO_TILE_HEIGHT / 2
+ISO_HALF_WIDTH = ISO_TILE_WIDTH // 2
+ISO_HALF_HEIGHT = ISO_TILE_HEIGHT // 2
 
 
 def grid_to_screen(x: float, y: float) -> tuple[float, float]:

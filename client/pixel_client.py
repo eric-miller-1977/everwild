@@ -936,6 +936,16 @@ class PixelGame:
                     paths.get(region_id, f"path_{mask}")
                     if region_id != "capital" else f"city_path_{mask}"
                 )
+            elif tile_id == 8:
+                base = "city_floor" if region_id == "capital" else "floor"
+            elif tile_id == 9:
+                base = "stairs_down"
+            elif tile_id == 10:
+                base = "stairs_up"
+            elif tile_id == 11:
+                base = "dirt"
+            elif tile_id == 12:
+                base = "farmland"
             elif tile_id in (13, 14):
                 mask = neighbor_mask(wx, wy, {13, 14})
                 upright = (
@@ -1000,7 +1010,9 @@ class PixelGame:
                     (left, top),
                 )
                 if status == "remembered":
-                    remembered_cells.append((left, top))
+                    drawable_static.append((
+                        wx + wy, 4, wx, wy, "memory", None, 0, 0,
+                    ))
                 if upright_key:
                     drawable_static.append((
                         wx + wy, 0, wx, wy, "sprite", upright_key, 0, variant,
@@ -1026,82 +1038,68 @@ class PixelGame:
                 fx + fy, 3, fx, fy, "sprite", kind, frame, 0,
             ))
 
-        for _depth, _priority, wx, wy, _kind, key, frame, variant in sorted(
-            drawable_static, key=lambda item: item[:4],
-        ):
-            left, top = self._cell_screen_pos(
-                wx, wy, x0, y0, offset_x, offset_y,
-            )
-            sprite = self._sprite(key, frame=frame, variant=variant)
-            surface.blit(
-                sprite,
-                (left + (ISO_TILE_WIDTH - TILE_SIZE) // 2,
-                 top + ISO_TILE_HEIGHT - TILE_SIZE),
-            )
-
-        if remembered_cells:
-            memory_shade = pygame.Surface(
-                (ISO_TILE_WIDTH, ISO_TILE_HEIGHT), pygame.SRCALPHA,
-            )
-            pygame.draw.polygon(
-                memory_shade, (8, 12, 20, 90), diamond_points(0, 0),
-            )
-            for left, top in remembered_cells:
-                surface.blit(memory_shade, (left, top))
-
-        drawable_entities = []
         for index, entity in enumerate(state.get("entities", [])):
             ex, ey = int(entity["x"]), int(entity["y"])
             key = entity_sprite_key(entity)
             animation_key = self._entity_animation_key(entity, "entity", index)
             frame = self._movement_frame(animation_key, ex, ey)
-            drawable_entities.append((ex + ey, 0, ex, ey, key, frame, entity))
-        for _depth, _priority, ex, ey, key, frame, _entity in sorted(
-            drawable_entities, key=lambda item: item[:4],
-        ):
-            left, top = self._cell_screen_pos(
-                ex, ey, x0, y0, offset_x, offset_y,
-            )
-            surface.blit(
-                self._sprite(key, frame),
-                (left + (ISO_TILE_WIDTH - TILE_SIZE) // 2,
-                 top + ISO_TILE_HEIGHT - TILE_SIZE),
-            )
-
-        drawable_players = []
+            drawable_static.append((
+                ex + ey, 5, ex, ey, "entity", key, frame, 0,
+            ))
         for index, other in enumerate(state.get("players", [])):
             ox, oy = int(other["x"]), int(other["y"])
-            drawable_players.append((ox + oy, index, ox, oy, other))
-        for _depth, index, ox, oy, other in sorted(
-            drawable_players, key=lambda item: item[:4],
-        ):
-            left, top = self._cell_screen_pos(
-                ox, oy, x0, y0, offset_x, offset_y,
-            )
-            sprite_key = (
-                "player_dead" if int(other.get("hp", 1)) <= 0 else "player"
-            )
-            px = left + (ISO_TILE_WIDTH - TILE_SIZE) // 2
-            py = top + ISO_TILE_HEIGHT - TILE_SIZE
-            surface.blit(self._sprite(sprite_key), (px, py))
-            if sprite_key == "player":
-                self._draw_held_equipment(
-                    surface, px, py, other.get("weapon") or other.get("tool"),
-                    screen_angle_from_grid(
-                        float(other.get("facing_angle", 45.0)),
-                    ),
-                )
+            drawable_static.append((
+                ox + oy, 6, ox, oy, "player", other, index, 0,
+            ))
 
         player_px = player_py = 0
         if (min_x <= player_x < max_x and min_y <= player_y < max_y):
-            left, top = self._cell_screen_pos(
-                player_x, player_y, x0, y0, offset_x, offset_y,
-            )
-            player_px = left + (ISO_TILE_WIDTH - TILE_SIZE) // 2
-            player_py = top + ISO_TILE_HEIGHT - TILE_SIZE
             frame = self._movement_frame(("player", "local"), player_x, player_y)
-            surface.blit(self._sprite("player", frame), (player_px, player_py))
-            self._draw_player_health_bar(surface, player_px, player_py, me)
+            drawable_static.append((
+                player_x + player_y, 7, player_x, player_y,
+                "local_player", me, frame, 0,
+            ))
+
+        memory_shade = pygame.Surface(
+            (ISO_TILE_WIDTH, ISO_TILE_HEIGHT), pygame.SRCALPHA,
+        )
+        pygame.draw.polygon(
+            memory_shade, (8, 12, 20, 90), diamond_points(0, 0),
+        )
+        for _depth, _priority, wx, wy, kind, data, frame, variant in sorted(
+            drawable_static, key=lambda item: item[:4],
+        ):
+            left, top = self._cell_screen_pos(
+                wx, wy, x0, y0, offset_x, offset_y,
+            )
+            if kind == "memory":
+                surface.blit(memory_shade, (left, top))
+                continue
+
+            px = left + (ISO_TILE_WIDTH - TILE_SIZE) // 2
+            py = top + ISO_TILE_HEIGHT - TILE_SIZE
+            if kind == "sprite":
+                sprite = self._sprite(data, frame=frame, variant=variant)
+                surface.blit(sprite, (px, py))
+            elif kind == "entity":
+                surface.blit(self._sprite(data, frame), (px, py))
+            elif kind == "player":
+                other = data
+                sprite_key = (
+                    "player_dead" if int(other.get("hp", 1)) <= 0 else "player"
+                )
+                surface.blit(self._sprite(sprite_key), (px, py))
+                if sprite_key == "player":
+                    self._draw_held_equipment(
+                        surface, px, py, other.get("weapon") or other.get("tool"),
+                        screen_angle_from_grid(
+                            float(other.get("facing_angle", 45.0)),
+                        ),
+                    )
+            elif kind == "local_player":
+                player_px, player_py = px, py
+                surface.blit(self._sprite("player", frame), (px, py))
+                self._draw_player_health_bar(surface, px, py, me)
 
         phase = (state.get("day") or {}).get("phase", "day")
         if phase in ("dusk", "night", "dawn"):
