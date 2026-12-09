@@ -2,6 +2,8 @@
 from pathlib import Path
 import sys
 
+import pytest
+
 GAME_DIR = Path(__file__).resolve().parents[1] / "server" / "game"
 sys.path.insert(0, str(GAME_DIR))
 
