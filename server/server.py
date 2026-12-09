@@ -130,6 +130,8 @@ class Session:
         self.seen = {}           # ключ уровня -> клетки, которые игрок видел
         self.vis_cache = None    # (уровень, x, y, множество видимых клеток)
         self.last_action = {}
+        # Movement recovery is tied to the shared world clock, not wall time.
+        self.move_locked_until_tick = 0
         self.dead_at = None
         self.dirty = True
         self.closed = False
@@ -504,6 +506,7 @@ class GameServer:
                 'weapon': p.equipped_weapon, 'armor': p.equipped_armor,
                 'armor_defense': (ITEMS.get(p.equipped_armor) or {}).get('defense', 0),
                 'tool': p.equipped_tool,
+                'move_locked_until_tick': s.move_locked_until_tick,
                 'crop': p.selected_crop, 'water': p.watering_can_uses,
                 'quest': quest,
                 'quests_done': sorted(p.quests_done),
@@ -719,7 +722,32 @@ class GameServer:
         location_name = getattr(target, "region_name", target.name)
         s.say(f"Ты телепортируешься в локацию: {location_name}.")
 
+    def _apply_melee_recovery(self, s, target):
+        """Give a living hostile hit in melee one chance to answer before retreat."""
+        weapon = ITEMS.get(s.player.equipped_weapon) or {}
+        if weapon.get('ammo') or weapon.get('range', 1) > 2:
+            return
+        if (target.hp <= 0 or getattr(target, 'stunned', 0) > 0
+                or not (target.kind == 'enemy'
+                        or (target.kind == 'peaceful' and target.angry))):
+            return
+
+        can_answer_now = in_reach(
+            s.player.x - target.x, s.player.y - target.y,
+            getattr(target, 'reach', 1),
+        )
+        # An in-reach enemy attacks on the next world tick. A target hit by
+        # the spear from outside its own reach first needs one tick to close,
+        # then another to take its attack decision.
+        response_ticks = 1 if can_answer_now else 2
+        s.move_locked_until_tick = max(
+            s.move_locked_until_tick,
+            self.shared.get('clock', 0) + response_ticks,
+        )
+
     def act_move(self, s, msg):
+        if self.shared.get('clock', 0) < s.move_locked_until_tick:
+            return
         d = self._dir(msg)
         if not d:
             return
@@ -832,6 +860,8 @@ class GameServer:
                 s.say('Окрестные жители встревожены!')
         if target.hp <= 0:
             handle_kill(s.view, target)
+        else:
+            self._apply_melee_recovery(s, target)
 
     def act_wait(self, s, msg):
         pass
