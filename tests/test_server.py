@@ -1305,3 +1305,59 @@ def test_quarry_mining_improves_with_depth_and_can_find_crystals(
         assert server_module.use_tool(session.view, dx, dy)
         assert quarry.grid[y][x] == server_module.config.CAVE
         assert session.player.inventory.count(expected_item) == before + 1
+
+
+@pytest.mark.parametrize(
+    ("armor_id", "defense"),
+    [("leather_armor", 1), ("chainmail", 2), ("crystal_plate", 3)],
+)
+def test_equipped_armor_reduces_incoming_damage(game, session, monkeypatch, armor_id, defense):
+    player = session.player
+    player.inventory.add(armor_id)
+    game.act_equip(session, {"item": armor_id})
+    assert player.equipped_armor == armor_id
+
+    monkeypatch.setattr(server_module.RNG, "randint", lambda _low, _high: 6)
+    attacker = SimpleNamespace(atk=(6, 6), weapon=0, skills={})
+    before = player.hp
+
+    damage = server_module.hit(attacker, player)
+
+    assert damage == 6 - defense
+    assert player.hp == before - damage
+
+
+def test_selling_last_equipped_armor_unequips_it(session):
+    player = session.player
+    player.inventory.add("leather_armor")
+    player.equipped_armor = "leather_armor"
+
+    message = server_module.sell_item({"player": player}, "leather_armor", 1)
+
+    assert message.startswith("Продано: Кожаный доспех")
+    assert player.equipped_armor is None
+    assert player.inventory.count("leather_armor") == 0
+
+
+def test_armor_merchant_sells_armor_items_by_shop_tier(session):
+    npc = SimpleNamespace(shop_category="armor", village=1)
+
+    offers = server_module.GameServer.merchant_offers(npc, session.player)
+    offer_ids = {offer["id"] for offer in offers}
+
+    assert "leather_armor" in offer_ids
+    assert "chainmail" in offer_ids
+    assert "crystal_plate" not in offer_ids
+    assert "__upgrade_armor__" not in offer_ids
+    assert server_module.GameServer.merchant_item_allowed(npc, "chainmail")
+    assert not server_module.GameServer.merchant_item_allowed(npc, "sword")
+
+
+def test_player_state_exposes_equipped_armor_and_defense(game, session):
+    session.player.inventory.add("chainmail")
+    session.player.equipped_armor = "chainmail"
+
+    state = game.build_state(session)
+
+    assert state["me"]["armor"] == "chainmail"
+    assert state["me"]["armor_defense"] == 2
