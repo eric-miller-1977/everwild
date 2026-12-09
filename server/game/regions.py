@@ -82,6 +82,22 @@ def region_entry_for_home_side(region_id, home_side):
     )
 
 
+def heartlands_entry_for_side(side):
+    """Return the cell just inside the matching border gate in Heartlands."""
+    center = WORLD_W // 2
+    middle = WORLD_H // 2
+    entries = {
+        "north": (center, 1),
+        "east": (WORLD_W - 2, middle),
+        "south": (center, WORLD_H - 2),
+        "west": (1, middle),
+    }
+    try:
+        return entries[side]
+    except KeyError as exc:
+        raise ValueError(f"Неизвестная сторона мира: {side!r}") from exc
+
+
 def _rotate_level(level, turns):
     """Rotate a generated region and all stored coordinates clockwise."""
     for _ in range(turns):
@@ -117,8 +133,10 @@ def _rotate_level(level, turns):
         level.cave_pos = optional_point(level.cave_pos)
         level.up_stair = optional_point(level.up_stair)
         level.down_stair = optional_point(level.down_stair)
+        # Only the gate belongs to this map. The destination coordinates
+        # belong to the neighboring level and must not rotate with this one.
         level.exits = {
-            point(gate): (target, point(entry))
+            point(gate): (target, entry)
             for gate, (target, entry) in level.exits.items()
         }
         level.structures = [
@@ -425,8 +443,9 @@ def generate_region(region_id, home_side=None):
     level = Level(cfg["name"], grid, region_id=region_id)
     level.region_name = cfg["name"]
     level.player_start = cfg["entry"]
+    heartlands_entry = heartlands_entry_for_side(OPPOSITE_SIDE[home_side])
     level.exits = {
-        cfg["gate"]: ("heartlands", cfg["home_entry"]),
+        cfg["gate"]: ("heartlands", heartlands_entry),
     }
     _populate(level, region_id)
 

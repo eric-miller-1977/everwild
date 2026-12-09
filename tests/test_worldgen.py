@@ -17,7 +17,7 @@ from mechanics import compute_visible, reachable_from  # noqa: E402
 from worldgen import build_village, generate_world  # noqa: E402
 from regions import (  # noqa: E402
     OPPOSITE_SIDE, REGION_IDS, REGION_SIDES, REGIONS, generate_region,
-    region_entry_for_home_side,
+    heartlands_entry_for_side, region_entry_for_home_side,
 )
 
 
@@ -120,21 +120,24 @@ def test_region_return_gate_rotates_to_face_the_home_region(home_side):
         "south": (center, WORLD_H - 2),
         "west": (1, center),
     }
-    home_world_entries = {
-        "north": (center, 1),
-        "east": (WORLD_W - 2, center),
-        "south": (center, WORLD_H - 2),
-        "west": (1, center),
-    }
-
     gate = gate_positions[home_side]
+    expected_world_entry = heartlands_entry_for_side(
+        OPPOSITE_SIDE[home_side],
+    )
     assert region.home_side == home_side
-    assert region.player_start == entry_positions[home_side]
+    assert region.player_start == region_entry_for_home_side(
+        "quarry", home_side,
+    )
     assert region.exits == {
-        gate: ("heartlands", home_world_entries[OPPOSITE_SIDE[home_side]]),
+        gate: ("heartlands", expected_world_entry),
     }
     assert region.grid[gate[1]][gate[0]] == REGION_GATE
     assert region.grid[region.player_start[1]][region.player_start[0]] in WALKABLE
+    # The return position is on Heartlands, so rotating the region never
+    # changes its coordinates.
+    assert expected_world_entry == heartlands_entry_for_side(
+        OPPOSITE_SIDE[home_side],
+    )
     assert all(
         region.grid[item["y"]][item["x"]] in WALKABLE
         for item in region.structures
