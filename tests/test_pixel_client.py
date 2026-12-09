@@ -3399,3 +3399,26 @@ def test_armor_overlay_sprites_are_transparent_and_distinct():
     assert all(sprite.get_size() == (16, 16) for sprite in sprites)
     assert all(sprite.get_flags() & pygame.SRCALPHA for sprite in sprites)
     assert len({pygame.image.tostring(sprite, "RGBA") for sprite in sprites}) == 3
+
+
+def test_trade_header_labels_equipped_armor_separately_from_skill_defense():
+    drawn_lines = []
+    ui = PixelUI(SimpleNamespace(state={}))
+    ui._draw_line = lambda _surface, text, *_args, **_kwargs: drawn_lines.append(text)
+    ui._draw_rows = lambda *_args, **_kwargs: None
+
+    ui._draw_trade(
+        pygame.Surface((640, 480)),
+        {"name": "Кузнец", "specialty": "Доспешник"},
+        20, 20, 600, 360, 32,
+        {
+            "gold": 80,
+            "weapon_bonus": 1,
+            "armor_defense": 2,
+            "skills": {"thick_skin": 3},
+        },
+    )
+
+    header = next(line for line in drawn_lines if line.startswith("Золото:"))
+    assert "Доспех +2" in header
+    assert "Защита +" not in header
