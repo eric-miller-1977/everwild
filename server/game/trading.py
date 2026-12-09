@@ -1,5 +1,6 @@
 """Правила торговли, продажи предметов и заданий Старейшины."""
-from data import ITEMS, MEAT_SELL_PRICE, POTION_PRICE, QUEST_ORDER, QUESTS, SELL_PRICES
+from data import (ITEMS, MAX_WEAPON_UPGRADE, MEAT_SELL_PRICE, POTION_PRICE,
+                  QUEST_ORDER, QUESTS, SELL_PRICES)
 from crafting import craft_recipe
 from leveling import gain_xp
 
@@ -28,6 +29,8 @@ def buy_potion(state):
 
 def upgrade_weapon(state):
     player = state['player']
+    if player.weapon >= MAX_WEAPON_UPGRADE:
+        return f'Оружие уже достигло предела улучшения (+{MAX_WEAPON_UPGRADE}).'
     if not _pay(player, weapon_upgrade_cost(player)):
         return NO_GOLD
     player.weapon += 1

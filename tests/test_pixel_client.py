@@ -3428,3 +3428,13 @@ def test_trade_header_labels_equipped_armor_separately_from_skill_defense():
     header = next(line for line in drawn_lines if line.startswith("Золото:"))
     assert "Доспех +2" in header
     assert "Защита +" not in header
+
+
+def test_weapon_trade_menu_hides_upgrade_at_maximum_rank():
+    weapons_merchant = {"shop_category": "weapons"}
+
+    before_cap = PixelUI._trade_options(weapons_merchant, weapon_bonus=2)
+    at_cap = PixelUI._trade_options(weapons_merchant, weapon_bonus=3)
+
+    assert "upgrade_weapon" in {action for action, _label in before_cap}
+    assert "upgrade_weapon" not in {action for action, _label in at_cap}
