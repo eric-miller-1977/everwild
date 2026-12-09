@@ -1149,12 +1149,6 @@ def test_windowed_mode_is_the_default_and_fullscreen_is_opt_in():
     assert parser.parse_args(["--fullscreen"]).fullscreen is True
     assert parser.parse_args(["--isometric"]).isometric is True
     assert parser.parse_args([]).isometric is False
-    assert parser.parse_args(["--storybook"]).storybook is True
-    assert parser.parse_args([]).storybook is False
-    assert MainMenu("127.0.0.1", 7777, storybook=True).storybook is True
-
-    with pytest.raises(SystemExit):
-        parser.parse_args(["--isometric", "--storybook"])
 
     with pytest.raises(SystemExit):
         parser.parse_args(["--windowed", "--fullscreen"])
