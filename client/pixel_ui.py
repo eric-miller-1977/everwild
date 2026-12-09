@@ -193,6 +193,19 @@ def centered_control_label(font, value: str, rect, padding: int = 14):
     return label, text_rect
 
 
+def centered_row_text_positions(font, rect, has_detail: bool = False):
+    """Return vertically centered label/detail Y coordinates inside a modal row."""
+    text_height = font.get_height()
+    if not has_detail:
+        return rect.y + (rect.height - text_height) // 2, None
+
+    line_height = font.get_linesize()
+    block_height = line_height * 2
+    block_top = rect.y + (rect.height - block_height) // 2
+    first_y = block_top + (line_height - text_height) // 2
+    return first_y, first_y + line_height
+
+
 def inventory_row_layout(name_font, meta_font, name, amount, meta, rect):
     """Lay out item name, amount and category as a centered two-line block."""
     inner_width = max(0, rect.width - 24)
@@ -1468,8 +1481,11 @@ class PixelUI:
             label, detail, status = row
             status_width = min(220, width // 2) if status else 0
             label_width = max(0, width - 24 - status_width - (8 if status else 0))
+            label_y, detail_y = centered_row_text_positions(
+                small_font, row_rect, has_detail=bool(detail),
+            )
             self._draw_line(
-                surface, label, left + 12, y + 3,
+                surface, label, left + 12, label_y,
                 color=ACCENT if chosen else TEXT, max_width=label_width,
             )
             if status:
@@ -1480,11 +1496,11 @@ class PixelUI:
                 )
                 surface.blit(
                     status_surface,
-                    (left + width - 12 - status_surface.get_width(), y + 3),
+                    (left + width - 12 - status_surface.get_width(), label_y),
                 )
             if detail:
                 self._draw_line(
-                    surface, detail, left + 12, y + 3 + line_height,
+                    surface, detail, left + 12, detail_y,
                     color=MUTED, max_width=max(0, width - 24),
                 )
         surface.set_clip(previous_clip)
