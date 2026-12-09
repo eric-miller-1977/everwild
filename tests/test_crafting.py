@@ -229,3 +229,23 @@ def test_station_placement_rejects_crop_and_other_player_cells():
     ) == "Клетка занята другим игроком."
     assert inventory._items == before
     assert state["current"].structures == []
+
+
+@pytest.mark.parametrize(
+    ("recipe_id", "ingredients", "result_id"),
+    [
+        ("leather_armor", {"hide": 4, "wool": 2}, "leather_armor"),
+        ("chainmail", {"iron_ore": 5, "wool": 2}, "chainmail"),
+        ("crystal_plate", {"iron_ore": 7, "crystal": 2}, "crystal_plate"),
+    ],
+)
+def test_forge_crafts_all_three_armor_tiers(recipe_id, ingredients, result_id):
+    state = make_state()
+    inventory = state["player"].inventory
+    for item_id, amount in ingredients.items():
+        inventory.add(item_id, amount)
+    state["current"].structures.append({"type": "forge", "x": 3, "y": 2})
+
+    assert craft_recipe(state, recipe_id).startswith("Создано:")
+    assert inventory.count(result_id) == 1
+    assert all(inventory.count(item_id) == 0 for item_id in ingredients)
