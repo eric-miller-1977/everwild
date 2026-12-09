@@ -26,10 +26,6 @@ from pixel_ui import ITEMS, PixelUI, quest_display_entries
 from keymap import (
     HOTKEYS, MOVE_DIRECTIONS, direction_for_char, normalize_pygame_event,
 )
-from isometric import (
-    ISO_TILE_HEIGHT, ISO_TILE_WIDTH, diamond_points, grid_to_screen,
-    screen_angle_from_grid, visible_grid_bounds,
-)
 
 # Reuse shared combat geometry for local targeting previews; the server remains authoritative.
 from game_support.data import TYPES
@@ -354,13 +350,9 @@ class Network:
 class PixelGame:
     def __init__(
         self, host: str, port: int, name: str, *, fullscreen: bool = False,
-        isometric: bool = False,
     ):
         self.name = name
         self.fullscreen = bool(fullscreen)
-        self.isometric = bool(isometric)
-        self._iso_tile_cache = {}
-        self._iso_camera = None
         self.window_size = (1280, 820)
         # Keep dimensions separately: Pygame's display Surface object may
         # survive a resize while its underlying SDL surface changes in place.
@@ -753,378 +745,12 @@ class PixelGame:
         return camera["x"], camera["y"]
 
     def _cell_screen_pos(self, x, y, x0, y0, offset_x, offset_y):
-        if getattr(self, "isometric", False):
-            screen_x, screen_y = grid_to_screen(x, y)
-            return (
-                round(offset_x + screen_x - ISO_TILE_WIDTH / 2),
-                round(offset_y + screen_y - ISO_TILE_HEIGHT / 2),
-            )
         return (
             offset_x + (x - x0) * TILE_SIZE,
             offset_y + (y - y0) * TILE_SIZE,
         )
 
-    def _isometric_camera_position(self, player_x, player_y, now=None):
-        """Smooth camera in projected world coordinates without altering game state."""
-        now = time.monotonic() if now is None else float(now)
-        target_x, target_y = grid_to_screen(player_x, player_y)
-        camera = getattr(self, "_iso_camera", None)
-        viewport_key = (
-            getattr(self, "screen", None).get_size()
-            if getattr(self, "screen", None) is not None else None
-        )
-        if camera is None or camera["viewport"] != viewport_key:
-            self._iso_camera = {
-                "x": target_x, "y": target_y,
-                "last_update": now, "viewport": viewport_key,
-            }
-            return target_x, target_y
-
-        elapsed = max(0.0, now - camera["last_update"])
-        dx, dy = target_x - camera["x"], target_y - camera["y"]
-        if math.hypot(dx, dy) >= ISO_TILE_WIDTH * 3:
-            camera["x"], camera["y"] = target_x, target_y
-        elif elapsed:
-            blend = 1.0 - math.exp(-CAMERA_SMOOTHING * elapsed)
-            camera["x"] += dx * blend
-            camera["y"] += dy * blend
-        camera["last_update"] = now
-        return camera["x"], camera["y"]
-
-    def _iso_diamond_sprite(self, key, frame=0, variant=0):
-        """Cache a top-down texture clipped to an isometric ground diamond."""
-        cache = getattr(self, "_iso_tile_cache", None)
-        if cache is None:
-            cache = self._iso_tile_cache = {}
-        cache_key = (str(key), int(frame) % 2, int(variant) % 4)
-        sprite = cache.get(cache_key)
-        if sprite is None:
-            source = self._sprite(key, frame=frame, variant=variant)
-            sprite = pygame.transform.scale(
-                source, (ISO_TILE_WIDTH, ISO_TILE_HEIGHT),
-            )
-            mask = pygame.Surface(
-                (ISO_TILE_WIDTH, ISO_TILE_HEIGHT), pygame.SRCALPHA,
-            )
-            pygame.draw.polygon(
-                mask, (255, 255, 255, 255), diamond_points(0, 0),
-            )
-            sprite.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
-            cache[cache_key] = sprite
-        return sprite
-
-    def _draw_map_isometric(self, surface, state):
-        """Render the same authoritative grid through a client-only iso projection."""
-        level, cells = self._map_data(state)
-        level_key = (
-            str(level.get("region_id") or "heartlands"),
-            str(level.get("name") or ""),
-            int(level.get("depth", 0)),
-            int(level.get("w", 0)),
-            int(level.get("h", 0)),
-        )
-        if getattr(self, "_seen_level_key", None) != level_key:
-            self.seen = set()
-            self._seen_tiles = {}
-            self._seen_level_key = level_key
-
-        current_status = {}
-        for wx, wy, tile_id, status in cells:
-            position = (wx, wy)
-            self.seen.add(position)
-            self._seen_tiles[position] = tile_id
-            current_status[position] = status
-
-        view = state.get("view", {})
-        me = state.get("me", {})
-        player_x = int(me.get("x", 0))
-        player_y = int(me.get("y", 0))
-        x0, y0 = int(view.get("x0", 0)), int(view.get("y0", 0))
-        view_w = max((len(row) for row in view.get("rows", [])), default=1)
-        view_h = max(1, len(view.get("rows", [])))
-        width, height = surface.get_size()
-        camera_x, camera_y = self._isometric_camera_position(
-            player_x, player_y,
-        )
-        offset_x = width / 2 - camera_x
-        offset_y = height / 2 - camera_y
-        viewport = pygame.Rect(0, 0, width, height)
-        previous_clip = surface.get_clip()
-
-        region_id = level.get("region_id", "heartlands")
-        region_backgrounds = {
-            "frostlands": (177, 202, 211),
-            "desert": (184, 150, 94),
-            "swamp": (39, 62, 53),
-            "capital": (89, 94, 94),
-        }
-        surface.fill(region_backgrounds.get(region_id, MAP_BG))
-        surface.set_clip(previous_clip.clip(viewport))
-
-        min_x, max_x, min_y, max_y = visible_grid_bounds(
-            player_x, player_y, width, height, padding=2,
-        )
-        world_w, world_h = level.get("w"), level.get("h")
-        if world_w is not None:
-            min_x, max_x = max(0, min_x), min(int(world_w), max_x)
-        if world_h is not None:
-            min_y, max_y = max(0, min_y), min(int(world_h), max_y)
-
-        tile_ids = self._seen_tiles
-        is_dungeon = bool(level.get("dungeon"))
-        water_frame = int(time.monotonic() * 2) % 2
-        region_ground = {
-            "frostlands": "snow", "desert": "sand",
-            "swamp": "mud", "quarry": "cave_floor",
-        }.get(region_id, "grass")
-        drawable_static = []
-        remembered_cells = []
-
-        def neighbor_mask(wx, wy, matching_ids):
-            mask = 0
-            for bit, dx, dy in (
-                (1, 0, -1), (2, 1, 0), (4, 0, 1), (8, -1, 0),
-            ):
-                if tile_ids.get((wx + dx, wy + dy)) in matching_ids:
-                    mask |= bit
-            return mask
-
-        def tile_layers(wx, wy, tile_id):
-            """Return a flat ground texture and an optional upright tile sprite."""
-            base = region_ground
-            upright = None
-            if tile_id == 0:
-                tree_count = sum(
-                    tile_ids.get((wx + dx, wy + dy)) == 1
-                    for dx, dy in (
-                        (-1, -1), (0, -1), (1, -1),
-                        (-1, 0), (1, 0),
-                        (-1, 1), (0, 1), (1, 1),
-                    )
-                )
-                base = "forest_floor" if tree_count >= 3 else "grass"
-            elif tile_id == 1:
-                base, upright = "forest_floor", "tree"
-            elif tile_id == 2:
-                upright = (
-                    f"dungeon_wall_{neighbor_mask(wx, wy, {2})}"
-                    if is_dungeon
-                    else f"mountain_rock_{neighbor_mask(wx, wy, {2})}"
-                )
-            elif tile_id == 3:
-                base = "dungeon_floor" if is_dungeon else "cave_floor"
-            elif tile_id == 5:
-                upright = f"house_wall_{neighbor_mask(wx, wy, {5})}"
-            elif tile_id == 6:
-                if tile_ids.get((wx, wy - 1)) == 8:
-                    side = "s"
-                elif tile_ids.get((wx, wy + 1)) == 8:
-                    side = "n"
-                elif tile_ids.get((wx - 1, wy)) == 8:
-                    side = "e"
-                else:
-                    side = "w"
-                upright = f"house_door_{side}"
-            elif tile_id == 7:
-                mask = neighbor_mask(wx, wy, {6, 7})
-                paths = {
-                    "frostlands": "snow_path",
-                    "desert": "sand_path",
-                    "swamp": "mud_path",
-                }
-                base = (
-                    paths.get(region_id, f"path_{mask}")
-                    if region_id != "capital" else f"city_path_{mask}"
-                )
-            elif tile_id == 8:
-                base = "city_floor" if region_id == "capital" else "floor"
-            elif tile_id == 9:
-                base = "stairs_down"
-            elif tile_id == 10:
-                base = "stairs_up"
-            elif tile_id == 11:
-                base = "dirt"
-            elif tile_id == 12:
-                base = "farmland"
-            elif tile_id in (13, 14):
-                mask = neighbor_mask(wx, wy, {13, 14})
-                upright = (
-                    f"fence_gate_{mask}" if tile_id == 14
-                    else f"fence_{mask}"
-                )
-            elif tile_id == 15:
-                upright = "region_gate"
-            elif tile_id == 17:
-                base, upright = "snow", "snow_tree"
-            elif tile_id == 21:
-                base, upright = "sand", "desert_rock"
-            elif tile_id == 25:
-                base, upright = "mud", "swamp_tree"
-            elif tile_id in (28, 29):
-                mask = neighbor_mask(wx, wy, {28, 29})
-                upright = (
-                    f"city_tower_{mask}" if tile_id == 29
-                    else f"city_wall_{mask}"
-                )
-            elif tile_id == 27:
-                base = "city_floor" if region_id == "capital" else region_ground
-            elif tile_id == 4:
-                base = "water"
-            elif tile_id == 16:
-                base = "snow"
-            elif tile_id == 18:
-                base = "ice"
-            elif tile_id == 19:
-                base = "sand"
-            elif tile_id == 20:
-                base = "dune"
-            elif tile_id == 22:
-                base = "mud"
-            elif tile_id == 23:
-                base = "swamp_water"
-            elif tile_id == 24:
-                base = "reeds"
-            elif tile_id == 26:
-                upright = "low_object"
-            elif tile_id == 8 and region_id == "capital":
-                base = "city_floor"
-            return base, upright
-
-        for wy in range(min_y, max_y):
-            for wx in range(min_x, max_x):
-                tile_id = tile_ids.get((wx, wy))
-                if tile_id is None:
-                    continue
-                status = current_status.get((wx, wy), "remembered")
-                base_key, upright_key = tile_layers(wx, wy, tile_id)
-                left, top = self._cell_screen_pos(
-                    wx, wy, x0, y0, offset_x, offset_y,
-                )
-                variant = (
-                    (wx * 73856093) ^ (wy * 19349663)
-                    ^ (tile_id * 83492791)
-                ) & 3
-                frame = water_frame if base_key == "water" else 0
-                surface.blit(
-                    self._iso_diamond_sprite(base_key, frame, variant),
-                    (left, top),
-                )
-                if status == "remembered":
-                    drawable_static.append((
-                        wx + wy, 4, wx, wy, "memory", None, 0, 0,
-                    ))
-                if upright_key:
-                    drawable_static.append((
-                        wx + wy, 0, wx, wy, "sprite", upright_key, 0, variant,
-                    ))
-
-        for crop in state.get("crops", []):
-            cx, cy = int(crop["x"]), int(crop["y"])
-            drawable_static.append((
-                cx + cy, 1, cx, cy, "sprite", self._crop_sprite_key(crop), 0, 0,
-            ))
-        for structure in level.get("structures", []):
-            sx, sy = int(structure["x"]), int(structure["y"])
-            kind = str(structure.get("type", "workbench"))
-            frame = int(time.monotonic() * 4) % 2 if kind == "campfire" else 0
-            drawable_static.append((
-                sx + sy, 2, sx, sy, "sprite", kind, frame, 0,
-            ))
-        for furnishing in level.get("furniture", []):
-            fx, fy = int(furnishing["x"]), int(furnishing["y"])
-            kind = str(furnishing.get("type", "table"))
-            frame = int(time.monotonic() * 4) % 2 if kind == "hearth" else 0
-            drawable_static.append((
-                fx + fy, 3, fx, fy, "sprite", kind, frame, 0,
-            ))
-
-        for index, entity in enumerate(state.get("entities", [])):
-            ex, ey = int(entity["x"]), int(entity["y"])
-            key = entity_sprite_key(entity)
-            animation_key = self._entity_animation_key(entity, "entity", index)
-            frame = self._movement_frame(animation_key, ex, ey)
-            drawable_static.append((
-                ex + ey, 5, ex, ey, "entity", key, frame, 0,
-            ))
-        for index, other in enumerate(state.get("players", [])):
-            ox, oy = int(other["x"]), int(other["y"])
-            drawable_static.append((
-                ox + oy, 6, ox, oy, "player", other, index, 0,
-            ))
-
-        player_px = player_py = 0
-        if (min_x <= player_x < max_x and min_y <= player_y < max_y):
-            frame = self._movement_frame(("player", "local"), player_x, player_y)
-            drawable_static.append((
-                player_x + player_y, 7, player_x, player_y,
-                "local_player", me, frame, 0,
-            ))
-
-        memory_shade = pygame.Surface(
-            (ISO_TILE_WIDTH, ISO_TILE_HEIGHT), pygame.SRCALPHA,
-        )
-        pygame.draw.polygon(
-            memory_shade, (8, 12, 20, 90), diamond_points(0, 0),
-        )
-        for _depth, _priority, wx, wy, kind, data, frame, variant in sorted(
-            drawable_static, key=lambda item: item[:4],
-        ):
-            left, top = self._cell_screen_pos(
-                wx, wy, x0, y0, offset_x, offset_y,
-            )
-            if kind == "memory":
-                surface.blit(memory_shade, (left, top))
-                continue
-
-            px = left + (ISO_TILE_WIDTH - TILE_SIZE) // 2
-            py = top + ISO_TILE_HEIGHT - TILE_SIZE
-            if kind == "sprite":
-                sprite = self._sprite(data, frame=frame, variant=variant)
-                surface.blit(sprite, (px, py))
-            elif kind == "entity":
-                surface.blit(self._sprite(data, frame), (px, py))
-            elif kind == "player":
-                other = data
-                sprite_key = (
-                    "player_dead" if int(other.get("hp", 1)) <= 0 else "player"
-                )
-                surface.blit(self._sprite(sprite_key), (px, py))
-                if sprite_key == "player":
-                    self._draw_held_equipment(
-                        surface, px, py, other.get("weapon") or other.get("tool"),
-                        screen_angle_from_grid(
-                            float(other.get("facing_angle", 45.0)),
-                        ),
-                    )
-            elif kind == "local_player":
-                player_px, player_py = px, py
-                surface.blit(self._sprite("player", frame), (px, py))
-                self._draw_player_health_bar(surface, px, py, me)
-
-        phase = (state.get("day") or {}).get("phase", "day")
-        if phase in ("dusk", "night", "dawn"):
-            alpha = {"dusk": 28, "night": 72, "dawn": 42}[phase]
-            shade = pygame.Surface((width, height), pygame.SRCALPHA)
-            shade.fill((13, 20, 42, alpha))
-            surface.blit(shade, (0, 0))
-
-        self._draw_chatter_bubbles(
-            surface, state, x0, y0, offset_x, offset_y, view_w, view_h,
-        )
-        self._draw_entity_health_bars(
-            surface, state, x0, y0, offset_x, offset_y,
-        )
-        self._draw_world_overlays(
-            surface, state, x0, y0, offset_x, offset_y, view_w, view_h,
-        )
-        if player_px or player_py:
-            self._draw_player_feedback(surface, me, player_px, player_py)
-        surface.set_clip(previous_clip)
-        return height
-
     def draw_map(self, surface, state):
-        if getattr(self, "isometric", False):
-            return self._draw_map_isometric(surface, state)
         level, cells = self._map_data(state)
 
         # Name/depth identify the current level; dimensions also guard against
@@ -1429,15 +1055,8 @@ class PixelGame:
             px, py = self._cell_screen_pos(
                 ex, ey, x0, y0, offset_x, offset_y,
             )
-            bubble_x = px + (
-                ISO_TILE_WIDTH // 2 if getattr(self, "isometric", False)
-                else TILE_SIZE // 2
-            )
-            bubble_y = py - (
-                TILE_SIZE // 2 if getattr(self, "isometric", False) else 2
-            )
             draw_chatter_bubble(
-                surface, font, text, bubble_x, bubble_y, clip,
+                surface, font, text, px + TILE_SIZE // 2, py - 2, clip,
             )
 
     @staticmethod
@@ -1585,12 +1204,9 @@ class PixelGame:
             above = (ex, ey - 1)
 
             # Match the original renderer's collision/visibility rules for bars.
-            if not getattr(self, "isometric", False):
-                if screen_y <= 0 or above in occupied or above == player_pos:
-                    continue
-                if above not in visible:
-                    continue
-            elif above in occupied or above == player_pos:
+            if screen_y <= 0 or above in occupied or above == player_pos:
+                continue
+            if above not in visible:
                 continue
 
             hp = max(0, int(entity.get("hp", 0)))
@@ -1603,18 +1219,11 @@ class PixelGame:
             else:
                 fill_color = (91, 190, 104)
 
+            tile_x = offset_x + (ex - x0) * TILE_SIZE
+            tile_y = offset_y + (screen_y - 1) * TILE_SIZE
             bar_width, bar_height = TILE_SIZE - 6, 5
-            if getattr(self, "isometric", False):
-                tile_x, tile_y = self._cell_screen_pos(
-                    ex, ey, x0, y0, offset_x, offset_y,
-                )
-                bar_x = tile_x + (ISO_TILE_WIDTH - bar_width) // 2
-                bar_y = tile_y - 7
-            else:
-                tile_x = offset_x + (ex - x0) * TILE_SIZE
-                tile_y = offset_y + (screen_y - 1) * TILE_SIZE
-                bar_x = tile_x + (TILE_SIZE - bar_width) // 2
-                bar_y = tile_y + (TILE_SIZE - bar_height) // 2
+            bar_x = tile_x + (TILE_SIZE - bar_width) // 2
+            bar_y = tile_y + (TILE_SIZE - bar_height) // 2
             bar = pygame.Rect(bar_x, bar_y, bar_width, bar_height)
             pygame.draw.rect(surface, (20, 24, 29), bar, border_radius=1)
             inner = bar.inflate(-2, -2)
@@ -1639,21 +1248,14 @@ class PixelGame:
             for tx, ty in game_reach_ring(targeting_state):
                 if not (x0 <= tx < x0 + view_w and y0 <= ty < y0 + view_h):
                     continue
-                cell_x, cell_y = self._cell_screen_pos(
-                    tx, ty, x0, y0, offset_x, offset_y,
+                rect = pygame.Rect(
+                    offset_x + (tx - x0) * TILE_SIZE + 3,
+                    offset_y + (ty - y0) * TILE_SIZE + 3,
+                    TILE_SIZE - 6, TILE_SIZE - 6,
                 )
-                if getattr(self, "isometric", False):
-                    pygame.draw.polygon(
-                        surface, (106, 156, 205),
-                        diamond_points(cell_x, cell_y), 1,
-                    )
-                else:
-                    rect = pygame.Rect(
-                        cell_x + 3, cell_y + 3, TILE_SIZE - 6, TILE_SIZE - 6,
-                    )
-                    pygame.draw.rect(
-                        surface, (106, 156, 205), rect, 1, border_radius=4,
-                    )
+                pygame.draw.rect(
+                    surface, (106, 156, 205), rect, 1, border_radius=4,
+                )
 
         if self.aim_angle is not None:
             aim_cells, target = game_aim_preview(
@@ -1668,19 +1270,9 @@ class PixelGame:
                 for tx, ty in aim_cells:
                     if not (x0 <= tx < x0 + view_w and y0 <= ty < y0 + view_h):
                         continue
-                    cell_x, cell_y = self._cell_screen_pos(
-                        tx, ty, x0, y0, offset_x, offset_y,
-                    )
-                    center = (
-                        cell_x + (
-                            ISO_TILE_WIDTH // 2 if getattr(self, "isometric", False)
-                            else TILE_SIZE // 2
-                        ),
-                        cell_y + (
-                            ISO_TILE_HEIGHT // 2 if getattr(self, "isometric", False)
-                            else TILE_SIZE // 2
-                        ),
-                    )
+                    cell_x = offset_x + (tx - x0) * TILE_SIZE
+                    cell_y = offset_y + (ty - y0) * TILE_SIZE
+                    center = (cell_x + TILE_SIZE // 2, cell_y + TILE_SIZE // 2)
                     pygame.draw.circle(surface, (255, 213, 103), center, 3)
                     pygame.draw.circle(surface, (70, 48, 24), center, 4, 1)
             else:
@@ -1688,73 +1280,42 @@ class PixelGame:
                 for tx, ty in aim_cells:
                     if not (x0 <= tx < x0 + view_w and y0 <= ty < y0 + view_h):
                         continue
-                    cell_x, cell_y = self._cell_screen_pos(
-                        tx, ty, x0, y0, offset_x, offset_y,
+                    cell_x = offset_x + (tx - x0) * TILE_SIZE
+                    cell_y = offset_y + (ty - y0) * TILE_SIZE
+                    surface.blit(shade, (cell_x, cell_y))
+                    pygame.draw.rect(
+                        surface, (232, 190, 104),
+                        (cell_x + 2, cell_y + 2, TILE_SIZE - 4, TILE_SIZE - 4),
+                        1, border_radius=3,
                     )
-                    if getattr(self, "isometric", False):
-                        iso_shade = pygame.Surface(
-                            (ISO_TILE_WIDTH, ISO_TILE_HEIGHT), pygame.SRCALPHA,
-                        )
-                        pygame.draw.polygon(
-                            iso_shade, (232, 190, 104, 48), diamond_points(0, 0),
-                        )
-                        surface.blit(iso_shade, (cell_x, cell_y))
-                        pygame.draw.polygon(
-                            surface, (232, 190, 104),
-                            diamond_points(cell_x, cell_y), 1,
-                        )
-                    else:
-                        surface.blit(shade, (cell_x, cell_y))
-                        pygame.draw.rect(
-                            surface, (232, 190, 104),
-                            (cell_x + 2, cell_y + 2, TILE_SIZE - 4, TILE_SIZE - 4),
-                            1, border_radius=3,
-                        )
 
             if target is not None:
                 if x0 <= target.x < x0 + view_w and y0 <= target.y < y0 + view_h:
-                    target_x, target_y = self._cell_screen_pos(
-                        target.x, target.y, x0, y0, offset_x, offset_y,
+                    target_x = offset_x + (target.x - x0) * TILE_SIZE
+                    target_y = offset_y + (target.y - y0) * TILE_SIZE
+                    target_rect = pygame.Rect(
+                        target_x + 2, target_y + 2,
+                        TILE_SIZE - 4, TILE_SIZE - 4,
                     )
-                    if getattr(self, "isometric", False):
-                        pygame.draw.polygon(
-                            surface, (255, 104, 82),
-                            diamond_points(target_x, target_y), 2,
-                        )
-                        target_center = (
-                            target_x + ISO_TILE_WIDTH // 2,
-                            target_y + ISO_TILE_HEIGHT // 2,
-                        )
-                    else:
-                        target_rect = pygame.Rect(
-                            target_x + 2, target_y + 2,
-                            TILE_SIZE - 4, TILE_SIZE - 4,
-                        )
-                        pygame.draw.rect(
-                            surface, (255, 104, 82), target_rect, 2,
-                            border_radius=4,
-                        )
-                        target_center = target_rect.center
+                    pygame.draw.rect(
+                        surface, (255, 104, 82), target_rect, 2,
+                        border_radius=4,
+                    )
                     pygame.draw.circle(
-                        surface, (255, 220, 170), target_center, 5, 1,
+                        surface, (255, 220, 170),
+                        target_rect.center, 5, 1,
                     )
 
         if self.pending_action:
             for dx, dy in MOVE_DIRECTIONS.values():
                 tx, ty = px + dx, py + dy
                 if x0 <= tx < x0 + view_w and y0 <= ty < y0 + view_h:
-                    cell_x, cell_y = self._cell_screen_pos(
-                        tx, ty, x0, y0, offset_x, offset_y,
+                    rect = pygame.Rect(
+                        offset_x + (tx - x0) * TILE_SIZE + 2,
+                        offset_y + (ty - y0) * TILE_SIZE + 2,
+                        TILE_SIZE - 4, TILE_SIZE - 4,
                     )
-                    if getattr(self, "isometric", False):
-                        pygame.draw.polygon(
-                            surface, ACCENT, diamond_points(cell_x, cell_y), 2,
-                        )
-                    else:
-                        rect = pygame.Rect(
-                            cell_x + 2, cell_y + 2, TILE_SIZE - 4, TILE_SIZE - 4,
-                        )
-                        pygame.draw.rect(surface, ACCENT, rect, 2, border_radius=4)
+                    pygame.draw.rect(surface, ACCENT, rect, 2, border_radius=4)
 
     def _hud_line_sizes(self):
         """Use actual font metrics, with stable defaults before font setup."""
@@ -2196,8 +1757,6 @@ class PixelGame:
         if animation and animation.get("kind") == "tool":
             item_id = me.get("tool") or item_id
         angle = animation.get("angle") if animation else getattr(self, "facing_angle", 45.0)
-        if getattr(self, "isometric", False):
-            angle = screen_angle_from_grid(angle)
         self._draw_held_equipment(surface, px, py, item_id, angle)
 
         if animation is None:
@@ -2406,32 +1965,20 @@ class PixelGame:
 
     def resize_viewport(self, width: int, height: int):
         """Request an odd tile viewport large enough to cover the full display."""
-        if getattr(self, "isometric", False):
-            # The inverse diamond projection expands a rectangular display into
-            # a square grid-space window: x/y each need W/(2*tile_w)+H/(2*tile_h).
-            required_half = math.ceil(
-                max(1, width) / (2 * ISO_TILE_WIDTH)
-                + max(1, height) / (2 * ISO_TILE_HEIGHT)
+        def covering_tiles(pixels, max_half):
+            max_tiles = max_half * 2 + 1
+            count = min(
+                max_tiles,
+                max(11, math.ceil(max(1, pixels) / TILE_SIZE)),
             )
-            half_w = min(MAX_VIEW_HALF_W, max(5, required_half))
-            half_h = min(MAX_VIEW_HALF_H, max(5, required_half))
-            visible_w = half_w * 2 + 1
-            visible_h = half_h * 2 + 1
-        else:
-            def covering_tiles(pixels, max_half):
-                max_tiles = max_half * 2 + 1
-                count = min(
-                    max_tiles,
-                    max(11, math.ceil(max(1, pixels) / TILE_SIZE)),
-                )
-                if count % 2 == 0:
-                    count = count + 1 if count < max_tiles else count - 1
-                return count
+            if count % 2 == 0:
+                count = count + 1 if count < max_tiles else count - 1
+            return count
 
-            visible_w = covering_tiles(width, MAX_VIEW_HALF_W)
-            visible_h = covering_tiles(height, MAX_VIEW_HALF_H)
-            half_w = (visible_w - 1) // 2
-            half_h = (visible_h - 1) // 2
+        visible_w = covering_tiles(width, MAX_VIEW_HALF_W)
+        visible_h = covering_tiles(height, MAX_VIEW_HALF_H)
+        half_w = (visible_w - 1) // 2
+        half_h = (visible_h - 1) // 2
 
         self.viewport_tiles_w = visible_w
         self.viewport_tiles_h = visible_h
@@ -2526,10 +2073,7 @@ class PixelGame:
             pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN,
             pygame.MOUSEBUTTONUP, pygame.MOUSEWHEEL,
         ))
-        pygame.display.set_caption(
-            "Everwild — Изометрический прототип"
-            if getattr(self, "isometric", False) else "Everwild — Pixel Client"
-        )
+        pygame.display.set_caption("Everwild — Pixel Client")
         self.resize_viewport(*self.screen.get_size())
 
     def handle_event(self, event):
@@ -2599,7 +2143,7 @@ class MainMenu:
     OPTIONS = ("Начать игру", "Выход")
 
     def __init__(self, host: str, port: int, *, name: str | None = None,
-                 fullscreen: bool = False, isometric: bool = False):
+                 fullscreen: bool = False):
         self.host = str(host)
         self.port = int(port)
         self.name = "".join(
@@ -2607,7 +2151,6 @@ class MainMenu:
             if character.isprintable()
         )[:MAX_PLAYER_NAME]
         self.fullscreen = bool(fullscreen)
-        self.isometric = bool(isometric)
         self.selected = 0
         self.screen = None
         self.title_font = None
@@ -2786,12 +2329,10 @@ class MainMenu:
 
 
 def run_client(host: str, port: int, *, name: str | None = None,
-               fullscreen: bool = False, isometric: bool = False):
+               fullscreen: bool = False):
     """Run the start menu and game in one window and one shared event loop."""
     pygame.init()
-    menu = MainMenu(
-        host, port, name=name, fullscreen=fullscreen, isometric=isometric,
-    )
+    menu = MainMenu(host, port, name=name, fullscreen=fullscreen)
     game = None
     running = True
     try:
@@ -2809,12 +2350,9 @@ def run_client(host: str, port: int, *, name: str | None = None,
                     action = menu.handle_event(event)
                     if action == "start":
                         pygame.key.stop_text_input()
-                        game_options = {"fullscreen": fullscreen}
-                        if isometric:
-                            game_options["isometric"] = True
                         game = PixelGame(
                             host, port, resolve_player_name(menu.name),
-                            **game_options,
+                            fullscreen=fullscreen,
                         )
                         display = pygame.display.get_surface()
                         game.initialize(
@@ -2866,10 +2404,6 @@ def build_argument_parser():
         "--name", default=None,
         help="Заранее заполнить имя в главном меню; можно оставить пустым",
     )
-    parser.add_argument(
-        "--isometric", action="store_true",
-        help="Включить экспериментальную изометрическую проекцию карты",
-    )
     display_mode = parser.add_mutually_exclusive_group()
     display_mode.add_argument(
         "--windowed", dest="fullscreen", action="store_false",
@@ -2891,7 +2425,7 @@ def main(argv=None):
     try:
         run_client(
             args.host, args.port, name=args.name,
-            fullscreen=args.fullscreen, isometric=args.isometric,
+            fullscreen=args.fullscreen,
         )
     except OSError as exc:
         sys.exit(f"Не удалось подключиться к {args.host}:{args.port}: {exc}")

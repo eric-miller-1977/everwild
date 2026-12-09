@@ -43,10 +43,6 @@ from pixel_ui import (
 )
 import pixel_ui
 from keymap import normalize_pygame_event, pygame_control_rows
-from isometric import (
-    ISO_TILE_HEIGHT, ISO_TILE_WIDTH, diamond_points, grid_to_screen,
-    screen_angle_from_grid, screen_to_grid, visible_grid_bounds,
-)
 
 
 @pytest.mark.parametrize(
@@ -1036,76 +1032,6 @@ def test_v_no_longer_toggles_or_displays_the_weapon_radius():
 
 
 
-def test_isometric_projection_round_trips_grid_coordinates():
-    for x, y in ((0, 0), (3, 7), (-4, 12), (29, -8)):
-        screen_x, screen_y = grid_to_screen(x, y)
-        restored_x, restored_y = screen_to_grid(screen_x, screen_y)
-        assert restored_x == pytest.approx(x)
-        assert restored_y == pytest.approx(y)
-
-    assert (ISO_TILE_WIDTH, ISO_TILE_HEIGHT) == (40, 20)
-    assert diamond_points(10, 20) == (
-        (30, 20), (50, 30), (30, 40), (10, 30),
-    )
-
-
-def test_isometric_projection_maps_cardinal_grid_angles_to_screen_diagonals():
-    assert screen_angle_from_grid(0) == pytest.approx(26.565051, abs=1e-5)
-    assert screen_angle_from_grid(90) == pytest.approx(153.434949, abs=1e-5)
-    assert screen_angle_from_grid(180) == pytest.approx(206.565051, abs=1e-5)
-    assert screen_angle_from_grid(270) == pytest.approx(333.434949, abs=1e-5)
-
-
-def test_isometric_visible_bounds_cover_the_inverse_projected_viewport():
-    min_x, max_x, min_y, max_y = visible_grid_bounds(
-        40, 50, 1280, 720, padding=0,
-    )
-    assert min_x < 40 < max_x
-    assert min_y < 50 < max_y
-    assert max_x - min_x > 50
-    assert max_y - min_y > 50
-
-
-def test_draw_map_renders_ground_as_diamonds_in_isometric_mode():
-    game = object.__new__(PixelGame)
-    game.isometric = True
-    game._iso_tile_cache = {}
-    game.sprites = {}
-    game.seen = set()
-    game._seen_tiles = {}
-    game._seen_level_key = None
-    game.screen = pygame.Surface((160, 120))
-
-    def sprite(_key, frame=0, variant=0):
-        tile = pygame.Surface((TILE_SIZE, TILE_SIZE), pygame.SRCALPHA)
-        tile.fill((90, 170, 90, 255))
-        return tile
-
-    game._sprite = sprite
-    game._movement_frame = lambda *args, **kwargs: 0
-    game._draw_chatter_bubbles = lambda *args, **kwargs: None
-    game._draw_entity_health_bars = lambda *args, **kwargs: None
-    game._draw_world_overlays = lambda *args, **kwargs: None
-    game._draw_player_feedback = lambda *args, **kwargs: None
-    state = {
-        "level": {"w": 5, "h": 5, "structures": []},
-        "view": {
-            "x0": 0, "y0": 0,
-            "rows": ["     ", "     ", "  a  ", "     ", "     "],
-        },
-        "me": {"x": 2, "y": 2, "hp": 10, "maxhp": 10},
-        "entities": [], "players": [], "crops": [],
-        "day": {"phase": "day"},
-    }
-    surface = pygame.Surface((160, 120))
-    game._draw_map_isometric(surface, state)
-
-    # The player's diamond is centered on the screen, with transparent corners.
-    assert surface.get_at((80, 60))[:3] == (90, 170, 90)
-    assert surface.get_at((65, 53))[:3] == (35, 51, 40)
-    assert game._iso_tile_cache
-
-
 @pytest.mark.parametrize(
     ("fullscreen", "window_size", "expected_size", "expected_flags"),
     [
@@ -1147,8 +1073,6 @@ def test_windowed_mode_is_the_default_and_fullscreen_is_opt_in():
     assert parser.parse_args([]).fullscreen is False
     assert parser.parse_args(["--windowed"]).fullscreen is False
     assert parser.parse_args(["--fullscreen"]).fullscreen is True
-    assert parser.parse_args(["--isometric"]).isometric is True
-    assert parser.parse_args([]).isometric is False
 
     with pytest.raises(SystemExit):
         parser.parse_args(["--windowed", "--fullscreen"])
@@ -2607,27 +2531,6 @@ def test_menu_to_game_transition_uses_one_display_and_one_event_loop(monkeypatch
     assert created_games[0].initialized_screen is display
     assert created_games[0].name == "Tester"
     assert closed_networks == [True]
-
-
-def test_isometric_viewport_requests_the_grid_area_needed_by_the_diamond_projection():
-    class DummyNetwork:
-        def __init__(self):
-            self.message = None
-
-        def send(self, **message):
-            self.message = message
-
-    game = object.__new__(PixelGame)
-    game.isometric = True
-    game.net = DummyNetwork()
-    game.resize_viewport(1280, 820)
-
-    # 40x20 tiles need 37 cells of padding in both grid axes at 1280x820.
-    assert game.viewport_tiles_w == 75
-    assert game.viewport_tiles_h == 75
-    assert game.net.message == {
-        "t": "resize", "half_w": 37, "half_h": 37,
-    }
 
 
 def test_viewport_requests_enough_odd_tiles_to_cover_the_full_window():
