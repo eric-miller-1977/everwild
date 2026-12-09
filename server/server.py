@@ -32,8 +32,8 @@ import config
 from ambient_chatter import update_ambient_chatter
 from config import (BIOME_NAME, GLYPH, GRASS, OPAQUE, RNG, SIGHT,
                     STAIRS_DOWN, STAIRS_UP, WALKABLE)
-from data import (CRAFTING_STATIONS, CROP_SEED_TO_ID, CROPS, ITEMS, QUESTS,
-                  QUEST_ORDER, RECIPES, SKILLS)
+from data import (CRAFTING_STATIONS, CROP_SEED_TO_ID, CROPS, ITEMS,
+                  MAX_WEAPON_UPGRADE, QUESTS, QUEST_ORDER, RECIPES, SKILLS)
 from crafting import craft_recipe, place_station
 import entities
 from entities import Player
@@ -1406,7 +1406,7 @@ class GameServer:
                 and GameServer.merchant_item_allowed(npc, item_id))
         ]
         category = getattr(npc, 'shop_category', None) or 'general'
-        if category == 'weapons':
+        if category == 'weapons' and player.weapon < MAX_WEAPON_UPGRADE:
             offers.append({
                 'id': '__upgrade_weapon__',
                 'name': 'Улучшить оружие (+1 к урону)',
