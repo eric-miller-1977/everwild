@@ -10,9 +10,6 @@ def weapon_upgrade_cost(player):
     return 40 + 30 * player.weapon
 
 
-def armor_upgrade_cost(player):
-    return 35 + 25 * player.armor
-
 
 def _pay(player, cost):
     if player.gold < cost:
@@ -36,13 +33,6 @@ def upgrade_weapon(state):
     player.weapon += 1
     return 'Оружие улучшено: +1 к урону.'
 
-
-def upgrade_armor(state):
-    player = state['player']
-    if not _pay(player, armor_upgrade_cost(player)):
-        return NO_GOLD
-    player.armor += 1
-    return 'Доспех улучшен: +1 к защите.'
 
 
 
@@ -75,6 +65,8 @@ def sell_item(state, item_id, amount=1):
         player.equipped_weapon = None
     if item_id == player.equipped_tool and not player.inventory.has(item_id):
         player.equipped_tool = None
+    if item_id == player.equipped_armor and not player.inventory.has(item_id):
+        player.equipped_armor = None
     if item_id == 'watering_can' and not player.inventory.has(item_id):
         player.watering_can_uses = 0
 

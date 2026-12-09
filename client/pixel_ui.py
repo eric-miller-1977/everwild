@@ -37,6 +37,7 @@ AMMO_ITEM_IDS = frozenset(
 INVENTORY_CATEGORY_LABELS = (
     ("all", "Все"),
     ("weapon", "Оружие"),
+    ("armor", "Доспехи"),
     ("tool", "Инструменты"),
     ("food", "Еда"),
     ("material", "Материалы"),
@@ -523,6 +524,7 @@ class PixelUI:
             return "ammo"
         return {
             "weapon": "weapon",
+            "armor": "armor",
             "tool": "tool",
             "consumable": "food",
             "material": "material",
@@ -537,7 +539,7 @@ class PixelUI:
         tabs = [
             (category, label, counts[category])
             for category, label in INVENTORY_CATEGORY_LABELS
-            if category != "other" or counts["other"] > 0
+            if category not in ("other", "armor") or counts[category] > 0
         ]
         return tabs
 
@@ -581,7 +583,7 @@ class PixelUI:
             return
         item_id, _count = selected
         info = ITEMS[item_id]
-        if info.get("kind") in ("weapon", "tool") or item_id in CROP_SEED_TO_ID:
+        if info.get("kind") in ("weapon", "armor", "tool") or item_id in CROP_SEED_TO_ID:
             self.send("equip", item=item_id)
         elif info.get("heal"):
             self.send("use", item=item_id)
@@ -1551,6 +1553,7 @@ class PixelUI:
                 category_label = dict(INVENTORY_CATEGORY_LABELS).get(category, "Прочее")
                 equipped = (
                     (info.get("kind") == "weapon" and item_id == me.get("weapon"))
+                    or (info.get("kind") == "armor" and item_id == me.get("armor"))
                     or (info.get("kind") == "tool" and item_id == me.get("tool"))
                 )
                 meta = category_label + (" · экипировано" if equipped else "")
@@ -1594,6 +1597,8 @@ class PixelUI:
                     extra = f"Урон {atk[0]}–{atk[1]} · дальность {info.get('range', 1)}"
                     if info.get("ammo"):
                         extra += f" · боеприпасы: {counts.get(info['ammo'], 0)}"
+                elif info.get("kind") == "armor":
+                    extra = f"Защита +{info.get('defense', 0)}"
                 elif item_id == "watering_can":
                     extra = f"Воды: {me.get('water', 0)}/5"
                 extra_height = self.game.small_font.get_linesize() if extra else 0
@@ -1831,7 +1836,6 @@ class PixelUI:
             ),
             "armor": (
                 ("shop", "Открыть доспешную лавку"),
-                ("upgrade_armor", "Улучшить доспех"),
                 ("sell_meat", "Продать всё мясо"),
             ),
             "food": (
@@ -1853,7 +1857,6 @@ class PixelUI:
         return (
             ("buy_potion", "Купить зелье лечения (+12 HP)"),
             ("upgrade_weapon", "Улучшить оружие · +1 к урону"),
-            ("upgrade_armor", "Улучшить доспех · +1 к защите"),
             ("sell_meat", "Продать всё мясо"),
             ("shop", "Открыть магазин"),
         )
@@ -1866,7 +1869,7 @@ class PixelUI:
         )
         self._draw_line(
             surface,
-            f"Золото: {me.get('gold', 0)} · Оружие +{me.get('weapon_bonus', 0)} · Доспех +{me.get('armor_bonus', 0)}",
+            f"Золото: {me.get('gold', 0)} · Оружие +{me.get('weapon_bonus', 0)} · Доспех +{me.get('armor_defense', 0)}",
             left, top + 38, color=MUTED, max_width=width,
         )
         options = self._trade_options(modal)

@@ -654,7 +654,7 @@ def test_trade_jk_selection_and_enter_execute_selected_action():
         type=pygame.KEYDOWN, key=pygame.K_RETURN, unicode="", mod=0,
     ))
 
-    assert ui.game.actions == [("trade", {"action": "upgrade_armor"})]
+    assert ui.game.actions == [("trade", {"action": "sell_meat"})]
 
 
 def test_activity_submenus_return_to_category_menu_with_i_or_escape():
@@ -2839,7 +2839,7 @@ def test_city_professions_resolve_to_distinct_pixel_sprites():
     ("category", "expected_actions"),
     [
         ("weapons", ("shop", "upgrade_weapon", "sell_meat")),
-        ("armor", ("shop", "upgrade_armor", "sell_meat")),
+        ("armor", ("shop", "sell_meat")),
         ("food", ("shop", "buy_potion", "sell_meat")),
         ("materials", ("shop", "sell_meat")),
         ("tools", ("shop", "sell_meat")),
@@ -3370,3 +3370,61 @@ def test_quest_side_panel_height_follows_wrapped_description():
 
     assert 150 <= short_rect.height < 380
     assert short_rect.height < long_rect.height <= 380
+
+
+def test_armor_inventory_action_equips_selected_item():
+    actions = []
+    game = SimpleNamespace(
+        state={"me": {"inventory": [["leather_armor", 1]], "armor": None}},
+        send_action=lambda kind, **payload: actions.append((kind, payload)),
+    )
+    ui = PixelUI(game)
+    ui.open("inventory")
+
+    assert ui._inventory_category_for_item("leather_armor") == "armor"
+    assert "armor" in {category for category, _label, _count in ui._inventory_tabs()}
+    ui._item_action()
+
+    assert actions == [("equip", {"item": "leather_armor"})]
+
+
+def test_armor_overlay_sprites_are_transparent_and_distinct():
+    from pixel_assets import make_sprite
+
+    sprites = [
+        make_sprite("armor_leather"),
+        make_sprite("armor_chain"),
+        make_sprite("armor_plate"),
+    ]
+    assert all(sprite.get_size() == (16, 16) for sprite in sprites)
+    assert all(sprite.get_flags() & pygame.SRCALPHA for sprite in sprites)
+    assert len({pygame.image.tostring(sprite, "RGBA") for sprite in sprites}) == 3
+
+
+def test_trade_header_labels_equipped_armor_separately_from_skill_defense():
+    drawn_lines = []
+    pygame.font.init()
+    game = SimpleNamespace(
+        state={},
+        font=pygame.font.Font(None, 20),
+        tiny_font=pygame.font.Font(None, 16),
+    )
+    ui = PixelUI(game)
+    ui._draw_line = lambda _surface, text, *_args, **_kwargs: drawn_lines.append(text)
+    ui._draw_rows = lambda *_args, **_kwargs: None
+
+    ui._draw_trade(
+        pygame.Surface((640, 480)),
+        {"name": "Кузнец", "specialty": "Доспешник"},
+        20, 20, 600, 360, 32,
+        {
+            "gold": 80,
+            "weapon_bonus": 1,
+            "armor_defense": 2,
+            "skills": {"thick_skin": 3},
+        },
+    )
+
+    header = next(line for line in drawn_lines if line.startswith("Золото:"))
+    assert "Доспех +2" in header
+    assert "Защита +" not in header
