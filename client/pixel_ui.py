@@ -868,6 +868,14 @@ class PixelUI:
             return True
 
         if kind == "crafting":
+            # H selects recipes and L selects stations. While placing a
+            # station, H/L retain their normal west/east direction meaning.
+            if not modal.get("placing") and lower in ("h", "l"):
+                target_tab = "recipes" if lower == "h" else "stations"
+                if modal.get("tab") != target_tab:
+                    modal["tab"] = target_tab
+                    modal["cursor"] = 0
+                return True
             if key == pygame.K_TAB:
                 modal["tab"] = "stations" if modal.get("tab") == "recipes" else "recipes"
                 modal["cursor"] = 0
@@ -1632,12 +1640,12 @@ class PixelUI:
         gap = 12
         tab_width = max(1, (width - gap) // 2)
         self._draw_control(
-            surface, "Рецепты [Tab]",
+            surface, "Рецепты [H]",
             pygame.Rect(left, tab_y, tab_width, 30),
             color=(119, 83, 43) if tab == "recipes" else PANEL_ALT,
         )
         self._draw_control(
-            surface, "Станции [Tab]",
+            surface, "Станции [L]",
             pygame.Rect(left + tab_width + gap, tab_y, tab_width, 30),
             color=(119, 83, 43) if tab == "stations" else PANEL_ALT,
         )
