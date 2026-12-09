@@ -26,7 +26,9 @@ def hit(attacker, defender):
     dmg = RNG.randint(*attack_range) + upgrade
     if hasattr(attacker, 'skills'):
         dmg += attacker.skills.get('power_strike', 0)
-    dmg = max(1, dmg - getattr(defender, 'armor', 0))
+    armor_info = ITEMS.get(getattr(defender, 'equipped_armor', None)) or {}
+    armor_rating = getattr(defender, 'armor', 0) + armor_info.get('defense', 0)
+    dmg = max(1, dmg - armor_rating)
     if hasattr(defender, 'skills'):
         dmg = max(1, dmg - defender.skills.get('thick_skin', 0))
     # Dead entities cannot receive further damage. Keep HP in the valid range
