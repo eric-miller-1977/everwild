@@ -587,12 +587,12 @@ def _draw_ground_cell(surface, wx, wy, tile_id, region_id, px, py):
 
     jitter_x, jitter_y = rng.randint(-5, 5), rng.randint(-5, 5)
     radius_x, radius_y = rng.randint(11, 18), rng.randint(9, 16)
-    _ellipse(
+    _screen_ellipse(
         surface, base,
         (cx - radius_x + jitter_x, cy - radius_y + jitter_y,
          radius_x * 2, radius_y * 2),
     )
-    _ellipse(
+    _screen_ellipse(
         surface, light,
         (cx - radius_x * .45 + jitter_x, cy - radius_y * .55 + jitter_y,
          radius_x * .8, radius_y * .55),
