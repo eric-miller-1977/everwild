@@ -419,6 +419,20 @@ def _animal_sprite(variant: int = 0, frame: int = 0) -> pygame.Surface:
 
 
 def _small_prop_sprite(kind: str, variant: int = 0, frame: int = 0) -> pygame.Surface:
+    if kind == "cart":
+        image = _canvas(66, 42)
+        _ellipse(image, (17, 27, 18, 90), (4, 34, 58, 6))
+        _ellipse(image, (37, 31, 25), (10, 25, 16, 15))
+        _ellipse(image, (37, 31, 25), (43, 25, 16, 15))
+        _ellipse(image, (153, 119, 75), (13, 28, 10, 9))
+        _ellipse(image, (153, 119, 75), (46, 28, 10, 9))
+        _poly(image, (73, 47, 31), [(5, 12), (53, 12), (50, 29), (10, 29)])
+        _poly(image, (148, 98, 57), [(8, 13), (50, 13), (47, 25), (11, 25)])
+        _line(image, (215, 162, 97), (11, 15), (47, 15), 1)
+        _ellipse(image, (114, 83, 55), (19, 3, 16, 15))
+        _ellipse(image, (181, 133, 81), (22, 5, 11, 10))
+        _poly(image, (77, 82, 51), [(34, 7), (45, 2), (52, 13), (40, 17)])
+        return _finish(image, (66, 42))
     if kind == "stump":
         image = _canvas(46, 40)
         _ellipse(image, (17, 27, 18, 95), (3, 31, 39, 7))
@@ -512,7 +526,7 @@ def make_sprite(kind: str, variant: int = 0, frame: int = 0) -> pygame.Surface:
         image = _character_sprite(variant, frame)
     elif kind == "animal":
         image = _animal_sprite(variant, frame)
-    elif kind in {"stump", "log", "mushrooms", "sign", "cave", "workbench", "chest"}:
+    elif kind in {"stump", "log", "mushrooms", "sign", "cave", "workbench", "chest", "cart"}:
         image = _small_prop_sprite(kind, variant, frame)
     elif kind == "reeds":
         image = _canvas(42, 52)
@@ -735,7 +749,16 @@ def _actor_variant(key: str) -> int:
 
 
 def _animal_variant(key: str) -> int:
+    regional = {
+        "entity_B": 4, "entity_W": 1, "entity_F": 2, "entity_R": 2,
+        "entity_Q": 4, "entity_Y": 1, "entity_L": 4, "entity_K": 4,
+        "entity_T": 4, "entity_V": 1, "entity_X": 4,
+    }
+    if key in regional:
+        return regional[key]
     value = str(key).lower()
+    if value.endswith("_r"):
+        return 0
     if value.endswith(("_w", "_b")) or "wolf" in value:
         return 1
     if value.endswith(("_d", "_e", "_r")) or "deer" in value or "fox" in value:
@@ -964,15 +987,20 @@ def draw_map(game, surface, state):
         ex, ey = int(entity["x"]), int(entity["y"])
         key = entity_sprite_key(entity)
         humanoid = _is_humanoid(key)
-        variant = _actor_variant(key) if humanoid else _animal_variant(key)
-        sprite_kind = "actor" if humanoid else "animal"
         frame = game._movement_frame(
             game._entity_animation_key(entity, "entity", index), ex, ey,
         )
+        if key == "entity_C":
+            sprite = make_sprite("chest")
+        elif key == "entity_caravan":
+            sprite = make_sprite("cart")
+        elif humanoid:
+            sprite = make_sprite("actor", _actor_variant(key), frame)
+        else:
+            sprite = make_sprite("animal", _animal_variant(key), frame)
         center = _cell_center(ex, ey, offset_x, offset_y)
         operations.append((ey + .98, 8, ex, "sprite", (
-            make_sprite(sprite_kind, variant, frame),
-            (round(center[0]), round(center[1] + 7)), "midbottom",
+            sprite, (round(center[0]), round(center[1] + 7)), "midbottom",
         )))
 
     for index, other in enumerate(state.get("players", [])):
