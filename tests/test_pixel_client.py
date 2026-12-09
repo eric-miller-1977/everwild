@@ -1089,7 +1089,10 @@ def test_draw_map_renders_ground_as_diamonds_in_isometric_mode():
     game._draw_player_feedback = lambda *args, **kwargs: None
     state = {
         "level": {"w": 5, "h": 5, "structures": []},
-        "view": {"x0": 0, "y0": 0, "rows": ["aaaaa"] * 5},
+        "view": {
+            "x0": 0, "y0": 0,
+            "rows": ["     ", "     ", "  a  ", "     ", "     "],
+        },
         "me": {"x": 2, "y": 2, "hp": 10, "maxhp": 10},
         "entities": [], "players": [], "crops": [],
         "day": {"phase": "day"},
@@ -1099,7 +1102,7 @@ def test_draw_map_renders_ground_as_diamonds_in_isometric_mode():
 
     # The player's diamond is centered on the screen, with transparent corners.
     assert surface.get_at((80, 60))[:3] == (90, 170, 90)
-    assert surface.get_at((65, 53))[:3] != (90, 170, 90)
+    assert surface.get_at((65, 53))[:3] == (35, 51, 40)
     assert game._iso_tile_cache
 
 

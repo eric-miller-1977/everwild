@@ -2516,7 +2516,7 @@ class PixelGame:
         ))
         pygame.display.set_caption(
             "Everwild — Изометрический прототип"
-            if self.isometric else "Everwild — Pixel Client"
+            if getattr(self, "isometric", False) else "Everwild — Pixel Client"
         )
         self.resize_viewport(*self.screen.get_size())
 
@@ -2797,9 +2797,12 @@ def run_client(host: str, port: int, *, name: str | None = None,
                     action = menu.handle_event(event)
                     if action == "start":
                         pygame.key.stop_text_input()
+                        game_options = {"fullscreen": fullscreen}
+                        if isometric:
+                            game_options["isometric"] = True
                         game = PixelGame(
                             host, port, resolve_player_name(menu.name),
-                            fullscreen=fullscreen, isometric=isometric,
+                            **game_options,
                         )
                         display = pygame.display.get_surface()
                         game.initialize(
