@@ -3370,3 +3370,31 @@ def test_quest_side_panel_height_follows_wrapped_description():
 
     assert 150 <= short_rect.height < 380
     assert short_rect.height < long_rect.height <= 380
+
+
+def test_armor_inventory_action_equips_selected_item():
+    actions = []
+    game = SimpleNamespace(
+        state={"me": {"inventory": [["leather_armor", 1]], "armor": None}},
+        send_action=lambda kind, **payload: actions.append((kind, payload)),
+    )
+    ui = PixelUI(game)
+    ui.open("inventory")
+
+    assert ui._inventory_category_for_item("leather_armor") == "armor"
+    ui._item_action()
+
+    assert actions == [("equip", {"item": "leather_armor"})]
+
+
+def test_armor_overlay_sprites_are_transparent_and_distinct():
+    from pixel_assets import make_sprite
+
+    sprites = [
+        make_sprite("armor_leather"),
+        make_sprite("armor_chain"),
+        make_sprite("armor_plate"),
+    ]
+    assert all(sprite.get_size() == (16, 16) for sprite in sprites)
+    assert all(sprite.get_flags() & pygame.SRCALPHA for sprite in sprites)
+    assert len({pygame.image.tostring(sprite, "RGBA") for sprite in sprites}) == 3
