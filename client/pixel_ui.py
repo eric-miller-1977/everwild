@@ -932,7 +932,8 @@ class PixelUI:
                 self._activate()
             return True
         elif kind == "trade":
-            options = self._trade_options(modal)
+            me = self.game.state.get("me", {})
+            options = self._trade_options(modal, me.get("weapon_bonus", 0))
             if lower in {"1", "2", "3", "4", "5"} and int(lower) <= len(options):
                 self._trade_action(options[int(lower) - 1][0])
             elif lower == "x":
@@ -1825,8 +1826,8 @@ class PixelUI:
             )
 
     @staticmethod
-    def _trade_options(modal):
-        """Return only the actions supported by this exact merchant specialty."""
+    def _trade_options(modal, weapon_bonus=0):
+        """Return only actions supported by this merchant and current upgrades."""
         category = modal.get("shop_category", "general")
         options = {
             "weapons": (
@@ -1852,14 +1853,18 @@ class PixelUI:
                 ("sell_meat", "Продать всё мясо"),
             ),
         }
-        if category in options:
-            return options[category]
-        return (
+        selected = options.get(category, (
             ("buy_potion", "Купить зелье лечения (+12 HP)"),
             ("upgrade_weapon", "Улучшить оружие · +1 к урону"),
             ("sell_meat", "Продать всё мясо"),
             ("shop", "Открыть магазин"),
-        )
+        ))
+        if weapon_bonus >= game_data.MAX_WEAPON_UPGRADE:
+            selected = tuple(
+                (action, label) for action, label in selected
+                if action != "upgrade_weapon"
+            )
+        return selected
 
     def _draw_trade(self, surface, modal, left, top, width, height, row_h, me):
         title = modal.get("specialty") or "Торговец"
@@ -1872,7 +1877,7 @@ class PixelUI:
             f"Золото: {me.get('gold', 0)} · Оружие +{me.get('weapon_bonus', 0)} · Доспех +{me.get('armor_defense', 0)}",
             left, top + 38, color=MUTED, max_width=width,
         )
-        options = self._trade_options(modal)
+        options = self._trade_options(modal, me.get("weapon_bonus", 0))
         rows = [
             (f"{index}. {label}", "", "")
             for index, (_action, label) in enumerate(options, 1)
