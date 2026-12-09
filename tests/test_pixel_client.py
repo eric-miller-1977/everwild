@@ -3403,7 +3403,9 @@ def test_armor_overlay_sprites_are_transparent_and_distinct():
 
 def test_trade_header_labels_equipped_armor_separately_from_skill_defense():
     drawn_lines = []
-    ui = PixelUI(SimpleNamespace(state={}))
+    pygame.font.init()
+    game = SimpleNamespace(state={}, font=pygame.font.Font(None, 20))
+    ui = PixelUI(game)
     ui._draw_line = lambda _surface, text, *_args, **_kwargs: drawn_lines.append(text)
     ui._draw_rows = lambda *_args, **_kwargs: None
 
