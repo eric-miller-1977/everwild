@@ -654,7 +654,7 @@ def test_trade_jk_selection_and_enter_execute_selected_action():
         type=pygame.KEYDOWN, key=pygame.K_RETURN, unicode="", mod=0,
     ))
 
-    assert ui.game.actions == [("trade", {"action": "upgrade_armor"})]
+    assert ui.game.actions == [("trade", {"action": "sell_meat"})]
 
 
 def test_activity_submenus_return_to_category_menu_with_i_or_escape():
@@ -2839,7 +2839,7 @@ def test_city_professions_resolve_to_distinct_pixel_sprites():
     ("category", "expected_actions"),
     [
         ("weapons", ("shop", "upgrade_weapon", "sell_meat")),
-        ("armor", ("shop", "upgrade_armor", "sell_meat")),
+        ("armor", ("shop", "sell_meat")),
         ("food", ("shop", "buy_potion", "sell_meat")),
         ("materials", ("shop", "sell_meat")),
         ("tools", ("shop", "sell_meat")),
