@@ -392,11 +392,151 @@ def test_main_menu_control_guide_uses_the_current_hotkey_table():
     assert HOTKEYS["tool"] in keys
     assert HOTKEYS["farm"] in keys
     assert HOTKEYS["fertilize"] in keys
+    assert HOTKEYS["inventory"] in keys
+    assert "H/L" in keys
+    assert "c" not in {key.lower() for key in keys}
+    assert "b" not in {key.lower() for key in keys}
+    assert "m" not in {key.lower() for key in keys}
     assert HOTKEYS["side_panels"] in keys
     assert HOTKEYS["journal"] in keys
     assert "WASD" not in keys
     assert "Q" not in keys
     assert "Перемещение по миру" in descriptions
+
+
+def test_character_menu_opens_with_i_and_hl_cycles_all_sections():
+    sent = []
+    game = SimpleNamespace(
+        state={"me": {}, "level": {}},
+        send_action=lambda command, **payload: sent.append((command, payload)),
+    )
+    ui = PixelUI(game)
+
+    ui.open_activity_menu()
+    assert ui.modal["kind"] == "activity_menu"
+    assert ui.modal["category_index"] == 0
+
+    for expected in (1, 2, 3, 0):
+        ui.handle_key(SimpleNamespace(
+            type=pygame.KEYDOWN, key=pygame.K_l, unicode="l", mod=0,
+        ))
+        assert ui.modal["category_index"] == expected
+
+    ui.handle_key(SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_h, unicode="р", mod=0,
+    ))
+    assert ui.modal["category_index"] == 3
+    assert sent == []
+
+    ui.handle_key(SimpleNamespace(
+        type=pygame.KEYDOWN, key=pygame.K_ESCAPE, unicode="", mod=0,
+    ))
+    ui.open_activity_menu()
+    assert ui.modal["category_index"] == 3
+
+
+def test_character_menu_enter_opens_selected_submenu_and_escape_returns():
+    game = SimpleNamespace(
+        state={"me": {}, "level": {}},
+        send_action=lambda *_args, **_payload: None,
+    )
+    ui = PixelUI(game)
+    event = lambda key, char="": SimpleNamespace(
+        type=pygame.KEYDOWN, key=key, unicode=char, mod=0,
+    )
+
+    ui.open_activity_menu()
+    ui.handle_key(event(pygame.K_l, "l"))
+    ui.handle_key(event(pygame.K_RETURN))
+    assert [modal["kind"] for modal in ui.stack] == [
+        "activity_menu", "crafting",
+    ]
+
+    ui.handle_key(event(pygame.K_ESCAPE))
+    assert ui.modal["kind"] == "activity_menu"
+    assert ui.modal["category_index"] == 1
+
+    ui.handle_key(event(pygame.K_h, "р"))
+    ui.handle_key(event(pygame.K_RETURN))
+    assert ui.modal["kind"] == "inventory"
+    assert ui.modal["inventory_category"] == "all"
+
+    ui.handle_key(event(pygame.K_i, "ш"))
+    assert ui.modal["kind"] == "activity_menu"
+    ui.handle_key(event(pygame.K_ESCAPE))
+    assert ui.modal is None
+
+
+def test_character_menu_farm_section_requests_livestock_once_and_respects_dungeons():
+    sent = []
+    game = SimpleNamespace(
+        state={"me": {}, "level": {}},
+        send_action=lambda command, **payload: sent.append((command, payload)),
+    )
+    ui = PixelUI(game)
+    event = lambda key, char="": SimpleNamespace(
+        type=pygame.KEYDOWN, key=key, unicode=char, mod=0,
+    )
+
+    ui.open_activity_menu()
+    ui.handle_key(event(pygame.K_l, "l"))
+    ui.handle_key(event(pygame.K_l, "l"))
+    ui.handle_key(event(pygame.K_RETURN))
+
+    assert ui.modal["kind"] == "livestock"
+    assert [modal["kind"] for modal in ui.stack] == [
+        "activity_menu", "livestock",
+    ]
+    assert sent == [("livestock", {"action": "list"})]
+
+    ui.handle_key(event(pygame.K_ESCAPE))
+    game.state["level"]["dungeon"] = True
+    ui.handle_key(event(pygame.K_RETURN))
+    assert ui.modal["kind"] == "activity_menu"
+    assert sent == [("livestock", {"action": "list"})]
+
+
+def test_character_menu_draws_at_compact_and_wide_resolutions():
+    pygame.font.init()
+    game = SimpleNamespace(
+        font=pygame.font.Font(None, 28),
+        small_font=pygame.font.Font(None, 20),
+        tiny_font=pygame.font.Font(None, 16),
+        state={"me": {}},
+    )
+    ui = PixelUI(game)
+    ui.open_activity_menu()
+
+    for size in ((460, 380), (620, 520), (1280, 820)):
+        surface = pygame.Surface(size)
+        ui.draw(surface)
+        assert surface.get_clip() == surface.get_rect()
+
+
+def test_global_management_shortcuts_only_open_the_character_menu():
+    calls = []
+    game = object.__new__(PixelGame)
+    game.ui = SimpleNamespace(
+        modal=False, side_panel=None,
+        open_activity_menu=lambda: calls.append("activity"),
+        open_interaction=lambda: None,
+    )
+    game.chat = None
+    game.aim_angle = None
+    game.pending_action = None
+    game.net = SimpleNamespace(send=lambda **_message: None)
+
+    def press(key, char):
+        game.handle_key(SimpleNamespace(
+            type=pygame.KEYDOWN, key=key, unicode=char, mod=0,
+        ))
+
+    press(pygame.K_i, "ш")
+    press(pygame.K_c, "с")
+    press(pygame.K_b, "и")
+    press(pygame.K_m, "ь")
+
+    assert calls == ["activity"]
 
 
 def test_crafting_status_checks_server_snapshot_inventory_and_station_range():
@@ -516,21 +656,25 @@ def test_trade_jk_selection_and_enter_execute_selected_action():
     assert ui.game.actions == [("trade", {"action": "upgrade_armor"})]
 
 
-def test_original_modal_close_shortcuts_are_preserved():
+def test_activity_submenus_return_to_category_menu_with_i_or_escape():
     game = SimpleNamespace(state=None, send_action=lambda *args, **kwargs: None)
-    ui = PixelUI(game)
-    event = lambda key, char: SimpleNamespace(
+    event = lambda key, char="": SimpleNamespace(
         type=pygame.KEYDOWN, key=key, unicode=char, mod=0,
     )
 
-    for kind, key, char in (
-        ("inventory", pygame.K_i, "i"),
-        ("crafting", pygame.K_c, "c"),
-        ("skills", pygame.K_b, "b"),
-    ):
-        ui.open(kind)
-        ui.handle_key(event(key, char))
-        assert ui.modal is None
+    for kind in ("inventory", "crafting", "livestock", "skills"):
+        ui = PixelUI(game)
+        ui.open_activity_menu()
+        ui.push(kind)
+        ui.handle_key(event(pygame.K_ESCAPE))
+        assert ui.modal["kind"] == "activity_menu"
+
+        ui.push(kind)
+        ui.handle_key(event(pygame.K_i, "i"))
+        assert ui.modal["kind"] == "activity_menu"
+
+    ui.handle_key(event(pygame.K_ESCAPE))
+    assert ui.modal is None
 
 
 def test_elder_dialogue_can_open_and_return_from_village_overview():

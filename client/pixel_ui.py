@@ -44,6 +44,13 @@ INVENTORY_CATEGORY_LABELS = (
     ("other", "Прочее"),
 )
 
+ACTIVITY_MENU_CATEGORIES = (
+    ("inventory", "Рюкзак", "Экипировка, предметы и расходники"),
+    ("crafting", "Ремесло", "Рецепты и установка производственных станций"),
+    ("livestock", "Ферма", "Покупка, кормление и сбор продукции"),
+    ("skills", "Навыки", "Изучение и улучшение умений персонажа"),
+)
+
 # A warm woodland palette: deep forest shadows, walnut panels and parchment text.
 BG = (36, 43, 35)
 PANEL = (61, 49, 38)
@@ -277,6 +284,7 @@ class PixelUI:
         self.toast = ""
         self.toast_until = 0.0
         self.side_panel: str | None = None
+        self.activity_category_index = 0
 
     @property
     def modal(self):
@@ -375,6 +383,13 @@ class PixelUI:
         """Open the scrollable event journal, keeping the newest entries at the bottom."""
         self.open("journal", scroll=0)
 
+    def open_activity_menu(self):
+        """Open the character hub that contains inventory, crafting, farm and skills."""
+        self.open(
+            "activity_menu",
+            category_index=self.activity_category_index,
+        )
+
     def _pause_action(self, action):
         if action == "resume":
             self.close()
@@ -389,23 +404,52 @@ class PixelUI:
         elif action == "quit":
             self.game.closed = True
 
-    def open_inventory(self):
-        self.open("inventory", inventory_category="all")
+    def _open_screen(self, kind, *, nested=False, **values):
+        if nested:
+            self.push(kind, **values)
+        else:
+            self.open(kind, **values)
 
-    def open_crafting(self):
-        self.open("crafting", tab="recipes", placing=False, message="")
+    def open_inventory(self, *, nested=False):
+        self._open_screen(
+            "inventory", nested=nested, inventory_category="all",
+        )
 
-    def open_skills(self):
-        self.open("skills", message="")
+    def open_crafting(self, *, nested=False):
+        self._open_screen(
+            "crafting", nested=nested,
+            tab="recipes", placing=False, message="",
+        )
 
-    def open_livestock(self):
+    def open_skills(self, *, nested=False):
+        self._open_screen("skills", nested=nested, message="")
+
+    def open_livestock(self, *, nested=False):
         level = (self.game.state or {}).get("level", {})
         if level.get("dungeon"):
             self.notify("Животными можно управлять только на поверхности.")
             return
         self.farm_data = None
-        self.open("livestock", message="")
+        self._open_screen("livestock", nested=nested, message="")
         self.send("livestock", action="list")
+
+    def _open_activity_category(self):
+        modal = self.modal
+        if not modal or modal.get("kind") != "activity_menu":
+            return
+        index = max(
+            0, min(len(ACTIVITY_MENU_CATEGORIES) - 1,
+                   int(modal.get("category_index", 0))),
+        )
+        self.activity_category_index = index
+        category = ACTIVITY_MENU_CATEGORIES[index][0]
+        openers = {
+            "inventory": self.open_inventory,
+            "crafting": self.open_crafting,
+            "livestock": self.open_livestock,
+            "skills": self.open_skills,
+        }
+        openers[category](nested=True)
 
     @staticmethod
     def _is_city_cat(entity):
@@ -641,7 +685,9 @@ class PixelUI:
         if not self.modal:
             return
         kind = self.modal["kind"]
-        if kind == "inventory":
+        if kind == "activity_menu":
+            self._open_activity_category()
+        elif kind == "inventory":
             self._item_action()
         elif kind == "crafting":
             self._craft_action()
@@ -759,10 +805,26 @@ class PixelUI:
             elif key in (pygame.K_RETURN, pygame.K_SPACE):
                 self._pause_action(actions[modal.get("cursor", 0) % len(actions)])
             return True
+        if kind == "activity_menu":
+            categories_count = len(ACTIVITY_MENU_CATEGORIES)
+            if key == pygame.K_ESCAPE or lower == HOTKEYS["inventory"].lower():
+                self.close()
+            elif lower == "h":
+                modal["category_index"] = (
+                    modal.get("category_index", 0) - 1
+                ) % categories_count
+                self.activity_category_index = modal["category_index"]
+            elif lower == "l":
+                modal["category_index"] = (
+                    modal.get("category_index", 0) + 1
+                ) % categories_count
+                self.activity_category_index = modal["category_index"]
+            elif key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                self._activate()
+            return True
         close_shortcuts = {
-            "inventory": {HOTKEYS["inventory"].lower()},
-            "crafting": {HOTKEYS["crafting"].lower()},
-            "skills": {HOTKEYS["skills"].lower()},
+            kind: {HOTKEYS["inventory"].lower()}
+            for kind in ("inventory", "crafting", "skills", "livestock")
         }
         if (key == pygame.K_ESCAPE
                 or lower in close_shortcuts.get(kind, set())):
@@ -998,6 +1060,54 @@ class PixelUI:
         rendered = self.game.small_font.render(label, True, TEXT)
         surface.blit(rendered, text_rect)
 
+    def _draw_activity_menu(self, surface, modal, left, top, width, height):
+        """Draw four selectable sections in a compact horizontal category strip."""
+        categories = ACTIVITY_MENU_CATEGORIES
+        gap = 8
+        card_width = max(1, (width - gap * (len(categories) - 1)) // len(categories))
+        card_height = min(82, max(56, height // 2))
+        card_top = top + max(0, (height - card_height - 56) // 2)
+        selected = int(modal.get("category_index", 0)) % len(categories)
+
+        for index, (_kind, label, _description) in enumerate(categories):
+            rect = pygame.Rect(
+                left + index * (card_width + gap), card_top,
+                card_width, card_height,
+            )
+            is_selected = index == selected
+            pygame.draw.rect(
+                surface, (35, 30, 24), rect.move(0, 3), border_radius=8,
+            )
+            pygame.draw.rect(
+                surface,
+                (119, 83, 43) if is_selected else PANEL_ALT,
+                rect, border_radius=8,
+            )
+            pygame.draw.rect(
+                surface, ACCENT if is_selected else BORDER,
+                rect, 2 if is_selected else 1, border_radius=8,
+            )
+            label_text = fit_control_label(
+                self.game.tiny_font, label, max(0, rect.width - 10),
+            )
+            rendered = self.game.tiny_font.render(label_text, True, TEXT)
+            surface.blit(rendered, rendered.get_rect(center=rect.center))
+
+        description = categories[selected][2]
+        lines = wrap_ui_text(
+            self.game.small_font, description, width, 3,
+        )
+        line_height = self.game.small_font.get_linesize() + 2
+        description_top = card_top + card_height + 18
+        for index, line in enumerate(lines):
+            rendered = self.game.small_font.render(line, True, MUTED)
+            surface.blit(
+                rendered,
+                rendered.get_rect(
+                    center=(left + width // 2, description_top + index * line_height),
+                ),
+            )
+
     def draw(self, surface):
         if not self.modal:
             if self.side_panel:
@@ -1018,6 +1128,7 @@ class PixelUI:
         kind = modal["kind"]
         titles = {
             "journal": "Журнал событий",
+            "activity_menu": "Меню персонажа",
             "pause": "Пауза и настройки",
             "controls": "Управление",
             "inventory": "Рюкзак", "crafting": "Ремесло",
@@ -1028,7 +1139,7 @@ class PixelUI:
             "shop": "Магазин", "entity": "Информация",
             "village": "Состояние деревни",
         }
-        panel_height = None
+        panel_height = 300 if kind == "activity_menu" else None
         if kind == "dialogue":
             panel_width = max(1, min(820, surface.get_width() - 36))
             panel_height = dialogue_panel_height(
@@ -1045,6 +1156,8 @@ class PixelUI:
 
         if kind == "journal":
             self._draw_journal(surface, modal, left, top, width, height)
+        elif kind == "activity_menu":
+            self._draw_activity_menu(surface, modal, left, top, width, height)
         elif kind == "pause":
             self._draw_pause(surface, modal, left, top, width, height)
         elif kind == "controls":
@@ -1077,12 +1190,16 @@ class PixelUI:
         footer = (
             "J/K: прокрутка · Esc: назад"
             if kind in ("journal", "village", "controls") else
+            "H/L: категория · Enter: открыть · Esc/I: назад"
+            if kind == "activity_menu" else
             "J/K: выбор · Enter: действие · Esc: назад"
             if kind == "pause" else
-            "Enter: действие    H/L: категория    J/K: выбор    Esc: назад"
+            "Enter: действие    H/L: категория    J/K: выбор    Esc/I: к разделам"
             if kind == "inventory" else
             "Enter: продать одну    X: продать стопку    J/K: выбор    Esc: назад"
             if kind == "sell" else
+            "J/K: выбор · Enter: действие · Esc/I: к разделам"
+            if kind in ("crafting", "skills", "livestock") else
             "Enter: действие    J/K: выбор    Esc: назад"
         )
         if kind == "shop":
