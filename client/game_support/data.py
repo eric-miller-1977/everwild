@@ -29,6 +29,17 @@ ITEMS = {
     'wool': dict(name='Шерсть', kind='material', price=8, shop_tier=0,
                  desc='Продукт от овцы. Можно продать или использовать в ремесле.'),
 
+    # Доспехи — стаковое снаряжение с фиксированной защитой.
+    'leather_armor': dict(name='Кожаный доспех', kind='armor', defense=1,
+                          price=75, shop_tier=0, sprite='armor_leather',
+                          desc='Лёгкий доспех из шкур и шерсти. Защита +1.'),
+    'chainmail': dict(name='Кольчуга', kind='armor', defense=2,
+                      price=160, shop_tier=1, sprite='armor_chain',
+                      desc='Кольчужный доспех из железных колец. Защита +2.'),
+    'crystal_plate': dict(name='Кристаллический панцирь', kind='armor', defense=3,
+                          price=300, shop_tier=2, sprite='armor_plate',
+                          desc='Тяжёлый панцирь с горным кристаллом. Защита +3.'),
+
     # Боевые предметы. Топор для рубки имеет отдельный id: hatchet.
     'sword': dict(name='Меч', kind='weapon', atk=(4, 7), range=1,
                   price=45, shop_tier=0,
@@ -196,6 +207,18 @@ RECIPES = {
         name='Ковать меч', category='equipment',
         ingredients={'board': 2, 'iron_ore': 4},
         result='sword', amount=1, station='forge'),
+    'leather_armor': dict(
+        name='Сшить кожаный доспех', category='equipment',
+        ingredients={'hide': 4, 'wool': 2},
+        result='leather_armor', amount=1, station='forge'),
+    'chainmail': dict(
+        name='Сковать кольчугу', category='equipment',
+        ingredients={'iron_ore': 5, 'wool': 2},
+        result='chainmail', amount=1, station='forge'),
+    'crystal_plate': dict(
+        name='Сковать кристаллический панцирь', category='equipment',
+        ingredients={'iron_ore': 7, 'crystal': 2},
+        result='crystal_plate', amount=1, station='forge'),
 }
 
 # Совместимость со старыми экранами и внешними модулями, использовавшими
@@ -228,15 +251,17 @@ SELL_PRICES = {
     'carrot': 3, 'potato': 3, 'fertilizer': 3,
     'watering_can': 17, 'bread': 5, 'vegetable_stew': 8,
     'hay': 2, 'egg': 3, 'milk': 5, 'wool': 8, 'hide': 7, 'crystal': 40,
+    'leather_armor': 37, 'chainmail': 80, 'crystal_plate': 150,
 }
 
 # Рост идёт игровыми тиками мира (один тик примерно 0,6 секунды реального времени).
 WHEAT_GROW_TICKS = 30
 
-KIND_ORDER = ('consumable', 'weapon', 'tool', 'material')
+KIND_ORDER = ('consumable', 'weapon', 'armor', 'tool', 'material')
 KIND_NAMES = {
     'consumable': 'Расходуемое',
     'weapon': 'Оружие',
+    'armor': 'Доспехи',
     'tool': 'Инструменты',
     'material': 'Материалы',
 }
@@ -399,14 +424,15 @@ CHEST_LOOT = {
             table=[('potion', 30, (1, 2)), ('arrow', 25, (3, 6)),
                    ('stone', 10, (3, 6)), ('meat', 10, (1, 2)),
                    ('spear', 8, (1, 1)), ('bow', 8, (1, 1)),
-                   ('axe', 5, (1, 1))]),
+                   ('axe', 5, (1, 1)), ('leather_armor', 4, (1, 1))]),
     2: dict(rolls=(1, 3), gold=(15, 35),
             table=[('potion', 25, (1, 3)), ('arrow', 20, (4, 8)),
                    ('bolt', 20, (3, 6)), ('axe', 10, (1, 1)),
                    ('hammer', 10, (1, 1)), ('crossbow', 8, (1, 1)),
-                   ('bow', 7, (1, 1))]),
+                   ('bow', 7, (1, 1)), ('chainmail', 4, (1, 1))]),
     3: dict(rolls=(2, 3), gold=(30, 60),
             table=[('potion', 30, (2, 3)), ('bolt', 20, (4, 8)),
                    ('arrow', 15, (5, 10)), ('hammer', 15, (1, 1)),
-                   ('crossbow', 15, (1, 1)), ('axe', 5, (1, 1))]),
+                   ('crossbow', 15, (1, 1)), ('axe', 5, (1, 1)),
+                   ('crystal_plate', 4, (1, 1))]),
 }
