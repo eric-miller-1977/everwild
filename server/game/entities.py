@@ -143,6 +143,7 @@ class Player(Entity):
         super().__init__(x, y, '@', 'Ты', 20, (3, 5), 'бьёшь', 'player')
         self.inventory = Inventory({'gold': 10, 'potion': 1, 'sword': 1})
         self.equipped_weapon = 'sword'
+        self.equipped_armor = None
         self.equipped_tool = None
         self.selected_crop = 'wheat'
         self.watering_can_uses = 0
