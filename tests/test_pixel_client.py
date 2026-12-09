@@ -1043,9 +1043,9 @@ def test_isometric_projection_round_trips_grid_coordinates():
         assert restored_x == pytest.approx(x)
         assert restored_y == pytest.approx(y)
 
-    assert (ISO_TILE_WIDTH, ISO_TILE_HEIGHT) == (32, 16)
+    assert (ISO_TILE_WIDTH, ISO_TILE_HEIGHT) == (40, 20)
     assert diamond_points(10, 20) == (
-        (26, 20), (42, 28), (26, 36), (10, 28),
+        (30, 20), (50, 30), (30, 40), (10, 30),
     )
 
 
@@ -2607,6 +2607,27 @@ def test_menu_to_game_transition_uses_one_display_and_one_event_loop(monkeypatch
     assert created_games[0].initialized_screen is display
     assert created_games[0].name == "Tester"
     assert closed_networks == [True]
+
+
+def test_isometric_viewport_requests_the_grid_area_needed_by_the_diamond_projection():
+    class DummyNetwork:
+        def __init__(self):
+            self.message = None
+
+        def send(self, **message):
+            self.message = message
+
+    game = object.__new__(PixelGame)
+    game.isometric = True
+    game.net = DummyNetwork()
+    game.resize_viewport(1280, 820)
+
+    # 40x20 tiles need 37 cells of padding in both grid axes at 1280x820.
+    assert game.viewport_tiles_w == 75
+    assert game.viewport_tiles_h == 75
+    assert game.net.message == {
+        "t": "resize", "half_w": 37, "half_h": 37,
+    }
 
 
 def test_viewport_requests_enough_odd_tiles_to_cover_the_full_window():

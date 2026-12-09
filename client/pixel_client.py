@@ -2406,20 +2406,32 @@ class PixelGame:
 
     def resize_viewport(self, width: int, height: int):
         """Request an odd tile viewport large enough to cover the full display."""
-        def covering_tiles(pixels, max_half):
-            max_tiles = max_half * 2 + 1
-            count = min(
-                max_tiles,
-                max(11, math.ceil(max(1, pixels) / TILE_SIZE)),
+        if getattr(self, "isometric", False):
+            # The inverse diamond projection expands a rectangular display into
+            # a square grid-space window: x/y each need W/(2*tile_w)+H/(2*tile_h).
+            required_half = math.ceil(
+                max(1, width) / (2 * ISO_TILE_WIDTH)
+                + max(1, height) / (2 * ISO_TILE_HEIGHT)
             )
-            if count % 2 == 0:
-                count = count + 1 if count < max_tiles else count - 1
-            return count
+            half_w = min(MAX_VIEW_HALF_W, max(5, required_half))
+            half_h = min(MAX_VIEW_HALF_H, max(5, required_half))
+            visible_w = half_w * 2 + 1
+            visible_h = half_h * 2 + 1
+        else:
+            def covering_tiles(pixels, max_half):
+                max_tiles = max_half * 2 + 1
+                count = min(
+                    max_tiles,
+                    max(11, math.ceil(max(1, pixels) / TILE_SIZE)),
+                )
+                if count % 2 == 0:
+                    count = count + 1 if count < max_tiles else count - 1
+                return count
 
-        visible_w = covering_tiles(width, MAX_VIEW_HALF_W)
-        visible_h = covering_tiles(height, MAX_VIEW_HALF_H)
-        half_w = (visible_w - 1) // 2
-        half_h = (visible_h - 1) // 2
+            visible_w = covering_tiles(width, MAX_VIEW_HALF_W)
+            visible_h = covering_tiles(height, MAX_VIEW_HALF_H)
+            half_w = (visible_w - 1) // 2
+            half_h = (visible_h - 1) // 2
 
         self.viewport_tiles_w = visible_w
         self.viewport_tiles_h = visible_h

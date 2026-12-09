@@ -4,8 +4,8 @@ from __future__ import annotations
 import math
 
 
-ISO_TILE_WIDTH = 32
-ISO_TILE_HEIGHT = 16
+ISO_TILE_WIDTH = 40
+ISO_TILE_HEIGHT = 20
 ISO_HALF_WIDTH = ISO_TILE_WIDTH // 2
 ISO_HALF_HEIGHT = ISO_TILE_HEIGHT // 2
 
